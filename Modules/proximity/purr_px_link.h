@@ -96,6 +96,7 @@ typedef struct {
     uint32_t last_beacon_ms;
     uint32_t boot_ms;
     uint32_t pair_window_until;     /* ms; 0: closed */
+    int asks_setup;                 /* 1: no account yet, asking a paired device to set this one up (PURR_LINK_OPT_SETUP) */
     int dirty;
     pxl_sess_t sess[PURR_PXL_SESSIONS];
     int notice_pending;

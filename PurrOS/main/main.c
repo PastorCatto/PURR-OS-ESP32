@@ -29,6 +29,7 @@
 #include "purr_clock.h"
 #include "purr_kbdlight.h"
 #include "login.h"
+#include "purr_link.h"
 #include "purr_catrt.h"
 #include "purr_settings.h"
 #include "purr_power_plat.h"
@@ -391,6 +392,10 @@ void app_main(void)
      * here, which loads the drivers and starts the carried apps (the Meshtastic app answers its administrator), and the text shell on the serial port stays available. */
     if (purr_login_autologin()) {
         purr_session_started();
+        purr_link_start();                                    /* the proximity link's pump (pairing, the setup beacon) */
+        if (strcmp(purr_login_current()->name, "setup") == 0) {
+            purr_link_setup_mode(1);                          /* not set up yet: beacon "set me up" and take a pairing (plan9.md "Node sessions") */
+        }
         for (;;) {
             run_shell();
         }

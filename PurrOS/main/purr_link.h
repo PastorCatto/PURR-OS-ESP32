@@ -17,6 +17,8 @@ extern "C" {
 
 /* Starts the pump task (its stack in PSRAM). Safe to call once, after the display is up. */
 void purr_link_start(void);
+/* A board with no colour screen (the Heltec node): asks the driver to beacon "set me up" and to accept a pairing (its question is shown on the small screen, PRG answers). Applied as soon as the driver is loaded. */
+void purr_link_setup_mode(int on);
 
 /* 1 when the proximity driver is loaded and running. */
 int purr_link_present(void);

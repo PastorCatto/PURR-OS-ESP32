@@ -8,11 +8,20 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#if CONFIG_PURR_BOARD_COLOR_LCD
 #include "lvgl.h"
+#endif
+#include "sdkconfig.h"
 
 #include "purr_driver.h"
+#if CONFIG_PURR_BOARD_COLOR_LCD
 #include "purr_shell.h"
 #include "purr_ui_service.h"
+#else
+#include "driver/gpio.h"
+#include "purr_board.h"
+#include "purr_console.h"
+#endif
 
 static const char *TAG = "link";
 
@@ -99,6 +108,7 @@ void purr_link_stream_close(int stream)
     }
 }
 
+#if CONFIG_PURR_BOARD_COLOR_LCD
 /* ---------------------------------------------------------------- the pairing question */
 
 /* A modal on the top layer, in every shell the same: it says who, shows the six digits, and asks. Both devices show the same digits; a person checks they match. */
@@ -192,6 +202,80 @@ static void *hide_cb(void *arg)
 
 /* ---------------------------------------------------------------- the pump */
 
+#else
+/* ---------------------------------------------------------------- the pairing question, on a board with a small screen and one button (the Heltec V3 node) */
+
+static volatile int s_setup_want;           /* purr_link_setup_mode(): applied to the driver as soon as there is one */
+static int s_setup_applied;
+
+void purr_link_setup_mode(int on)
+{
+    s_setup_want = on ? 1 : 0;
+    s_setup_applied = 0;
+}
+
+static void say(const char *line)
+{
+    for (const char *c = line; *c; c++) {
+        purr_console_put(NULL, *c);
+    }
+    purr_console_put(NULL, '\n');
+    purr_console_flush();
+}
+
+/* The one button (PRG): a short press says yes, a press held for two seconds says no. Waits up to `ms` for a press; 1 yes, 0 no, -1 nothing. */
+static int button_answer(int ms)
+{
+    int pin = purr_board()->btn_boot_pin;
+    if (pin == PURR_PIN_NONE) {
+        return -1;
+    }
+    for (int t = 0; t < ms; t += 20) {
+        if (gpio_get_level((gpio_num_t)pin) == 0) {
+            int held = 0;
+            while (gpio_get_level((gpio_num_t)pin) == 0 && held < 3000) {
+                vTaskDelay(pdMS_TO_TICKS(20));
+                held += 20;
+            }
+            return held >= 2000 ? 0 : 1;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    return -1;
+}
+
+static void headless_prompt(const purr_link_prompt_t *p)
+{
+    static uint8_t shown_id[8];
+    static int shown_code = -2, answered;
+    if (p->code < 0) {
+        return;                                                 /* the digits are not known yet */
+    }
+    if (memcmp(shown_id, p->id, 8) != 0 || shown_code != p->code) {
+        memcpy(shown_id, p->id, 8);
+        shown_code = p->code;
+        answered = 0;
+        char l[48];
+        say("Pair with:");
+        snprintf(l, sizeof(l), "%.16s", p->name);
+        say(l);
+        snprintf(l, sizeof(l), "code %03d %03d", p->code / 1000, p->code % 1000);
+        say(l);
+        say("PRG: yes. Hold 2 s: no");
+    }
+    if (answered) {
+        return;
+    }
+    int a = button_answer(40);
+    if (a >= 0 && take()) {
+        s_ops->answer(s_h, a);
+        give();
+        answered = 1;
+        say(a ? "paired (yes)" : "refused");
+    }
+}
+#endif
+
 static void link_task(void *arg)
 {
     (void)arg;
@@ -204,6 +288,12 @@ static void link_task(void *arg)
         }
         uint32_t now = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
         s_ops->tick(s_h, now);
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+        if (s_setup_want && !s_setup_applied) {
+            s_ops->option(s_h, PURR_LINK_OPT_SETUP, 1);
+            s_setup_applied = 1;
+        }
+#endif
         purr_link_prompt_t p;
         memset(&p, 0, sizeof(p));
         int has = s_ops->prompt(s_h, &p);
@@ -215,6 +305,7 @@ static void link_task(void *arg)
         }
         give();
 
+#if CONFIG_PURR_BOARD_COLOR_LCD
         if (has && p.kind == PURR_LINK_PROMPT_PAIR) {
             if (!s_dlg_shown || memcmp(s_dlg_id, p.id, 8) != 0 || p.code != s_dlg_code) {
                 s_dlg_shown = 1;
@@ -225,9 +316,18 @@ static void link_task(void *arg)
             purr_ui_service_run(hide_cb, NULL, NULL);
             s_dlg_shown = 0;
         }
+#else
+        if (has && p.kind == PURR_LINK_PROMPT_PAIR) {
+            headless_prompt(&p);
+        }
+#endif
+#if CONFIG_PURR_BOARD_COLOR_LCD
         if (got_note > 0) {
             purr_shell_notify("Wi-Fi added", note);
         }
+#else
+        (void)got_note;
+#endif
     }
 }
 

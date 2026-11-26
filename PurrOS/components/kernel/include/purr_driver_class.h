@@ -283,6 +283,7 @@ typedef struct {
 #define PURR_LINK_OPT_AUTO_ANY_NET 1   /* "Allow auto-connect on any network" */
 #define PURR_LINK_OPT_CLOSE_DBM    2   /* the strength that counts as brought close */
 #define PURR_LINK_OPT_PAIR_WINDOW  3   /* seconds a stranger may be asked to pair even when not close (the person opened "pair a new device"); 0 closes it; reads back the seconds left */
+#define PURR_LINK_OPT_SETUP        4   /* 1: this device has no account yet and asks a paired device to set it up (the beacon carries PURR_PX_ROLE_SETUP, and a stranger may be asked to pair, as in an open pair window); 0 stops; reads back the state */
 
 typedef struct {
     uint32_t version;                                       /* 1 */

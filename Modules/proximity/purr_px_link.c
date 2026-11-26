@@ -135,6 +135,9 @@ static int roles_now(const purr_pxl_t *L)
     if (L->pair_window_until != 0 && (int32_t)(L->pair_window_until - now_ms()) > 0) {
         r |= PURR_PX_ROLE_PAIRING;
     }
+    if (L->asks_setup) {
+        r |= PURR_PX_ROLE_SETUP | PURR_PX_ROLE_PAIRING;          /* "I have no account: set me up" (the remote OOBE, plan1.md) */
+    }
     return r;
 }
 
@@ -320,7 +323,7 @@ static int policy_for(purr_pxl_t *L, const uint8_t id[8], uint32_t t)
     in.peer_close = purr_px_peer_is_close(&L->table, id, t);
     in.we_unowned = s_io->headless && !L->store.has_owner;       /* a first claim is for a device nobody can be asked at */
     in.claim_window_open = (t - L->boot_ms) < CLAIM_WINDOW_MS;
-    in.pairing_window_open = L->pair_window_until != 0 && (int32_t)(L->pair_window_until - t) > 0;
+    in.pairing_window_open = L->asks_setup || (L->pair_window_until != 0 && (int32_t)(L->pair_window_until - t) > 0);
     in.allow_any_network = L->store.allow_any_network;
     in.we_have_screen = 1;
     return (int)purr_px_policy(&in);
@@ -685,6 +688,12 @@ static int l_option(void *h, int opt, int value)
             L->pair_window_until = value > 0 ? t + (uint32_t)(value > 300 ? 300 : value) * 1000u : 0;
         }
         return L->pair_window_until != 0 && (int32_t)(L->pair_window_until - t) > 0 ? (int)((L->pair_window_until - t) / 1000u) + 1 : 0;
+    }
+    if (opt == PURR_LINK_OPT_SETUP) {
+        if (value != -1000) {
+            L->asks_setup = value ? 1 : 0;
+        }
+        return L->asks_setup;
     }
     if (opt == PURR_LINK_OPT_CLOSE_DBM) {
         int old = L->table.close_dbm;
