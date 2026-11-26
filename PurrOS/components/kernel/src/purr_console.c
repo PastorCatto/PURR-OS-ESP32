@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "purr_console.h"
 
 #include "purr_gfx.h"
@@ -42,6 +43,9 @@ void purr_console_put(void *ctx, char c)
 {
     (void)ctx;
     purr_term_putc(&s_term, c);
+    if (s_d == NULL) {
+        putchar(c);                      /* no display (a screenless node, or before the display is up): the text goes to the serial port as well, so it can be read */
+    }
 }
 
 void purr_console_clear(void)

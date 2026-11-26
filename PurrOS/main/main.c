@@ -30,6 +30,7 @@
 #include "purr_kbdlight.h"
 #include "login.h"
 #include "purr_link.h"
+void purr_heap_step(const char *where);                 /* commands.c: bench aid, says whether the heap is whole (2026-11-26) */
 #include "purr_catrt.h"
 #include "purr_settings.h"
 #include "purr_power_plat.h"
@@ -189,12 +190,14 @@ void app_main(void)
     purr_cli_printf(&boot_cli, "%s starting\n", purr_system_name());
     purr_io_start();                 /* the flash task, for tasks whose stack is in PSRAM (the apps') */
     purr_fs_setup(&boot_cli);
+    purr_heap_step("after fs setup");
 #if CONFIG_PURR_PROFILE_RECOVERY
     /* KittenOS performs the swap for any pending system-file update (PurrOS/SPEC.md section
      * 6.1) before anything else touches /boot -- reboots and never returns if there was one. */
     purr_swap_setup(&boot_cli);
 #endif
     purr_modules_setup(&boot_cli);   /* loads/registers display (+ keyboard/touch) from here */
+    purr_heap_step("after modules setup");
     purr_boot_fast_clear();          /* Fast startup is not allowed for now: a device that still has it on loses it here, so the next start shows the boot screens */
 
     /* Display is the one driver that still has to exist before anything can be shown on the
@@ -229,16 +232,20 @@ void app_main(void)
 
 #if !CONFIG_PURR_PROFILE_RECOVERY                /* KittenOS does not look at apps at all: it wipes, formats, verifies and restores */
     purr_apps_setup(&boot_cli);
+    purr_heap_step("after apps setup");
 #endif
     purr_settings_setup();              /* /etc/system.conf: time zone, clock format; before any UI reads them */
+    purr_heap_step("after settings setup");
     purr_clock_boot();                  /* the last known time back, and SNTP once there is a network */
     purr_kbdlight_boot();               /* the saved keyboard backlight level, now that the drivers and the settings are up */
     purr_power_sys_start();             /* screen timeout and wake locks; reads its settings from system.conf */
 #if !CONFIG_PURR_PROFILE_RECOVERY
     purr_catrt_setup(&boot_cli);
+    purr_heap_step("after catrt setup");
 #endif
     BOOT_STEP(1, "Starting network");
     purr_net_setup(&boot_cli);
+    purr_heap_step("after net setup");
     BOOT_STEP(2, "Preparing the shell");
 #if CONFIG_PURR_BOARD_COLOR_LCD
     /* mode.conf first, then only the active shell's own config: the official shell has no use for the
@@ -267,7 +274,9 @@ void app_main(void)
 #if CONFIG_PURR_PROFILE_RECOVERY
     int resumed = purr_stage2_pending();     /* an install (a first install, or a reset reinstalling in place) is carrying on */
 #endif
+    purr_heap_step("before continue_install");
     purr_continue_install(&boot_cli);
+    purr_heap_step("after continue_install");
     purr_console_flush();
 #if CONFIG_PURR_PROFILE_RECOVERY
     /* Restoring in place: the reset marked the kernel BAD and the install has just written a new one (which clears the mark). Nobody has to
@@ -391,8 +400,11 @@ void app_main(void)
     /* A board with no colour screen (the Heltec V3 mesh node) has no shell to sign in to: with automatic sign-in set (developer mode only, as everywhere) the session starts
      * here, which loads the drivers and starts the carried apps (the Meshtastic app answers its administrator), and the text shell on the serial port stays available. */
     if (purr_login_autologin()) {
+        purr_heap_step("before session start");
         purr_session_started();
-        purr_link_start();                                    /* the proximity link's pump (pairing, the setup beacon) */
+        purr_heap_step("after session start");
+        purr_link_start();
+        purr_heap_step("after link start");                                    /* the proximity link's pump (pairing, the setup beacon) */
         if (strcmp(purr_login_current()->name, "setup") == 0) {
             purr_link_setup_mode(1);                          /* not set up yet: beacon "set me up" and take a pairing (plan9.md "Node sessions") */
         }

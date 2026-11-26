@@ -86,7 +86,8 @@ def compile_args(repo_root):
     # kernel/include and littlefs are needed only for TYPES a coreos header transitively
     # pulls in (purr_appmgr.h's purr_fs_t parameters need purr_fs.h, which embeds an lfs_t) --
     # never for linkage, same as coreos's own CMakeLists reaching into them the same way.
-    return ["-O2", "-std=gnu11", "-ffreestanding", "-fno-builtin", "-mlongcalls",
+    extra = os.environ.get("PURR_MODULE_CFLAGS", "").split()      # for one build: extra -D options (a build of the proximity driver for the Heltec node sets smaller buffers)
+    return extra + ["-O2", "-std=gnu11", "-ffreestanding", "-fno-builtin", "-mlongcalls",
             "-mtext-section-literals", "-ffunction-sections", "-fdata-sections",
             "-fno-tree-loop-distribute-patterns",       # a copy or clear loop must stay a loop: a module has no memcpy/memset to be turned into calls to
             "-Wall", "-Wextra", "-Werror",
@@ -204,6 +205,21 @@ def build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, tag, base, entry
         return None
     with open(flat, "rb") as fh:
         data = fh.read()
+
+    # The module's own variables (.bss) are not in the file: they sit right after the code in memory. The loader on a board with no PSRAM allocates exactly what the module
+    # needs, so the size goes into the file as an 8 byte trailer, "PBSS" and the size (a loader that does not know it just sees two more words of the code blob).
+    sec_path = os.path.join(out_dir, f"module_{tag}_sections.txt")
+    if ctx.run([readelf, "-S", "-W", elf], log_path=sec_path) != 0:
+        return None
+    bss_size = 0
+    with open(sec_path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.replace("[", " ").replace("]", " ").split()
+            if len(parts) >= 6 and parts[1] == ".bss":
+                bss_size = int(parts[5], 16)
+    if len(data) % 4 != 0:
+        data += b"\0" * (4 - len(data) % 4)
+    data += b"PBSS" + struct.pack("<I", (bss_size + 15) & ~15)
 
     listing = os.path.join(out_dir, f"module_{tag}_symbols.txt")
     code = ctx.run([nm, elf], log_path=listing)

@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 #include "lwip/inet.h"
+#include "esp_netif.h"
 #include "lwip/sockets.h"
 
 static const char *TAG = "link";
@@ -136,6 +137,9 @@ int purr_pxe_radio_recv(uint8_t mac[6], int8_t *rssi_dbm, uint8_t *buf, size_t c
 
 int purr_pxe_udp_open(uint16_t port)
 {
+    if (esp_netif_next(NULL) == NULL) {
+        return -1;                              /* no network interface exists (a node that only uses ESP-NOW): the TCP/IP stack is not running, and a socket call would stop the device */
+    }
     int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (fd < 0) {
         return -1;

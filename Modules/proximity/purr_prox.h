@@ -114,8 +114,12 @@ const purr_px_peer_t *purr_px_table_closest(const purr_px_table_t *t, uint32_t n
 
 #define PURR_PX_FRAG_HDR 4                      /* message id (u16), index (u8), count (u8) */
 #define PURR_PX_FRAG_PAYLOAD (PURR_PX_MAX_PAYLOAD - PURR_PX_FRAG_HDR)
-#define PURR_PX_MSG_MAX 4096
+#ifndef PURR_PX_MSG_MAX
+#define PURR_PX_MSG_MAX 4096                    /* a build for a board with very little RAM (the Heltec node) sets it smaller: -DPURR_PX_MSG_MAX=512 */
+#endif
+#ifndef PURR_PX_FRAG_MAX
 #define PURR_PX_FRAG_MAX 18                     /* ceil(PURR_PX_MSG_MAX / PURR_PX_FRAG_PAYLOAD) */
+#endif
 
 /* How many pieces a message of len bytes needs (1 for an empty one), or -1 if it is over PURR_PX_MSG_MAX or negative. */
 int purr_px_frag_count(int len);

@@ -24,7 +24,9 @@ extern "C" {
 #ifndef PURR_PXL_SESSIONS
 #define PURR_PXL_SESSIONS 2             /* datagram sessions (over the radio or UDP) */
 #endif
+#ifndef PURR_PXL_STREAMS
 #define PURR_PXL_STREAMS 2              /* secure streams (over TCP) */
+#endif
 
 /* what travels in a PAIR frame after the pairing messages (1..4): a session's two hellos; and the first byte of a message on the control channel */
 #define HELLO1_TAG        0x10

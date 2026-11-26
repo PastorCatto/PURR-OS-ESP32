@@ -415,11 +415,12 @@ void purr_fs_setup(purr_cli_t *cli)
  * gone; see the partition CSVs). Every command below scans/adds/removes under the CURRENT
  * logged-in user's own home, via purr_appmgr's root parameter.
  */
-/* The packages are read into these buffers: 512 KB where there is PSRAM, 40 KB on a board with none (the largest free block there is about 44 KB) (the Heltec node: its packages are a few tens of KB). */
+/* The packages are read into these buffers: 512 KB where there is PSRAM, 36 KB on a board with none (the largest free block there is 38 to 45 KB, and the Meshtastic package is 34 KB) (the Heltec node: its packages are a few tens of KB). */
+void purr_heap_step(const char *where);
 static size_t app_scratch_cap(void);
 #define APP_SCRATCH_CAP app_scratch_cap()
 static uint8_t *s_app_scratch;                /* allocated on first use; apps is rarely touched */
-static size_t app_scratch_cap(void) { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 ? (512 * 1024) : (40 * 1024); }
+static size_t app_scratch_cap(void) { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 ? (512 * 1024) : (60 * 1024); }
 
 static uint8_t *app_scratch(void)
 {
@@ -4958,7 +4959,9 @@ static const purr_cmd_t s_cmds[] = {
  * shell's dispatch table. This is permanent: it is how a module actually becomes usable.
  */
 #define PURR_MODULE_MAX 8
-#define PURR_MODULE_READ_CAP (128 * 1024)
+/* The buffer a module file is read into before it is checked and relocated: 128 KB with PSRAM; a board without it (the Heltec node) has no 128 KB block left once the first module is loaded, and its modules are a few KB (the largest, the pairing driver, is 28 KB); the heap there is in pieces, so a smaller buffer is the one that is found. */
+static inline uint32_t purr_module_read_cap(void) { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 ? (128u * 1024u) : (32u * 1024u); }
+#define PURR_MODULE_READ_CAP purr_module_read_cap()
 
 typedef struct {
     uint8_t *databuf;                  /* kept forever: modules are never unloaded (yet) */
@@ -5522,6 +5525,35 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     }
 
     uint32_t extra = 0;                                                     /* zeroed memory after the code (a shell's bss) */
+    /* A module's own variables (its .bss) are not in the file: the linker places them right after the code, and the PSRAM path leaves room for them by rounding the block up to
+     * a 64 KB page. A block of exactly the code's size (the internal-RAM path) would let them run over its end: they are written over whatever comes next on the heap (found
+     * on the Heltec on 2026-11-26: the heap was damaged by the very first module). So the block is made as large as the highest address the module itself points at (every
+     * pointer in it is in the data relocation list) plus a cushion for the last variable, and newer modules carry their .bss as zero bytes at the end of the file (purrstrap). */
+    /* purrstrap's trailer ("PBSS" and the size of the module's variables) is the last 8 bytes of the file and must NOT go into memory: the module's own variables start right
+     * where its code ends, and the trailer would be their first value (found on 2026-11-26: the OLED driver started with its "off" flag set and never drew). It is read here
+     * and left out of the code size on every board. */
+    int has_trailer = layout.code_size >= 8 && memcmp(payload + layout.code_offset + layout.code_size - 8, "PBSS", 4) == 0;
+    uint32_t trailer_bss = 0;
+    if (has_trailer) {
+        memcpy(&trailer_bss, payload + layout.code_offset + layout.code_size - 4, 4);
+        layout.code_size -= 8;
+    }
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0 && has_trailer) {
+        extra = trailer_bss <= 65536u ? trailer_bss + 16u : 65536u;               /* the exact size, from purrstrap's trailer */
+    } else if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) {
+        uint32_t top = layout.code_size;
+        for (uint32_t i = 0; i < layout.data_reloc_count; i++) {
+            uint32_t off = data_offsets[i];
+            if (off + 4 <= layout.code_size) {
+                uint32_t v;
+                memcpy(&v, payload + layout.code_offset + off, 4);
+                if (v > top && v < layout.code_size + 65536u) {
+                    top = v;
+                }
+            }
+        }
+        extra = (top - layout.code_size) + 2048u;                                /* a module built before the trailer existed: the highest address it points at, and room for the last variable */
+    }
 #if CONFIG_PURR_PROFILE_FULL
     purr_shellhdr_t sh = {0};
     if (expected_subtype == PURR_MOD_SHELL) {
@@ -5554,15 +5586,34 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
         free(rb);
         return PURR_LOAD_UNTRUSTED;
     }
+    purr_heap_step(path);
     const int internal = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0;      /* no PSRAM on this board: the module lives in internal RAM (see module_unmap) */
     uint8_t *databuf;
     if (internal) {
         want = (layout.code_size + extra + 15u) & ~15u;                         /* no mapping, so no whole pages: just the bytes (the page budget above still caps the size) */
-        databuf = heap_caps_aligned_alloc(16, want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        if (databuf != NULL && !esp_ptr_in_diram_dram(databuf)) {
-            ESP_LOGW(log_tag, "%s: the block is not in the RAM that can run code", path);
-            free(databuf);
-            databuf = NULL;
+        /* Only the part of the internal RAM that is both data and instruction memory can run code. The allocator may hand out the data-only chunk first (on this board it is the
+         * largest block): keep what it gives that cannot run code, ask again, and give those blocks back afterwards, so the next answer is a block that can. */
+        void *held[4];
+        int nheld = 0;
+        databuf = NULL;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            uint8_t *b = heap_caps_aligned_alloc(16, want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+            if (b == NULL) {
+                break;
+            }
+            if (esp_ptr_in_diram_dram(b)) {
+                databuf = b;
+                break;
+            }
+            if (nheld < 4) {
+                held[nheld++] = b;
+            } else {
+                free(b);
+                break;
+            }
+        }
+        while (nheld > 0) {
+            free(held[--nheld]);
         }
     } else {
         databuf = heap_caps_aligned_alloc(CONFIG_MMU_PAGE_SIZE, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -5578,10 +5629,12 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     }
     memset(databuf, 0, want);
     memcpy(databuf, payload + layout.code_offset, layout.code_size);
+    purr_heap_step("loader: copied the module in");
 
     /* Data relocations only need databuf's own address, available immediately. */
     purr_reloc_result_t rr = purr_relocate(databuf, want, data_offsets, layout.data_reloc_count,
                                           (uint32_t)(uintptr_t)databuf);
+    purr_heap_step("loader: data relocations done");
     free(data_offsets);
     if (rr != PURR_RELOC_OK) {
         ESP_LOGW(log_tag, "%s: data relocation failed: %s", path, purr_reloc_result_name(rr));
@@ -5616,6 +5669,7 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
 
     rr = purr_relocate(databuf, want, code_offsets, layout.code_reloc_count,
                        (uint32_t)(uintptr_t)exec_ptr);
+    purr_heap_step("loader: code relocations done");
     free(code_offsets);
     free(rb);
     if (rr != PURR_RELOC_OK) {
@@ -5666,6 +5720,12 @@ static purr_load_result_t load_relocatable_file(const char *path, const char *lo
                                                 uint8_t **out_databuf, void **out_exec_ptr,
                                                 uint32_t *out_entry_offset)
 {
+    /* The buffer only has to hold this file: on a board whose heap is in pieces (the Heltec node) a buffer of the largest file's size may find no block, and a small file needs a small one. */
+    int is_dir = 0;
+    uint32_t fsize = 0;
+    if (purr_fs_stat(&s_fs, path, &is_dir, &fsize) == 0 && !is_dir && fsize > 0 && fsize + 64u < read_cap) {
+        read_cap = fsize + 64u;
+    }
     uint8_t *rb = malloc(read_cap);
     if (rb == NULL) {
         return PURR_LOAD_TRANSIENT;
@@ -6462,6 +6522,11 @@ void purr_driver_guard(const char *name, int begin)
  * loaded first, because without the display nothing can be shown at all. They are never held back and never set aside. */
 static int builtin_driver_file(const char *file)
 {
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+    if (strcmp(file, "proximity.cat") == 0) {
+        return 1;                                        /* a node with no screen is paired and set up through this driver (it is too big for a driver slot): never set aside */
+    }
+#endif
     for (size_t i = 0; i < sizeof(s_temp_drivers) / sizeof(s_temp_drivers[0]); i++) {
         if (strcmp(file, s_temp_drivers[i].filename) == 0) {
             return 1;
@@ -6934,6 +6999,20 @@ static void install_carried_app(const char *name, const uint8_t *data, uint32_t 
 }
 #endif
 
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+/* Bench aid for the Heltec (no PSRAM, heap damage hunted on 2026-11-26): says in the log whether the heap is still whole at this step. */
+void purr_heap_step(const char *where)
+{
+    bool ok = heap_caps_check_integrity_all(true);
+    ESP_LOGW("heap", "%s: %s; internal free %u, largest %u, executable largest %u", where, ok ? "whole" : "DAMAGED", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_EXEC));
+}
+#define HEAP_STEP(w) purr_heap_step(w)
+#else
+void purr_heap_step(const char *where) { (void)where; }
+#define HEAP_STEP(w) ((void)0)
+#endif
+
 static void late_drivers_task(void *arg)
 {
     (void)arg;
@@ -6942,15 +7021,22 @@ static void late_drivers_task(void *arg)
     vTaskDelay(pdMS_TO_TICKS(5000));                    /* let the home screen finish drawing first (with automatic sign-in the session starts at boot, with nothing to wait for) */
     purr_fs_write(&s_fs, DRIVER_SETTLE_FILE, "1\n", 2);  /* gone again after 30 s; still here at the next start means the device stopped inside that time */
     s_drv_mode = 2;
+    HEAP_STEP("before the late drivers");
     load_drivers_from(&cli, PURR_DRIVERS_DIR);
+    HEAP_STEP("after the late drivers");
     s_drv_mode = 0;
     purr_hwsetup_boot(&cli);                            /* bind the devices whose drivers have just arrived */
+    HEAP_STEP("after the hardware setup");
 #ifdef PURR_EMBED_MESHTASTIC
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+    if (strcmp(purr_login_current()->name, "setup") != 0)       /* a node that is still being set up only pairs: the app (54 KB of code) would take the memory the pairing driver needs */
+#endif
     install_carried_app("meshtastic", _binary_meshtastic_cat_start, (uint32_t)(_binary_meshtastic_cat_end - _binary_meshtastic_cat_start));
 #endif
 #if defined(PURR_EMBED_MESSAGES) && CONFIG_PURR_BOARD_COLOR_LCD          /* Messages is a screen app: a node with no colour screen does not take it */
     install_carried_app("messages", _binary_messages_cat_start, (uint32_t)(_binary_messages_cat_end - _binary_messages_cat_start));
 #endif
+    HEAP_STEP("after the carried apps");
     if (xTaskCreate(settle_task, "drv-settle", 4096, NULL, 3, NULL) != pdPASS) {
         purr_fs_remove(&s_fs, DRIVER_SETTLE_FILE);
     }

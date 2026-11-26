@@ -15,3 +15,4 @@ __attribute__((optimize("no-tree-loop-distribute-patterns"))) int memcmp(const v
 __attribute__((optimize("no-tree-loop-distribute-patterns"))) size_t strlen(const char *s) { size_t n = 0; while (s[n]) n++; return n; }
 int strncmp(const char *a, const char *b, size_t n) { for (size_t i = 0; i < n; i++) { if (a[i] != b[i]) return (uint8_t)a[i] < (uint8_t)b[i] ? -1 : 1; if (!a[i]) return 0; } return 0; }
 char *strncpy(char *d, const char *s, size_t n) { size_t i = 0; for (; i < n && s[i]; i++) d[i] = s[i]; for (; i < n; i++) d[i] = 0; return d; }
+int strcmp(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return (uint8_t)*a < (uint8_t)*b ? -1 : ((uint8_t)*a > (uint8_t)*b ? 1 : 0); }

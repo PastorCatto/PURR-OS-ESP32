@@ -12,3 +12,13 @@ CONFIG_PURR_BOARD_HELTEC_V3=y
 # at link time, which would stop code that is loaded into the data half and run through its instruction alias. With it off, a signed app can run from the heap (the loader only
 # accepts signed ones). This is the cost of running small apps on a board with no PSRAM; a board with PSRAM keeps the protection on.
 # CONFIG_ESP_SYSTEM_MEMPROT_FEATURE is not set
+
+# Wi-Fi is only the ESP-NOW link here (pairing, the setup beacon): small buffers, no aggregation. Every kilobyte counts: the proximity driver (27 KB), the Meshtastic app and their heaps
+# all run from the same 180 KB of internal RAM (plan9.md "Heltec on the bench").
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+CONFIG_ESP_WIFI_MGMT_SBUF_NUM=12
+
