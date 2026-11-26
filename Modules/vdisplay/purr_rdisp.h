@@ -31,6 +31,7 @@ extern "C" {
 #define PURR_RD_T_FILL    0x13
 #define PURR_RD_T_INPUT   0x20
 #define PURR_RD_T_ACK     0x21
+#define PURR_RD_T_SHELL   0x50          /* the remote shell (purr_rdterm.h, RemoteDisplay/SPEC.md section 4a): only over the encrypted stream of a paired device */
 #define PURR_RD_T_PING    0x30
 #define PURR_RD_T_PONG    0x31
 #define PURR_RD_T_BYE     0x3F
@@ -52,6 +53,7 @@ extern "C" {
 #define PURR_RD_CAP_CACHE (1u << 2)
 #define PURR_RD_CAP_TOUCH (1u << 3)
 #define PURR_RD_CAP_KEYS  (1u << 4)
+#define PURR_RD_CAP_SHELLONLY (1u << 5)  /* the client wants no screen stream, only the remote shell (purr_rdterm.h): the Terminal of the Mini PDA desktop */
 
 /* INPUT kinds */
 #define PURR_RD_IN_TOUCH_DOWN 0

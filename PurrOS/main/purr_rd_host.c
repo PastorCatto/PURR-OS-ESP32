@@ -21,6 +21,11 @@
 #include "purr_link.h"
 #include "purr_net.h"
 #include "purr_rdisp.h"
+#include "purr_rdterm.h"
+#include "purr_cli.h"
+#include "commands.h"
+#include "login.h"
+#include "purr_users.h"
 #include "purr_settings.h"
 #include "purr_vm.h"
 #include "purr_ui_service.h"
@@ -79,6 +84,32 @@ static int rd_set(const char *v, char *e, size_t c)
 }
 
 static const purr_setting_t s_setting = {"remote.display", "serve this screen to a PURR OS Mini on the network (a paired device gets an encrypted stream; with none paired, the plain one)", "on|off", 1, rd_get, rd_set};
+
+/* The remote shell for a paired Mini (RemoteDisplay/SPEC.md section 4a): off until an administrator turns it on, and never in a virtual machine's default. */
+static int shell_enabled(void)
+{
+    return purr_settings_kv_int("remote.shell", 0);
+}
+
+static int sh_get(char *o, size_t c)
+{
+    snprintf(o, c, "%s", shell_enabled() ? "on" : "off");
+    return 0;
+}
+
+static int sh_set(const char *v, char *e, size_t c)
+{
+    if (strcmp(v, "on") == 0 || strcmp(v, "1") == 0) {
+        return purr_settings_kv_set("remote.shell", "1");
+    }
+    if (strcmp(v, "off") == 0 || strcmp(v, "0") == 0) {
+        return purr_settings_kv_set("remote.shell", "0");
+    }
+    snprintf(e, c, "on or off");
+    return -1;
+}
+
+static const purr_setting_t s_shell_setting = {"remote.shell", "let a paired PURR OS Mini open a shell on this device (it signs in with the password of the account that is signed in here; never while the screen is locked)", "on|off", 1, sh_get, sh_set};
 
 /* ---------------------------------------------------------------- the flush hook */
 
@@ -244,6 +275,157 @@ static void answer_probe(int udp, const struct sockaddr_in *to)
 
 /* ---------------------------------------------------------------- one session */
 
+/* ---------------------------------------------------------------- the remote shell */
+
+#define SHELL_WORKER_STACK 12288
+
+typedef struct {
+    int cs;
+    char line[PURR_RDT_MAX_TEXT + 1];
+    TaskHandle_t waiter;
+    int rc;
+    char buf[PURR_RDT_MAX_TEXT];
+    int n;
+    volatile int dead;                   /* a send failed: the link is gone */
+} shell_job_t;
+
+static int shell_send(int cs, const uint8_t *p, int n)
+{
+    return send_msg(cs, PURR_RD_T_SHELL, p, n);
+}
+
+static void shell_flush(shell_job_t *j)
+{
+    if (j->n > 0 && !j->dead) {
+        uint8_t b[PURR_RDT_MAX_TEXT + 1];
+        j->buf[j->n] = '\0';
+        int n = purr_rdt_text_put(PURR_RDT_OUT, j->buf, b, sizeof(b));
+        if (n < 0 || shell_send(j->cs, b, n) != 0) {
+            j->dead = 1;
+        }
+    }
+    j->n = 0;
+}
+
+static void shell_put(void *ctx, char c)
+{
+    shell_job_t *j = ctx;
+    if (c == '\r') {
+        return;
+    }
+    if (j->n >= PURR_RDT_MAX_TEXT - 1) {
+        shell_flush(j);
+    }
+    j->buf[j->n++] = c;
+    if (c == '\n') {
+        shell_flush(j);
+    }
+}
+
+/* One line, on a task of its own with a stack in internal RAM (a command may touch flash, which a PSRAM stack must not do). */
+static void shell_worker(void *arg)
+{
+    shell_job_t *j = arg;
+    static purr_cli_t cli;
+    int n = 0;
+    const purr_cmd_t *cmds = purr_commands(&n);
+    purr_cli_init(&cli, cmds, n, shell_put, j, "");
+    j->rc = purr_cli_run(&cli, j->line);
+    shell_flush(j);
+    xTaskNotifyGive(j->waiter);
+    vTaskDelete(NULL);
+}
+
+static int shell_run_line(int cs, const char *line)
+{
+    static shell_job_t job;                                       /* one line at a time, one session at a time */
+    memset(&job, 0, sizeof(job));
+    job.cs = cs;
+    job.waiter = xTaskGetCurrentTaskHandle();
+    snprintf(job.line, sizeof(job.line), "%s", line);
+    if (xTaskCreate(shell_worker, "rd-shell", SHELL_WORKER_STACK, &job, 3, NULL) != pdPASS) {
+        uint8_t b[PURR_RDT_MAX_TEXT + 1];
+        int n = purr_rdt_text_put(PURR_RDT_OUT, "not enough memory to run that\n", b, sizeof(b));
+        shell_send(cs, b, n);
+        job.rc = 1;
+    } else if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(120000)) == 0) {
+        return -1;                                                /* a command that never ends: the session is dropped (the worker may still be running) */
+    }
+    uint8_t d[2];
+    int n = purr_rdt_done_put(job.rc, d, sizeof(d));
+    return job.dead || shell_send(cs, d, n) != 0 ? -1 : 0;
+}
+
+/* The session of a client that asked for the shell only. The caller has already checked the secure stream, the setting and the hello. */
+static void shell_session(int cs)
+{
+    int logged = 0, fails = 0;
+    uint8_t body[256];
+    purr_rd_hdr_t h;
+    struct timeval tv = {.tv_sec = 60};
+    setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));         /* a client that says nothing for a minute is dropped */
+    ESP_LOGI(TAG, "a paired Mini opened the shell");
+    while (rx_msg(cs, &h, body, sizeof(body)) == 0) {
+        if (h.type == PURR_RD_T_PING && h.len >= 4) {
+            send_msg(cs, PURR_RD_T_PONG, body, 4);
+            continue;
+        }
+        if (h.type == PURR_RD_T_BYE || h.type == PURR_RD_T_ERROR) {
+            break;
+        }
+        if (h.type != PURR_RD_T_SHELL || h.len < 1) {
+            continue;
+        }
+        uint8_t out[PURR_RDT_MAX_TEXT + 2];
+        if (body[0] == PURR_RDT_CLOSE) {
+            break;
+        }
+        if (body[0] == PURR_RDT_LOGIN) {
+            char user[PURR_RDT_MAX_NAME], pass[72];
+            const char *why = NULL;
+            if (purr_rdt_login_get(body, (int)h.len, user, sizeof(user), pass, sizeof(pass)) != 0) {
+                why = "bad request";
+            } else if (!shell_enabled()) {
+                why = "the shell is off on this device";
+            } else if (w10m_is_locked()) {
+                why = "this device is locked";
+            } else if (purr_login_current() == NULL || strcmp(purr_login_current()->name, user) != 0 ||
+                       !purr_shadow_check(purr_login_shadow(), user, pass)) {
+                why = "wrong account or password";
+            }
+            memset(pass, 0, sizeof(pass));
+            int n = purr_rdt_result_put(why == NULL, why == NULL ? "signed in" : why, out, sizeof(out));
+            if (why == NULL) {
+                logged = 1;
+                ESP_LOGW(TAG, "remote shell: %s signed in from a paired Mini", user);
+            } else {
+                logged = 0;
+                ESP_LOGW(TAG, "remote shell refused: %s", why);
+                vTaskDelay(pdMS_TO_TICKS(1500 * (1 + fails)));        /* every wrong password costs more time */
+                fails++;
+            }
+            if (shell_send(cs, out, n) != 0 || fails >= 3) {
+                break;
+            }
+            continue;
+        }
+        if (body[0] == PURR_RDT_LINE) {
+            char line[PURR_RDT_MAX_TEXT + 1];
+            if (!logged || !shell_enabled() || w10m_is_locked() || purr_rdt_text_get(PURR_RDT_LINE, body, (int)h.len, line, sizeof(line)) != 0) {
+                int n = purr_rdt_result_put(0, "not signed in", out, sizeof(out));
+                shell_send(cs, out, n);
+                logged = 0;
+                continue;
+            }
+            ESP_LOGI(TAG, "remote shell: %.60s", line);
+            if (shell_run_line(cs, line) != 0) {
+                break;
+            }
+        }
+    }
+    ESP_LOGI(TAG, "the remote shell closed");
+}
+
 static void session_inner(int cs)
 {
     wifi_ps_type_t old_ps = WIFI_PS_MIN_MODEM;
@@ -303,6 +485,21 @@ static void session_inner(int cs)
     if (hello.max_px < s_w) {                                    /* a piece smaller than one row of the screen: not worth the thousands of messages it would take */
         const uint8_t err[] = {2, 'b', 'u', 'f'};
         send_msg(cs, PURR_RD_T_ERROR, err, sizeof(err));
+        return;
+    }
+    if (hello.caps & PURR_RD_CAP_SHELLONLY) {                    /* the Terminal: no screen stream, only the shell, and only over the encrypted stream of a paired device */
+        if (s_stream < 1 || !shell_enabled()) {
+            const uint8_t err[] = {3, 's', 'h', 'e', 'l', 'l'};
+            send_msg(cs, PURR_RD_T_ERROR, err, sizeof(err));
+            ESP_LOGW(TAG, "refused a shell: %s", s_stream < 1 ? "not a paired device" : "the shell is off");
+            return;
+        }
+        purr_rd_welcome_t sw = {PURR_RD_MAJOR, PURR_RD_MINOR, PURR_RD_FMT_RGB565, PURR_RD_CODEC_BIT(PURR_RD_CODEC_RAW), (uint16_t)s_w, (uint16_t)s_h, 0, 1, 0, esp_random()};
+        uint8_t swb[PURR_RD_WELCOME_LEN];
+        purr_rd_welcome_put(&sw, swb, sizeof(swb));
+        if (send_msg(cs, PURR_RD_T_WELCOME, swb, sizeof(swb)) == 0) {
+            shell_session(cs);
+        }
         return;
     }
     unsigned codecs = (hello.codecs & 7u) | PURR_RD_CODEC_BIT(PURR_RD_CODEC_RAW);
@@ -572,6 +769,7 @@ void purr_rd_host_start(void)
     }
     s_mu = xSemaphoreCreateMutex();
     purr_settings_register(&s_setting);
+    purr_settings_register(&s_shell_setting);
     if (xTaskCreateWithCaps(host_task, "rd-host", 8192, NULL, 3, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
         ESP_LOGW(TAG, "the service task did not start");
     }
