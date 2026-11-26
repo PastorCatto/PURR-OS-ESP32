@@ -37,7 +37,7 @@ SOFTWARE.
 #include "hal/hal_init.h"
 #include "hal/hal_touch.h"
 #include "ui/ui_common.h"
-#include "purr_kernel.h"
+void purr_kernel_ui_breadcrumb(const char *step);      /* PURR: was #include "purr_kernel.h"; the breadcrumb calls are no-ops on the Mini (PurrOSMini/miniwin/hal_mini.c) */
 // esp_attr.h — EXT_RAM_BSS_ATTR on mw_all_windows/mw_all_controls/mw_all_
 // timers below. The ONLY deviation from upstream in this vendored file —
 // see that attribute's own call-site comment for why. Compiles to nothing

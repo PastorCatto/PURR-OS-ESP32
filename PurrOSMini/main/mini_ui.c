@@ -662,6 +662,9 @@ int mini_ui_desktop(void)
     mini_fill(4, MINI_H - TASK_H + 4, 70, TASK_H - 8, MINI_RGB(0xC0, 0xC0, 0xC0));
     mini_frame(4, MINI_H - TASK_H + 4, 70, TASK_H - 8, MINI_RGB(0x40, 0x40, 0x40));
     mini_draw_text_in(5, MINI_H - TASK_H + 6, 68, 1, &mini_font_row, "Menu", MINI_INK, MINI_RGB(0xC0, 0xC0, 0xC0));
+    mini_fill(80, MINI_H - TASK_H + 4, 86, TASK_H - 8, MINI_RGB(0xC0, 0xC0, 0xC0));
+    mini_frame(80, MINI_H - TASK_H + 4, 86, TASK_H - 8, MINI_RGB(0x40, 0x40, 0x40));
+    mini_draw_text_in(81, MINI_H - TASK_H + 6, 84, 1, &mini_font_row, "Windows", MINI_INK, MINI_RGB(0xC0, 0xC0, 0xC0));      /* the MiniWin desktop (stage 1 of plan1.md "Mini PDA desktop = MiniWin") */
     mini_draw_text_in(MINI_W - 120, MINI_H - TASK_H + 8, 116, 2, &mini_font_small, "Mini PDA", MINI_INK, MINI_RGB(0xC0, 0xC0, 0xC0));
     for (;;) {
         int x, y;
@@ -672,6 +675,9 @@ int mini_ui_desktop(void)
         if (y >= MINI_H - TASK_H) {
             if (x < 80) {
                 return 4;                                        /* Menu */
+            }
+            if (x < 170) {
+                return 5;                                        /* Windows */
             }
             continue;
         }

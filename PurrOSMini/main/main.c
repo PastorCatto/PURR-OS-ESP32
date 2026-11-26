@@ -20,6 +20,7 @@
 #include "mini_touch.h"
 #include "mini_ui.h"
 #include "mini_term.h"
+#include "mini_wm.h"
 #include "mini_wifi.h"
 
 static const char *TAG = "purr-mini";
@@ -166,6 +167,9 @@ void app_main(void)
                     break;
                 case 4:
                     desk = false;
+                    break;
+                case 5:
+                    mini_wm_run();                           /* the MiniWin desktop; its Menu button comes back here */
                     break;
                 default:
                     break;

@@ -182,3 +182,6 @@ void mw_hal_lcd_colour_bitmap_clip(int16_t ix, int16_t iy, uint16_t bw, uint16_t
         }
     }
 }
+
+/* The old PURR glue left a few breadcrumb calls in miniwin.c (to find where the UI hung); here they do nothing. */
+void purr_kernel_ui_breadcrumb(const char *step) { (void)step; }
