@@ -101,7 +101,9 @@ void purr_session_started(void)
      * actually be assigned by name. */
     purr_fs_permissions_migrate();
 #if CONFIG_PURR_PROFILE_FULL
+#if CONFIG_PURR_BOARD_COLOR_LCD
     purr_store_session_started();               /* the built-in Store and its companion, once per account */
+#endif
 #endif
     /* The apps that were waiting for a user start now. */
     purr_catrt_user_logged_in();
@@ -199,15 +201,21 @@ void app_main(void)
      * filesystem mounts and purr_modules_setup() has had its chance to load the module. */
     const purr_display_v2_t *d = purr_kernel_display();
     if (d == NULL) {
+#if CONFIG_PURR_NODE_SERVICE_SESSION
+        ESP_LOGW(TAG, "no display on this board (yet): the serial console only");     /* a screenless node must start its services without one (the OLED driver comes later) */
+#else
         for (;;) {
             ESP_LOGE(TAG, "display did not come up");
             vTaskDelay(pdMS_TO_TICKS(2000));
         }
+#endif
     }
-    if (d->set_brightness) {
+    if (d != NULL && d->set_brightness) {
         d->set_brightness(255);
     }
-    purr_console_init(d);
+    if (d != NULL) {
+        purr_console_init(d);
+    }
     purr_console_flush();   /* paint whatever's already buffered (the "starting"/fs-mount
                               * lines) immediately instead of waiting for the next flush. */
     /* The boot menu's hand-off screen carries on while the kernel starts: the same frame, a stage line and a bar,

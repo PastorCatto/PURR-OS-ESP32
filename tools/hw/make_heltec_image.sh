@@ -22,13 +22,19 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/heltec-img.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 PW=$(python3 -c 'import secrets;print(secrets.token_hex(6))')
 printf 'login.autologin=node\n' > "$W/system.conf"
-args=(--out "$W/root.bin" --blocks $((0x38B000 / 4096)) --user "node:$PW:admin" --file "/etc/system.conf=$W/system.conf")
+if [ "${FRESH:-0}" = 1 ]; then
+  # a node that is not set up: no account at all, so the first start signs in as "setup" (plan9.md "Node sessions") and waits for its administrator
+  args=(--out "$W/root.bin" --blocks $((0x38B000 / 4096)))
+else
+  args=(--out "$W/root.bin" --blocks $((0x38B000 / 4096)) --user "node:$PW:admin" --file "/etc/system.conf=$W/system.conf")
+fi
 if [ -n "${ADMIN_PUB:-}" ]; then
   [ "$(tr -d ' \n\r' < "$ADMIN_PUB" | wc -c)" = 128 ] || { echo "ADMIN_PUB must hold 128 hex characters"; exit 1; }
   tr -d ' \n\r' < "$ADMIN_PUB" > "$W/admin.pub"
-  args+=(--file "/home/node/appdata/meshtastic/admin.pub=$W/admin.pub")
+  [ "${FRESH:-0}" = 1 ] || args+=(--file "/home/node/appdata/meshtastic/admin.pub=$W/admin.pub")
 fi
 python3 "$ROOT/tools/vm/make_root.py" "${args[@]}" >/dev/null
+[ -z "${ROOT_OUT:-}" ] || cp "$W/root.bin" "$ROOT_OUT"          # ROOT_OUT=<file>: also keep the root file system alone (flash it at 0x461000 to reset a node without touching the rest)
 python3 - "$OUT" "$P" "$W/root.bin" <<'PYEOF'
 import sys
 out, p, root = sys.argv[1:4]
@@ -47,4 +53,4 @@ put(0x7EC000, p + "/drivers.bin")
 open(out, "wb").write(img)
 PYEOF
 echo "wrote $OUT (8 MB). Flash: python -m esptool --chip esp32s3 -b 460800 write_flash 0x0 $OUT"
-echo "account node, password $PW (shown once)"
+[ "${FRESH:-0}" = 1 ] && echo "fresh: no accounts, the node starts in setup mode" || echo "account node, password $PW (shown once)"

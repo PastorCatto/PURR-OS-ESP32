@@ -28,7 +28,15 @@ static purr_board_t s_board = {
 /* The radio, with the named values the lora-sx126x driver reads (Modules/drivers/lora_sx126x_module.c). The Heltec has no shared reset line, so the driver may reset it. */
 static const purr_kv_cfg_t s_lora_cfg = {.count = 6, .kv = {{"cs", 8}, {"rst", 12}, {"busy", 13}, {"dio1", 14}, {"tcxo_mv", 1800}, {"dio2sw", 1}}};
 
+/* The OLED (the ssd1306 driver, Modules/drivers/ssd1306_module.c): named "display" so the console and the pairing screen find it like any display. Vext (36) is the active LOW supply switch. */
+static const purr_kv_cfg_t s_oled_cfg = {.count = 7, .kv = {{"sda", 17}, {"scl", 18}, {"rst", 21}, {"vext", 36}, {"addr", 0x3C}, {"port", 0}, {"hz", 400000}}};
+
 static const purr_device_t s_devices[] = {
+    {
+        .name = "display", .compatible = "ssd1306", .priority = PURR_PRI_OPTIONAL,        /* the node works without it; the screen is for pairing and status */
+        .extra_pins = {17, 18, 21, 36, PURR_PIN_NONE, PURR_PIN_NONE},
+        .cfg = &s_oled_cfg,
+    },
     {
         .name = "lora0", .compatible = "lora-sx126x", .priority = PURR_PRI_REQUIRED,    /* the point of this board: the radio is not optional */
         .extra_pins = {8, 12, 13, 14, PURR_PIN_NONE, PURR_PIN_NONE},

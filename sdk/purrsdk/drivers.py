@@ -20,6 +20,7 @@ ESSENTIAL = {
     "battery.cat": ("battery-adc", "Modules/drivers/battery_module.c", "battery_entry"),
     "kbd-backlight.cat": ("kbd-backlight", "Modules/drivers/kbd_backlight_module.c", "kbd_backlight_entry"),
     "gamepad.cat": ("gamepad-mcp23017", "Modules/drivers/gamepad_mcp23017_module.c", "gamepad_mcp23017_entry"),
+    "ssd1306.cat": ("ssd1306", "Modules/drivers/ssd1306_module.c", "ssd1306_entry"),
     "lora-sx126x.cat": ("lora-sx126x", "Modules/drivers/lora_sx126x_module.c", "lora_sx126x_entry"),
 }
 
@@ -28,7 +29,7 @@ DEFAULTS = {
     "tdeck_plus": ("st7789.cat", "gt911.cat", "kbd_i2c.cat", "battery.cat", "kbd-backlight.cat"),
     "tdeck": ("st7789.cat", "gt911.cat", "kbd_i2c.cat", "battery.cat", "kbd-backlight.cat"),
     "playtime": ("st7789.cat", "gamepad.cat"),
-    "heltec_v3": ("lora-sx126x.cat",),    # a mesh node: the radio's driver and at most four more; the partition keeps the standard ten 8 KB slots (a kernel expects that), the rest stay blank for updates
+    "heltec_v3": ("lora-sx126x.cat", "ssd1306.cat"),    # a mesh node: the radio's driver and at most four more; the partition keeps the standard ten 8 KB slots (a kernel expects that), the rest stay blank for updates
     "waveshare154": (),                  # the 8 MB e-paper board: no driver of its own yet; its drivers partition (flash map v3) stays blank slots
 }
 MAX_DRIVERS = 10

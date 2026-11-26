@@ -415,8 +415,11 @@ void purr_fs_setup(purr_cli_t *cli)
  * gone; see the partition CSVs). Every command below scans/adds/removes under the CURRENT
  * logged-in user's own home, via purr_appmgr's root parameter.
  */
-#define APP_SCRATCH_CAP (512 * 1024)
+/* The packages are read into these buffers: 512 KB where there is PSRAM, 40 KB on a board with none (the largest free block there is about 44 KB) (the Heltec node: its packages are a few tens of KB). */
+static size_t app_scratch_cap(void);
+#define APP_SCRATCH_CAP app_scratch_cap()
 static uint8_t *s_app_scratch;                /* allocated on first use; apps is rarely touched */
+static size_t app_scratch_cap(void) { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 ? (512 * 1024) : (40 * 1024); }
 
 static uint8_t *app_scratch(void)
 {
@@ -6925,7 +6928,8 @@ static void install_carried_app(const char *name, const uint8_t *data, uint32_t 
     }
     if (!have) {
         int r = purr_apps_install(src, msg, sizeof(msg));
-        ESP_LOGI("apps", "carried app %s: %s (%s)", name, r == 0 ? "installed" : "not installed", msg);
+        ESP_LOGI("apps", "carried app %s: %s (%s); internal RAM free %u, largest block %u", name, r == 0 ? "installed" : "not installed", msg,
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     }
 }
 #endif
@@ -6944,7 +6948,7 @@ static void late_drivers_task(void *arg)
 #ifdef PURR_EMBED_MESHTASTIC
     install_carried_app("meshtastic", _binary_meshtastic_cat_start, (uint32_t)(_binary_meshtastic_cat_end - _binary_meshtastic_cat_start));
 #endif
-#ifdef PURR_EMBED_MESSAGES
+#if defined(PURR_EMBED_MESSAGES) && CONFIG_PURR_BOARD_COLOR_LCD          /* Messages is a screen app: a node with no colour screen does not take it */
     install_carried_app("messages", _binary_messages_cat_start, (uint32_t)(_binary_messages_cat_end - _binary_messages_cat_start));
 #endif
     if (xTaskCreate(settle_task, "drv-settle", 4096, NULL, 3, NULL) != pdPASS) {
