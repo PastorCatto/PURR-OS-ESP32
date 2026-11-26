@@ -31,7 +31,7 @@
 
 static const char *TAG = "mini-wm";
 
-#define TASKBAR_H 24
+#define TASKBAR_H 22
 #define WIN_X 4
 #define WIN_Y 2
 #define WIN_W 312
@@ -533,7 +533,7 @@ static void open_pref(void)
     mw_paint_all();
 }
 
-/* ================================================================ the desktop: icons on the desktop, a Start button and a tray on the taskbar */
+/* ================================================================ the desktop: icons on the desktop, the "Meow!" taskbar of the old WCE Classic shell */
 
 #define ICON_COUNT 4
 #define ICON_X 14
@@ -541,13 +541,7 @@ static void open_pref(void)
 #define ICON_PITCH 51
 static const char *const k_icon_label[ICON_COUNT] = {"Terminal", "Wi-Fi", "Setup", "Prefs"};
 static int s_icon_sel = -1;
-
-static mw_handle_t s_tb_start, s_start_win, s_start_list;
-static mw_ui_button_data_t s_tb_start_d;
-static mw_ui_list_box_data_t s_start_d;
-static const mw_ui_list_box_entry s_start_entries[5] = {{"Terminal", NULL}, {"Wi-Fi", NULL}, {"Remote setup", NULL}, {"Preferences", NULL}, {"Back to home screen", NULL}};
-static volatile int s_action = -1;                 /* an app chosen in the Start menu, done in the main loop (never inside a message handler) */
-static volatile int s_close_start;
+static volatile int s_action = -1;                 /* an app chosen, done in the main loop (never inside a message handler); 100: back to the home screen */
 
 static void icon_art(const mw_gl_draw_info_t *di, int i, int16_t x, int16_t y)
 {
@@ -604,7 +598,7 @@ void mw_user_root_paint_function(const mw_gl_draw_info_t *draw_info)
     mw_gl_clear_pattern();
     mw_gl_set_border(MW_GL_BORDER_OFF);
     mw_gl_set_fill(MW_GL_FILL);
-    mw_gl_rectangle(draw_info, 0, 0, MW_ROOT_WIDTH, MW_ROOT_HEIGHT - TASKBAR_H);
+    mw_gl_rectangle(draw_info, 0, 0, MW_ROOT_WIDTH, MW_ROOT_HEIGHT);
     for (int i = 0; i < ICON_COUNT; i++) {                         /* the desktop icons */
         int16_t x = ICON_X, y = (int16_t)(ICON_Y0 + i * ICON_PITCH);
         icon_art(draw_info, i, x, y);
@@ -615,59 +609,254 @@ void mw_user_root_paint_function(const mw_gl_draw_info_t *draw_info)
         }
         put_text(draw_info, MW_GL_FONT_9, tx, ty, k_icon_label[i], W95_WHITE);
     }
-    mw_gl_set_fill(MW_GL_FILL);                                    /* the taskbar */
+}
+
+/* ---------------------------------------------------------------- the taskbar and its menu (the layout of the old WCE Classic shell, archive/ui_backends_v1/modules/miniwin)
+ *
+ * A strip of TASKBAR_H along the bottom: the raised "Meow!" button (52 x 18) at the left, a groove, one raised button per open app window (the front one sunken; a touch brings a
+ * window forward, restores a minimised one, or minimises the front one), and at the right a sunken 48 x 18 box with the free memory in kB. The menu opens upward from the Meow! button:
+ * "Programs >" (a second box with the four apps), a separator and "Back to home screen". It is a window of its own that grows upward when the menu opens, so it draws over the apps. */
+
+#define SCR_W MW_ROOT_WIDTH
+#define TASKBAR_Y (MINI_H - TASKBAR_H)
+#define START_X 2
+#define START_W 52
+#define START_H (TASKBAR_H - 4)
+#define SMENU_W 130
+#define SUB_W 96
+#define SMENU_IH 18
+#define SMENU_SEP_H 8
+#define TOP_H (2 * SMENU_IH + SMENU_SEP_H + 4)
+#define SUB_H (4 * SMENU_IH + 4)
+#define MENU_MBKG 0xD4D0C8
+
+static mw_handle_t s_tb;
+static int s_menu_open, s_sub_open;
+
+static void raised(const mw_gl_draw_info_t *d, int16_t x, int16_t y, int16_t w, int16_t h)
+{
+    mw_gl_set_fill(MW_GL_FILL);
     mw_gl_set_border(MW_GL_BORDER_OFF);
     mw_gl_set_solid_fill_colour(W95_GREY);
-    mw_gl_rectangle(draw_info, 0, MW_ROOT_HEIGHT - TASKBAR_H, MW_ROOT_WIDTH, TASKBAR_H);
+    mw_gl_rectangle(d, x, y, w, h);
     mw_gl_set_line(MW_GL_SOLID_LINE);
     mw_gl_set_fg_colour(W95_WHITE);
-    mw_gl_hline(draw_info, 0, MW_ROOT_WIDTH - 1, MW_ROOT_HEIGHT - TASKBAR_H);
-    mw_gl_set_solid_fill_colour(W95_GREY);                         /* the tray, sunken, at the right */
-    mw_gl_rectangle(draw_info, MW_ROOT_WIDTH - 98, MW_ROOT_HEIGHT - TASKBAR_H + 3, 94, TASKBAR_H - 6);
-    bevel(draw_info, MW_ROOT_WIDTH - 98, MW_ROOT_HEIGHT - TASKBAR_H + 3, 94, TASKBAR_H - 6, 0);
-    put_text(draw_info, MW_GL_FONT_9, MW_ROOT_WIDTH - 92, MW_ROOT_HEIGHT - TASKBAR_H + 8, "PURR OS Mini", MW_HAL_LCD_BLACK);
+    mw_gl_hline(d, x, (int16_t)(x + w - 1), y);
+    mw_gl_vline(d, x, y, (int16_t)(y + h - 1));
+    mw_gl_set_fg_colour(W95_SHADOW);
+    mw_gl_hline(d, (int16_t)(x + 1), (int16_t)(x + w - 2), (int16_t)(y + h - 2));
+    mw_gl_vline(d, (int16_t)(x + w - 2), (int16_t)(y + 1), (int16_t)(y + h - 2));
+    mw_gl_set_fg_colour(W95_DARK);
+    mw_gl_hline(d, x, (int16_t)(x + w - 1), (int16_t)(y + h - 1));
+    mw_gl_vline(d, (int16_t)(x + w - 1), y, (int16_t)(y + h - 1));
 }
 
-static void open_by_index(int i)
+static void sunken(const mw_gl_draw_info_t *d, int16_t x, int16_t y, int16_t w, int16_t h)
 {
-    switch (i) {
-    case 0: open_terminal(); break;
-    case 1: open_wifi(); break;
-    case 2: open_setup(); break;
-    case 3: open_pref(); break;
-    default: break;
+    mw_gl_set_fill(MW_GL_FILL);
+    mw_gl_set_border(MW_GL_BORDER_OFF);
+    mw_gl_set_solid_fill_colour(W95_GREY);
+    mw_gl_rectangle(d, x, y, w, h);
+    mw_gl_set_line(MW_GL_SOLID_LINE);
+    mw_gl_set_fg_colour(W95_DARK);
+    mw_gl_hline(d, x, (int16_t)(x + w - 1), y);
+    mw_gl_vline(d, x, y, (int16_t)(y + h - 1));
+    mw_gl_set_fg_colour(W95_SHADOW);
+    mw_gl_hline(d, (int16_t)(x + 1), (int16_t)(x + w - 2), (int16_t)(y + 1));
+    mw_gl_vline(d, (int16_t)(x + 1), (int16_t)(y + 1), (int16_t)(y + h - 2));
+    mw_gl_set_fg_colour(W95_WHITE);
+    mw_gl_hline(d, x, (int16_t)(x + w - 1), (int16_t)(y + h - 1));
+    mw_gl_vline(d, (int16_t)(x + w - 1), y, (int16_t)(y + h - 1));
+}
+
+static int menu_height(void)
+{
+    if (!s_menu_open) {
+        return 0;
+    }
+    return s_sub_open ? SUB_H : TOP_H;
+}
+
+static void tb_layout(void)
+{
+    int h = menu_height();
+    mw_reposition_window(s_tb, 0, (int16_t)(TASKBAR_Y - h));
+    mw_resize_window(s_tb, SCR_W, (int16_t)(TASKBAR_H + h));
+    mw_paint_all();
+}
+
+static const struct { const char *name; mw_handle_t *win; } k_apps[4] = {{"Terminal", &s_win_term}, {"Wi-Fi", &s_win_wifi}, {"Setup", &s_win_setup}, {"Prefs", &s_win_pref}};
+#define TB_MAX_BUTTONS 4
+
+static void tb_buttons_geometry(int *n, int idx[TB_MAX_BUTTONS], int16_t *pitch, int16_t *area_x)
+{
+    *n = 0;
+    for (int i = 0; i < 4; i++) {
+        if (mw_is_window_handle_valid(*k_apps[i].win)) {
+            idx[(*n)++] = i;
+        }
+    }
+    *area_x = (int16_t)(START_X + START_W + 6);
+    int16_t area_w = (int16_t)((SCR_W - 52) - *area_x);
+    *pitch = *n > 0 ? (int16_t)(area_w / *n) : 0;
+}
+
+static void tb_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *d)
+{
+    (void)window_handle;
+    int16_t mh = (int16_t)menu_height();
+    if (mh > 0) {                                                  /* beside the menu: the desktop, as the window grew over it */
+        mw_gl_set_fill(MW_GL_FILL);
+        mw_gl_set_border(MW_GL_BORDER_OFF);
+        mw_gl_set_solid_fill_colour(W95_TEAL);
+        mw_gl_rectangle(d, 0, 0, SCR_W, mh);
+    }
+    mw_gl_set_fill(MW_GL_FILL);
+    mw_gl_set_border(MW_GL_BORDER_OFF);
+    mw_gl_set_solid_fill_colour(W95_GREY);
+    mw_gl_rectangle(d, 0, mh, SCR_W, TASKBAR_H);
+    mw_gl_set_line(MW_GL_SOLID_LINE);
+    mw_gl_set_fg_colour(W95_WHITE);
+    mw_gl_hline(d, 0, (int16_t)(SCR_W - 1), mh);
+    mw_gl_set_fg_colour(W95_DARK);
+    mw_gl_hline(d, 0, (int16_t)(SCR_W - 1), (int16_t)(mh + TASKBAR_H - 1));
+    int16_t sy = (int16_t)(mh + 2);
+    if (s_menu_open) {
+        sunken(d, START_X, sy, START_W, START_H);
+    } else {
+        raised(d, START_X, sy, START_W, START_H);
+    }
+    put_text(d, MW_GL_FONT_9, (int16_t)(START_X + 6), (int16_t)(sy + 5), "Meow!", MW_HAL_LCD_BLACK);
+    mw_gl_set_fg_colour(W95_SHADOW);                                /* the groove after the button */
+    mw_gl_vline(d, (int16_t)(START_X + START_W + 2), sy, (int16_t)(mh + TASKBAR_H - 3));
+    mw_gl_set_fg_colour(W95_WHITE);
+    mw_gl_vline(d, (int16_t)(START_X + START_W + 3), sy, (int16_t)(mh + TASKBAR_H - 3));
+    int n, idx[TB_MAX_BUTTONS];
+    int16_t pitch, ax;
+    tb_buttons_geometry(&n, idx, &pitch, &ax);
+    mw_handle_t front = mw_find_window_with_focus();
+    for (int b = 0; b < n; b++) {                                   /* one button per open app window */
+        int16_t bx = (int16_t)(ax + b * pitch), bw = (int16_t)(pitch - 2);
+        mw_handle_t h = *k_apps[idx[b]].win;
+        if (h == front && !(mw_get_window_flags(h) & MW_WINDOW_FLAG_IS_MINIMISED)) {
+            sunken(d, bx, sy, bw, START_H);
+        } else {
+            raised(d, bx, sy, bw, START_H);
+        }
+        put_text(d, MW_GL_FONT_9, (int16_t)(bx + 3), (int16_t)(sy + 5), k_apps[idx[b]].name, MW_HAL_LCD_BLACK);
+    }
+    char ram[12];                                                    /* the tray: the free memory in kB, sunken at the right */
+    snprintf(ram, sizeof(ram), "%uk", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+    sunken(d, (int16_t)(SCR_W - 50), sy, 48, START_H);
+    put_text(d, MW_GL_FONT_9, (int16_t)(SCR_W - 44), (int16_t)(sy + 5), ram, MW_HAL_LCD_BLACK);
+    if (s_menu_open) {                                               /* the menu: "Programs >", a separator, "Back to home screen" */
+        int16_t ty = (int16_t)(mh - TOP_H);
+        mw_gl_set_fill(MW_GL_FILL);
+        mw_gl_set_border(MW_GL_BORDER_OFF);
+        mw_gl_set_solid_fill_colour(MENU_MBKG);
+        mw_gl_rectangle(d, 0, ty, SMENU_W, TOP_H);
+        mw_gl_set_fg_colour(W95_DARK);
+        mw_gl_hline(d, 0, (int16_t)(SMENU_W - 1), ty);
+        mw_gl_vline(d, 0, ty, (int16_t)(ty + TOP_H - 1));
+        mw_gl_vline(d, (int16_t)(SMENU_W - 1), ty, (int16_t)(ty + TOP_H - 1));
+        if (s_sub_open) {
+            mw_gl_set_solid_fill_colour(W95_NAVY);
+            mw_gl_rectangle(d, 2, (int16_t)(ty + 2), (int16_t)(SMENU_W - 4), SMENU_IH);
+            put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 7), "Programs", W95_WHITE);
+            put_text(d, MW_GL_FONT_9, (int16_t)(SMENU_W - 14), (int16_t)(ty + 7), ">", W95_WHITE);
+        } else {
+            put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 7), "Programs", MW_HAL_LCD_BLACK);
+            put_text(d, MW_GL_FONT_9, (int16_t)(SMENU_W - 14), (int16_t)(ty + 7), ">", MW_HAL_LCD_BLACK);
+        }
+        mw_gl_set_fg_colour(W95_SHADOW);
+        mw_gl_hline(d, 4, (int16_t)(SMENU_W - 5), (int16_t)(ty + 2 + SMENU_IH + 3));
+        mw_gl_set_fg_colour(W95_WHITE);
+        mw_gl_hline(d, 4, (int16_t)(SMENU_W - 5), (int16_t)(ty + 2 + SMENU_IH + 4));
+        put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 2 + SMENU_IH + SMENU_SEP_H + 5), "Back to home screen", MW_HAL_LCD_BLACK);
+        if (s_sub_open) {                                            /* the second box: the apps, its bottom on the taskbar */
+            int16_t sy2 = (int16_t)(mh - SUB_H);
+            mw_gl_set_fill(MW_GL_FILL);
+            mw_gl_set_border(MW_GL_BORDER_OFF);
+            mw_gl_set_solid_fill_colour(MENU_MBKG);
+            mw_gl_rectangle(d, SMENU_W, sy2, SUB_W, SUB_H);
+            mw_gl_set_fg_colour(W95_DARK);
+            mw_gl_hline(d, SMENU_W, (int16_t)(SMENU_W + SUB_W - 1), sy2);
+            mw_gl_vline(d, (int16_t)(SMENU_W + SUB_W - 1), sy2, (int16_t)(sy2 + SUB_H - 1));
+            static const char *const prog[4] = {"Terminal", "Wi-Fi", "Remote setup", "Preferences"};
+            for (int i = 0; i < 4; i++) {
+                put_text(d, MW_GL_FONT_9, (int16_t)(SMENU_W + 8), (int16_t)(sy2 + 2 + i * SMENU_IH + 5), prog[i], MW_HAL_LCD_BLACK);
+            }
+        }
     }
 }
 
-static void start_message(const mw_message_t *m);
-static void start_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di);
-
-static void start_menu_toggle(void)
+static void tb_message(const mw_message_t *m)
 {
-    ESP_LOGI(TAG, "start menu toggle, window %u valid %d", (unsigned)s_start_win, (int)mw_is_window_handle_valid(s_start_win));
-    if (mw_is_window_handle_valid(s_start_win)) {
-        s_close_start = 1;
+    if (m->message_id != MW_TOUCH_DOWN_MESSAGE) {
         return;
     }
-    mw_util_rect_t r;
-    mw_util_set_rect(&r, 2, MW_ROOT_HEIGHT - TASKBAR_H - 92, 150, 92);
-    s_start_win = mw_add_window(&r, "", start_paint, start_message, NULL, 0, MW_WINDOW_FLAG_HAS_BORDER | MW_WINDOW_FLAG_IS_VISIBLE, NULL);
-    s_start_d.number_of_lines = 5;
-    s_start_d.number_of_items = 5;
-    s_start_d.list_box_entries = s_start_entries;
-    s_start_d.line_enables = 0x1F;
-    s_start_list = mw_ui_list_box_add_new(0, 0, 138, s_start_win, CTRL_FLAGS, &s_start_d);
-    ESP_LOGI(TAG, "start menu window %u list %u", (unsigned)s_start_win, (unsigned)s_start_list);
-    mw_paint_all();
+    int tx = (int)(m->message_data >> 16), ty = (int)(m->message_data & 0xFFFFu);
+    int mh = menu_height();
+    ESP_LOGI(TAG, "taskbar touch %d,%d menu_h %d", tx, ty, mh);
+    if (ty >= mh) {                                                  /* on the strip */
+        if (tx >= START_X && tx < START_X + START_W) {
+            s_menu_open = !s_menu_open;
+            s_sub_open = 0;
+            tb_layout();
+            return;
+        }
+        int n, idx[TB_MAX_BUTTONS];
+        int16_t pitch, ax;
+        tb_buttons_geometry(&n, idx, &pitch, &ax);
+        for (int b = 0; b < n; b++) {
+            if (tx >= ax + b * pitch && tx < ax + (b + 1) * pitch - 2) {
+                mw_handle_t h = *k_apps[idx[b]].win;
+                if (mw_get_window_flags(h) & MW_WINDOW_FLAG_IS_MINIMISED) {
+                    mw_set_window_minimised(h, false);
+                    mw_bring_window_to_front(h);
+                } else if (h == mw_find_window_with_focus()) {
+                    mw_set_window_minimised(h, true);
+                } else {
+                    mw_bring_window_to_front(h);
+                }
+                mw_paint_all();
+                return;
+            }
+        }
+        if (s_menu_open) {
+            s_menu_open = s_sub_open = 0;
+            tb_layout();
+        }
+        return;
+    }
+    if (!s_menu_open) {
+        return;
+    }
+    int top_y = mh - TOP_H;
+    if (tx < SMENU_W && ty >= top_y) {                               /* the first box */
+        if (ty < top_y + 2 + SMENU_IH + SMENU_SEP_H / 2) {
+            s_sub_open = !s_sub_open;                                /* Programs */
+            tb_layout();
+        } else {
+            s_action = 100;                                          /* Back to home screen */
+            s_menu_open = s_sub_open = 0;
+            tb_layout();
+        }
+        return;
+    }
+    if (s_sub_open && tx >= SMENU_W && tx < SMENU_W + SUB_W && ty >= mh - SUB_H) {
+        int i = (ty - (mh - SUB_H) - 2) / SMENU_IH;
+        if (i >= 0 && i < 4) {
+            s_action = i;
+        }
+    }
+    s_menu_open = s_sub_open = 0;                                    /* a choice, or a touch beside the menu, closes it */
+    tb_layout();
 }
 
 void mw_user_root_message_function(const mw_message_t *m)
 {
-    ESP_LOGI(TAG, "root message %d from %u data %08x", (int)m->message_id, (unsigned)m->sender_handle, (unsigned)m->message_data);
-    if (m->message_id == MW_BUTTON_PRESSED_MESSAGE && m->sender_handle == s_tb_start) {
-        ESP_LOGI(TAG, "Start pressed");
-        start_menu_toggle();
-    } else if (m->message_id == MW_TOUCH_DOWN_MESSAGE) {           /* a touch on the bare desktop: an icon opens its app */
+    if (m->message_id == MW_TOUCH_DOWN_MESSAGE) {                  /* a touch on the bare desktop: an icon opens its app */
         int tx = (int)(m->message_data >> 16), ty = (int)(m->message_data & 0xFFFFu);
         int hit = -1;
         for (int i = 0; i < ICON_COUNT; i++) {
@@ -686,24 +875,22 @@ void mw_user_root_message_function(const mw_message_t *m)
     }
 }
 
-static void start_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
+static void open_by_index(int i)
 {
-    (void)window_handle;
-    fill_client(di, W95_GREY);
-}
-
-static void start_message(const mw_message_t *m)
-{
-    if (m->message_id == MW_LIST_BOX_ITEM_PRESSED_MESSAGE) {
-        s_action = (int)m->message_data < 4 ? (int)m->message_data : 100;      /* 100: back to the Click Wheel menu */
-        s_close_start = 1;
+    switch (i) {
+    case 0: open_terminal(); break;
+    case 1: open_wifi(); break;
+    case 2: open_setup(); break;
+    case 3: open_pref(); break;
+    default: break;
     }
 }
 
 void mw_user_init(void)
 {
-    set_label(s_tb_start_d.button_label, sizeof(s_tb_start_d.button_label), "Start");
-    s_tb_start = mw_ui_button_add_new(2, MW_ROOT_HEIGHT - TASKBAR_H + 3, MW_ROOT_WINDOW_HANDLE, CTRL_FLAGS, &s_tb_start_d);
+    mw_util_rect_t r;
+    mw_util_set_rect(&r, 0, TASKBAR_Y, SCR_W, TASKBAR_H);
+    s_tb = mw_add_window(&r, "", tb_paint, tb_message, NULL, 0, MW_WINDOW_FLAG_IS_VISIBLE | MW_WINDOW_FLAG_TOUCH_FOCUS_AND_EVENT, NULL);
     mw_paint_all();
 }
 
@@ -715,7 +902,8 @@ void mini_wm_run(void)
     s_dlg = DLG_NONE;
     s_icon_sel = -1;
     s_action = -1;
-    s_win_term = s_win_wifi = s_win_setup = s_win_pref = s_start_win = MW_INVALID_HANDLE;
+    s_menu_open = s_sub_open = 0;
+    s_win_term = s_win_wifi = s_win_setup = s_win_pref = s_tb = MW_INVALID_HANDLE;
     {   /* The Mini hands MiniWin touches that are already screen pixels (its own four-cross calibration, Prefs, Touch). MiniWin's own three-point calibration would put a second,
          * rougher correction on top (found on the CYD: a touch at the bottom edge came out 17 pixels away, so the Start button never answered). So MiniWin is told it is calibrated,
          * with the identity: what it reads is what it gets. */
@@ -726,16 +914,9 @@ void mini_wm_run(void)
         mw_settings_save();
     }
     mw_init();
+    int64_t last_tray = 0;
     while (!s_leave) {
         mw_process_message();
-        if (s_close_start) {
-            s_close_start = 0;
-            if (mw_is_window_handle_valid(s_start_win)) {
-                mw_remove_window(s_start_win);
-            }
-            s_start_win = MW_INVALID_HANDLE;
-            mw_paint_all();
-        }
         if (s_action >= 0) {
             int a = s_action;
             s_action = -1;
@@ -743,6 +924,10 @@ void mini_wm_run(void)
                 s_leave = 1;
             } else {
                 open_by_index(a);
+                if (mw_is_window_handle_valid(s_tb)) {
+                    mw_bring_window_to_front(s_tb);                  /* the taskbar stays in front of the app windows */
+                    mw_paint_all();
+                }
             }
         }
         if (s_connect_request) {
@@ -752,6 +937,11 @@ void mini_wm_run(void)
                 term_say("could not open a shell: the host is out of range, or its shell is off\n(remote.shell on the host)\n");
             }
             mw_paint_all();
+        }
+        int64_t now = esp_timer_get_time();
+        if (now - last_tray > 3000000 && mw_is_window_handle_valid(s_tb) && !s_menu_open) {
+            last_tray = now;
+            mw_paint_window_client(s_tb);                            /* the memory figure in the tray */
         }
         vTaskDelay(1);
     }
