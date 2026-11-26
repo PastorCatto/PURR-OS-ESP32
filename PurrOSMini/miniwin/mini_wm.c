@@ -36,6 +36,13 @@ static const char *TAG = "mini-wm";
 #define WIN_W 312
 #define WIN_H (MINI_H - TASKBAR_H - 6)
 #define WIN_FLAGS (MW_WINDOW_FLAG_HAS_BORDER | MW_WINDOW_FLAG_HAS_TITLE_BAR | MW_WINDOW_FLAG_CAN_BE_CLOSED | MW_WINDOW_FLAG_IS_VISIBLE)
+/* the Windows 95 look: silver surfaces, a navy title bar (miniwin_config.h), white and dark grey bevels */
+#define W95_GREY 0xC0C0C0
+#define W95_WHITE 0xFFFFFF
+#define W95_SHADOW 0x808080
+#define W95_DARK 0x404040
+#define W95_NAVY 0x000080
+#define W95_TEAL 0x008080
 #define CTRL_FLAGS (MW_CONTROL_FLAG_IS_VISIBLE | MW_CONTROL_FLAG_IS_ENABLED)
 
 static volatile int s_leave;
@@ -71,6 +78,18 @@ static void text_dialog(const char *title, const char *initial, mw_handle_t owne
     snprintf(t, sizeof(t), "%s", title);
     snprintf(i, sizeof(i), "%s", initial);
     mw_create_window_dialog_text_entry(20, 14, t, i, false, owner);
+}
+
+/* a bevelled rectangle's edges: raised (white top and left, dark bottom and right) or sunken (the other way round) */
+static void bevel(const mw_gl_draw_info_t *di, int16_t x, int16_t y, int16_t w, int16_t h, int raised)
+{
+    mw_gl_set_line(MW_GL_SOLID_LINE);
+    mw_gl_set_fg_colour(raised ? W95_WHITE : W95_SHADOW);
+    mw_gl_hline(di, x, (int16_t)(x + w - 1), y);
+    mw_gl_vline(di, x, y, (int16_t)(y + h - 1));
+    mw_gl_set_fg_colour(raised ? W95_DARK : W95_WHITE);
+    mw_gl_hline(di, x, (int16_t)(x + w - 1), (int16_t)(y + h - 1));
+    mw_gl_vline(di, (int16_t)(x + w - 1), y, (int16_t)(y + h - 1));
 }
 
 /* the window's inside, filled, for apps that draw their own text */
@@ -165,7 +184,10 @@ static void term_out(void *ctx, const char *text)
 static void term_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
 {
     (void)window_handle;
-    fill_client(di, MW_HAL_LCD_BLACK);
+    fill_client(di, W95_GREY);
+    mw_gl_set_solid_fill_colour(MW_HAL_LCD_BLACK);                 /* the text area is a sunken black box */
+    mw_gl_rectangle(di, 2, 0, WIN_W - 12, TERM_ROWS * TERM_ROW_H + 4);
+    bevel(di, 2, 0, WIN_W - 12, TERM_ROWS * TERM_ROW_H + 4, 0);
     for (int r = 0; r < TERM_ROWS; r++) {
         int back = s_scroll + TERM_ROWS - 1 - r;
         const char *row = purr_rdt_screen_row(&s_scr, back);
@@ -336,7 +358,7 @@ static char s_wifi_status[64] = "Tap Scan.";
 static void wifi_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
 {
     (void)window_handle;
-    fill_client(di, MW_HAL_LCD_WHITE);
+    fill_client(di, W95_GREY);
     put_text(di, MW_GL_FONT_9, 4, WIN_H - 62, s_wifi_status, MW_HAL_LCD_BLACK);
 }
 
@@ -425,7 +447,7 @@ static mw_ui_button_data_t s_setup_find_d;
 static void setup_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
 {
     (void)window_handle;
-    fill_client(di, MW_HAL_LCD_WHITE);
+    fill_client(di, W95_GREY);
     put_text(di, MW_GL_FONT_12, 6, 6, "Set up another device", MW_HAL_LCD_BLACK);
     put_text(di, MW_GL_FONT_9, 6, 28, "A device that has no account yet asks to be set up:", MW_HAL_LCD_BLACK);
     put_text(di, MW_GL_FONT_9, 6, 40, "find it, pair with it (six digits on both screens),", MW_HAL_LCD_BLACK);
@@ -472,7 +494,7 @@ static void pref_text(void)
 static void pref_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
 {
     (void)window_handle;
-    fill_client(di, MW_HAL_LCD_WHITE);
+    fill_client(di, W95_GREY);
     put_text(di, MW_GL_FONT_12, 6, 6, s_pref_line[0], MW_HAL_LCD_BLACK);
     put_text(di, MW_GL_FONT_9, 6, 24, s_pref_line[1], MW_HAL_LCD_BLACK);
     put_text(di, MW_GL_FONT_9, 6, 44, mini_px_have_paired() ? "A host is paired." : "No host is paired.", MW_HAL_LCD_BLACK);
@@ -510,48 +532,173 @@ static void open_pref(void)
     mw_paint_all();
 }
 
-/* ================================================================ the desktop */
+/* ================================================================ the desktop: icons on the desktop, a Start button and a tray on the taskbar */
 
-static mw_handle_t s_tb_menu, s_tb_term, s_tb_wifi, s_tb_setup, s_tb_pref;
-static mw_ui_button_data_t s_tb_menu_d, s_tb_term_d, s_tb_wifi_d, s_tb_setup_d, s_tb_pref_d;
+#define ICON_COUNT 4
+#define ICON_X 14
+#define ICON_Y0 6
+#define ICON_PITCH 51
+static const char *const k_icon_label[ICON_COUNT] = {"Terminal", "Wi-Fi", "Setup", "Prefs"};
+static int s_icon_sel = -1;
+
+static mw_handle_t s_tb_start, s_start_win, s_start_list;
+static mw_ui_button_data_t s_tb_start_d;
+static mw_ui_list_box_data_t s_start_d;
+static const mw_ui_list_box_entry s_start_entries[5] = {{"Terminal", NULL}, {"Wi-Fi", NULL}, {"Remote setup", NULL}, {"Preferences", NULL}, {"Back to the menu", NULL}};
+static volatile int s_action = -1;                 /* an app chosen in the Start menu, done in the main loop (never inside a message handler) */
+static volatile int s_close_start;
+
+static void icon_art(const mw_gl_draw_info_t *di, int i, int16_t x, int16_t y)
+{
+    mw_gl_set_border(MW_GL_BORDER_OFF);
+    mw_gl_set_fill(MW_GL_FILL);
+    if (i == 0) {                                                  /* Terminal: a screen on a stand, a green prompt */
+        mw_gl_set_solid_fill_colour(W95_GREY);
+        mw_gl_rectangle(di, x, y, 32, 24);
+        bevel(di, x, y, 32, 24, 1);
+        mw_gl_set_solid_fill_colour(MW_HAL_LCD_BLACK);
+        mw_gl_rectangle(di, (int16_t)(x + 4), (int16_t)(y + 4), 24, 14);
+        mw_gl_set_fg_colour(MW_HAL_LCD_GREEN);
+        mw_gl_line(di, (int16_t)(x + 7), (int16_t)(y + 7), (int16_t)(x + 11), (int16_t)(y + 10));
+        mw_gl_line(di, (int16_t)(x + 11), (int16_t)(y + 10), (int16_t)(x + 7), (int16_t)(y + 13));
+        mw_gl_hline(di, (int16_t)(x + 13), (int16_t)(x + 18), (int16_t)(y + 13));
+        mw_gl_set_solid_fill_colour(W95_GREY);
+        mw_gl_rectangle(di, (int16_t)(x + 10), (int16_t)(y + 25), 12, 4);
+        bevel(di, (int16_t)(x + 10), (int16_t)(y + 25), 12, 4, 1);
+    } else if (i == 1) {                                           /* Wi-Fi: four bars rising on a card */
+        mw_gl_set_solid_fill_colour(W95_GREY);
+        mw_gl_rectangle(di, x, y, 32, 30);
+        bevel(di, x, y, 32, 30, 1);
+        mw_gl_set_solid_fill_colour(W95_NAVY);
+        for (int b = 0; b < 4; b++) {
+            mw_gl_rectangle(di, (int16_t)(x + 5 + b * 6), (int16_t)(y + 24 - (4 + b * 5)), 4, (int16_t)(4 + b * 5));
+        }
+    } else if (i == 2) {                                           /* Setup: a small device and a bigger one, with a link between them */
+        mw_gl_set_solid_fill_colour(W95_NAVY);
+        mw_gl_rectangle(di, (int16_t)(x + 1), (int16_t)(y + 12), 9, 15);
+        mw_gl_set_solid_fill_colour(W95_TEAL);
+        mw_gl_rectangle(di, (int16_t)(x + 20), (int16_t)(y + 4), 11, 23);
+        mw_gl_set_solid_fill_colour(MW_HAL_LCD_YELLOW);
+        for (int d = 0; d < 3; d++) {
+            mw_gl_rectangle(di, (int16_t)(x + 12 + d * 3), (int16_t)(y + 18), 2, 2);
+        }
+        mw_gl_set_solid_fill_colour(W95_WHITE);
+        mw_gl_rectangle(di, (int16_t)(x + 23), (int16_t)(y + 8), 5, 3);
+    } else {                                                       /* Prefs: three sliders */
+        mw_gl_set_solid_fill_colour(W95_GREY);
+        mw_gl_rectangle(di, x, y, 32, 30);
+        bevel(di, x, y, 32, 30, 1);
+        for (int b = 0; b < 3; b++) {
+            mw_gl_set_solid_fill_colour(W95_DARK);
+            mw_gl_rectangle(di, (int16_t)(x + 5), (int16_t)(y + 7 + b * 8), 22, 2);
+            mw_gl_set_solid_fill_colour(MW_HAL_LCD_RED);
+            mw_gl_rectangle(di, (int16_t)(x + 7 + ((b * 7) % 15)), (int16_t)(y + 4 + b * 8), 4, 8);
+        }
+    }
+}
 
 void mw_user_root_paint_function(const mw_gl_draw_info_t *draw_info)
 {
-    mw_gl_set_solid_fill_colour(MW_HAL_LCD_DARK_CYAN);
+    mw_gl_set_solid_fill_colour(W95_TEAL);
     mw_gl_clear_pattern();
     mw_gl_set_border(MW_GL_BORDER_OFF);
     mw_gl_set_fill(MW_GL_FILL);
     mw_gl_rectangle(draw_info, 0, 0, MW_ROOT_WIDTH, MW_ROOT_HEIGHT - TASKBAR_H);
-    mw_gl_set_solid_fill_colour(MW_HAL_LCD_GREY2);
+    for (int i = 0; i < ICON_COUNT; i++) {                         /* the desktop icons */
+        int16_t x = ICON_X, y = (int16_t)(ICON_Y0 + i * ICON_PITCH);
+        icon_art(draw_info, i, x, y);
+        int16_t tw = (int16_t)(strlen(k_icon_label[i]) * 6), tx = (int16_t)(x + 16 - tw / 2), ty = (int16_t)(y + 34);
+        if (i == s_icon_sel) {
+            mw_gl_set_solid_fill_colour(W95_NAVY);
+            mw_gl_rectangle(draw_info, (int16_t)(tx - 2), (int16_t)(ty - 1), (int16_t)(tw + 4), 11);
+        }
+        put_text(draw_info, MW_GL_FONT_9, tx, ty, k_icon_label[i], W95_WHITE);
+    }
+    mw_gl_set_fill(MW_GL_FILL);                                    /* the taskbar */
+    mw_gl_set_border(MW_GL_BORDER_OFF);
+    mw_gl_set_solid_fill_colour(W95_GREY);
     mw_gl_rectangle(draw_info, 0, MW_ROOT_HEIGHT - TASKBAR_H, MW_ROOT_WIDTH, TASKBAR_H);
+    mw_gl_set_line(MW_GL_SOLID_LINE);
+    mw_gl_set_fg_colour(W95_WHITE);
+    mw_gl_hline(draw_info, 0, MW_ROOT_WIDTH - 1, MW_ROOT_HEIGHT - TASKBAR_H);
+    mw_gl_set_solid_fill_colour(W95_GREY);                         /* the tray, sunken, at the right */
+    mw_gl_rectangle(draw_info, MW_ROOT_WIDTH - 98, MW_ROOT_HEIGHT - TASKBAR_H + 3, 94, TASKBAR_H - 6);
+    bevel(draw_info, MW_ROOT_WIDTH - 98, MW_ROOT_HEIGHT - TASKBAR_H + 3, 94, TASKBAR_H - 6, 0);
+    put_text(draw_info, MW_GL_FONT_9, MW_ROOT_WIDTH - 92, MW_ROOT_HEIGHT - TASKBAR_H + 8, "PURR OS Mini", MW_HAL_LCD_BLACK);
+}
+
+static void open_by_index(int i)
+{
+    switch (i) {
+    case 0: open_terminal(); break;
+    case 1: open_wifi(); break;
+    case 2: open_setup(); break;
+    case 3: open_pref(); break;
+    default: break;
+    }
+}
+
+static void start_message(const mw_message_t *m);
+static void start_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di);
+
+static void start_menu_toggle(void)
+{
+    if (mw_is_window_handle_valid(s_start_win)) {
+        s_close_start = 1;
+        return;
+    }
+    mw_util_rect_t r;
+    mw_util_set_rect(&r, 2, MW_ROOT_HEIGHT - TASKBAR_H - 92, 122, 92);
+    s_start_win = mw_add_window(&r, "", start_paint, start_message, NULL, 0, MW_WINDOW_FLAG_HAS_BORDER | MW_WINDOW_FLAG_IS_VISIBLE, NULL);
+    s_start_d.number_of_lines = 5;
+    s_start_d.number_of_items = 5;
+    s_start_d.list_box_entries = s_start_entries;
+    s_start_d.line_enables = 0x1F;
+    s_start_list = mw_ui_list_box_add_new(0, 0, 110, s_start_win, CTRL_FLAGS, &s_start_d);
+    mw_paint_all();
 }
 
 void mw_user_root_message_function(const mw_message_t *m)
 {
-    if (m->message_id != MW_BUTTON_PRESSED_MESSAGE) {
-        return;
+    if (m->message_id == MW_BUTTON_PRESSED_MESSAGE && m->sender_handle == s_tb_start) {
+        start_menu_toggle();
+    } else if (m->message_id == MW_TOUCH_DOWN_MESSAGE) {           /* a touch on the bare desktop: an icon opens its app */
+        int tx = (int)(m->message_data >> 16), ty = (int)(m->message_data & 0xFFFFu);
+        int hit = -1;
+        for (int i = 0; i < ICON_COUNT; i++) {
+            int y = ICON_Y0 + i * ICON_PITCH;
+            if (tx >= ICON_X - 8 && tx < ICON_X + 40 && ty >= y - 2 && ty < y + 47) {
+                hit = i;
+            }
+        }
+        if (hit >= 0) {
+            s_icon_sel = hit;
+            s_action = hit;
+        } else if (s_icon_sel >= 0) {
+            s_icon_sel = -1;
+            mw_paint_all();
+        }
     }
-    if (m->sender_handle == s_tb_menu) {
-        s_leave = 1;
-    } else if (m->sender_handle == s_tb_term) {
-        open_terminal();
-    } else if (m->sender_handle == s_tb_wifi) {
-        open_wifi();
-    } else if (m->sender_handle == s_tb_setup) {
-        open_setup();
-    } else if (m->sender_handle == s_tb_pref) {
-        open_pref();
+}
+
+static void start_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
+{
+    (void)window_handle;
+    fill_client(di, W95_GREY);
+}
+
+static void start_message(const mw_message_t *m)
+{
+    if (m->message_id == MW_LIST_BOX_ITEM_PRESSED_MESSAGE) {
+        s_action = (int)m->message_data < 4 ? (int)m->message_data : 100;      /* 100: back to the Click Wheel menu */
+        s_close_start = 1;
     }
 }
 
 void mw_user_init(void)
 {
-    int16_t y = MW_ROOT_HEIGHT - TASKBAR_H + 4;
-    new_button(&s_tb_menu, &s_tb_menu_d, 2, y, MW_ROOT_WINDOW_HANDLE, "Menu");
-    new_button(&s_tb_term, &s_tb_term_d, 70, y, MW_ROOT_WINDOW_HANDLE, "Terminal");
-    new_button(&s_tb_wifi, &s_tb_wifi_d, 124, y, MW_ROOT_WINDOW_HANDLE, "Wi-Fi");
-    new_button(&s_tb_setup, &s_tb_setup_d, 178, y, MW_ROOT_WINDOW_HANDLE, "Setup");
-    new_button(&s_tb_pref, &s_tb_pref_d, 232, y, MW_ROOT_WINDOW_HANDLE, "Prefs");
+    set_label(s_tb_start_d.button_label, sizeof(s_tb_start_d.button_label), "Start");
+    s_tb_start = mw_ui_button_add_new(2, MW_ROOT_HEIGHT - TASKBAR_H + 3, MW_ROOT_WINDOW_HANDLE, CTRL_FLAGS, &s_tb_start_d);
     mw_paint_all();
 }
 
@@ -561,10 +708,29 @@ void mini_wm_run(void)
     s_leave = 0;
     s_io = NULL;
     s_dlg = DLG_NONE;
-    s_win_term = s_win_wifi = s_win_setup = s_win_pref = MW_INVALID_HANDLE;
+    s_icon_sel = -1;
+    s_action = -1;
+    s_win_term = s_win_wifi = s_win_setup = s_win_pref = s_start_win = MW_INVALID_HANDLE;
     mw_init();
     while (!s_leave) {
         mw_process_message();
+        if (s_close_start) {
+            s_close_start = 0;
+            if (mw_is_window_handle_valid(s_start_win)) {
+                mw_remove_window(s_start_win);
+            }
+            s_start_win = MW_INVALID_HANDLE;
+            mw_paint_all();
+        }
+        if (s_action >= 0) {
+            int a = s_action;
+            s_action = -1;
+            if (a == 100) {
+                s_leave = 1;
+            } else {
+                open_by_index(a);
+            }
+        }
         if (s_connect_request) {
             s_connect_request = 0;
             term_say("connecting...\n");

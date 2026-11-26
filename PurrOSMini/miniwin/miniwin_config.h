@@ -60,17 +60,17 @@ extern "C" {
 #define MW_FONT_12_INCLUDED
 #define MW_FONT_16_INCLUDED
 
-// ── Colours ──────────────────────────────────────────────────────────────────
-#define MW_TITLE_BAR_COLOUR_FOCUS       MW_HAL_LCD_BLUE
-#define MW_TITLE_BAR_COLOUR_NO_FOCUS    MW_HAL_LCD_GREY5
+// ── Colours (the Windows 95 look: silver surfaces, a navy title bar) ──────────────────────────────────────────────────────────────────
+#define MW_TITLE_BAR_COLOUR_FOCUS       0x000080
+#define MW_TITLE_BAR_COLOUR_NO_FOCUS    0x808080
 #define MW_TITLE_BAR_COLOUR_MODAL       MW_HAL_LCD_RED
 #define MW_TITLE_TEXT_COLOUR_FOCUS      MW_HAL_LCD_WHITE
 #define MW_TITLE_TEXT_COLOUR_NO_FOCUS   MW_HAL_LCD_WHITE
 #define MW_TITLE_TEXT_COLOUR_MODAL      MW_HAL_LCD_WHITE
-#define MW_CONTROL_UP_COLOUR            MW_HAL_LCD_GREY2
-#define MW_CONTROL_SEPARATOR_COLOUR     MW_HAL_LCD_GREY3
-#define MW_CONTROL_DOWN_COLOUR          MW_HAL_LCD_GREY4
-#define MW_CONTROL_DISABLED_COLOUR      MW_HAL_LCD_GREY5
+#define MW_CONTROL_UP_COLOUR            0xC0C0C0
+#define MW_CONTROL_SEPARATOR_COLOUR     0x808080
+#define MW_CONTROL_DOWN_COLOUR          0xB0B0B0
+#define MW_CONTROL_DISABLED_COLOUR      0x808080
 
 // ── Misc ─────────────────────────────────────────────────────────────────────
 #define MW_DRAG_THRESHOLD_PIXELS    2
