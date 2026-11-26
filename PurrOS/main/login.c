@@ -567,6 +567,28 @@ int purr_login_autologin_used(void) { return s_auto_used; }
 
 int purr_login_autologin(void)
 {
+#if CONFIG_PURR_NODE_SERVICE_SESSION
+    /* A server-class device (plan9.md "Node sessions"): no screen and nobody at the keyboard, so the services must start by themselves, in developer mode or not.
+     * Set up (an account called "node" exists): it signs in as "node", a service account whose password is random and never shown; people reach the device
+     * through the administrator account made during setup, remotely. Not set up (no account at all, or "setup" alone): it signs in as "setup", password "setup",
+     * the account the setup procedure runs in (pairing in person comes first). Anything else (accounts made by hand and no "node"): the normal rules below. */
+    ensure_loaded();
+    purr_user_t *nu = purr_user_list_find(&s_users, "node");
+    purr_user_t *su = purr_user_list_find(&s_users, "setup");
+    if (nu == NULL && su == NULL && s_users.count == 0 && !s_store_unreadable) {
+        create_account("setup", "setup", PURR_ROLE_USER_STANDARD);
+        purr_login_persist();
+        su = purr_user_list_find(&s_users, "setup");
+    }
+    purr_user_t *svc = nu != NULL ? nu : (su != NULL && s_users.count == 1 ? su : NULL);
+    if (svc != NULL) {
+        s_current = *svc;
+        s_is_root = 0;
+        s_auto_used = 1;
+        ESP_LOGW("login", "NODE SESSION as %s (server-class device)", svc->name);
+        return 1;
+    }
+#endif
     /* Only with developer mode active for THIS boot, as the bootloader's handoff reports it. A secure
      * device, or one whose signed trust block locks developer mode out, therefore never signs in on its
      * own, whatever a file says. */

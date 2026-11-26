@@ -26,6 +26,13 @@ menu "PURR OS"
             bool "Playtime (ESP32-S3, 320x240 ST7789V, gamepad module, no touch)"
     endchoice
 
+    # A server-class device (no screen, remote administration): it signs itself in with no password asked, as the account "setup" while it has none of its own, and as the
+    # service account "node" once it is set up (login.c, plan9.md "Node sessions"). The rule is a property of the build, never switched on or widened on a device.
+    config PURR_NODE_SERVICE_SESSION
+        bool "Server-class device: automatic setup/node sessions"
+        default y if PURR_BOARD_HELTEC_V3
+        default n
+
     # The boards with the colour LCD and enough flash for the LVGL shell. The UI, the setup wizard and the recovery app are built for these.
     config PURR_BOARD_COLOR_LCD
         bool
