@@ -1,0 +1,4 @@
+# Heltec WiFi LoRa 32 V3: ESP32-S3FN8, 8 MB flash, no PSRAM. Same flash map shape as the Waveshare board (partitions/heltec_v3.csv is a copy of PurrOS/partitions/heltec_v3.csv).
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/heltec_v3.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions/heltec_v3.csv"
