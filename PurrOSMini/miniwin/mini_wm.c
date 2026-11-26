@@ -18,6 +18,7 @@
 #include "dialogs/dialog_text_entry.h"
 #include "ui/ui_button.h"
 #include "ui/ui_list_box.h"
+#include "miniwin_settings.h"
 
 #include "mini_board.h"
 #include "mini_link.h"
@@ -544,7 +545,7 @@ static int s_icon_sel = -1;
 static mw_handle_t s_tb_start, s_start_win, s_start_list;
 static mw_ui_button_data_t s_tb_start_d;
 static mw_ui_list_box_data_t s_start_d;
-static const mw_ui_list_box_entry s_start_entries[5] = {{"Terminal", NULL}, {"Wi-Fi", NULL}, {"Remote setup", NULL}, {"Preferences", NULL}, {"Back to the menu", NULL}};
+static const mw_ui_list_box_entry s_start_entries[5] = {{"Terminal", NULL}, {"Wi-Fi", NULL}, {"Remote setup", NULL}, {"Preferences", NULL}, {"Back to home screen", NULL}};
 static volatile int s_action = -1;                 /* an app chosen in the Start menu, done in the main loop (never inside a message handler) */
 static volatile int s_close_start;
 
@@ -643,24 +644,28 @@ static void start_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di);
 
 static void start_menu_toggle(void)
 {
+    ESP_LOGI(TAG, "start menu toggle, window %u valid %d", (unsigned)s_start_win, (int)mw_is_window_handle_valid(s_start_win));
     if (mw_is_window_handle_valid(s_start_win)) {
         s_close_start = 1;
         return;
     }
     mw_util_rect_t r;
-    mw_util_set_rect(&r, 2, MW_ROOT_HEIGHT - TASKBAR_H - 92, 122, 92);
+    mw_util_set_rect(&r, 2, MW_ROOT_HEIGHT - TASKBAR_H - 92, 150, 92);
     s_start_win = mw_add_window(&r, "", start_paint, start_message, NULL, 0, MW_WINDOW_FLAG_HAS_BORDER | MW_WINDOW_FLAG_IS_VISIBLE, NULL);
     s_start_d.number_of_lines = 5;
     s_start_d.number_of_items = 5;
     s_start_d.list_box_entries = s_start_entries;
     s_start_d.line_enables = 0x1F;
-    s_start_list = mw_ui_list_box_add_new(0, 0, 110, s_start_win, CTRL_FLAGS, &s_start_d);
+    s_start_list = mw_ui_list_box_add_new(0, 0, 138, s_start_win, CTRL_FLAGS, &s_start_d);
+    ESP_LOGI(TAG, "start menu window %u list %u", (unsigned)s_start_win, (unsigned)s_start_list);
     mw_paint_all();
 }
 
 void mw_user_root_message_function(const mw_message_t *m)
 {
+    ESP_LOGI(TAG, "root message %d from %u data %08x", (int)m->message_id, (unsigned)m->sender_handle, (unsigned)m->message_data);
     if (m->message_id == MW_BUTTON_PRESSED_MESSAGE && m->sender_handle == s_tb_start) {
+        ESP_LOGI(TAG, "Start pressed");
         start_menu_toggle();
     } else if (m->message_id == MW_TOUCH_DOWN_MESSAGE) {           /* a touch on the bare desktop: an icon opens its app */
         int tx = (int)(m->message_data >> 16), ty = (int)(m->message_data & 0xFFFFu);
@@ -711,6 +716,15 @@ void mini_wm_run(void)
     s_icon_sel = -1;
     s_action = -1;
     s_win_term = s_win_wifi = s_win_setup = s_win_pref = s_start_win = MW_INVALID_HANDLE;
+    {   /* The Mini hands MiniWin touches that are already screen pixels (its own four-cross calibration, Prefs, Touch). MiniWin's own three-point calibration would put a second,
+         * rougher correction on top (found on the CYD: a touch at the bottom edge came out 17 pixels away, so the Start button never answered). So MiniWin is told it is calibrated,
+         * with the identity: what it reads is what it gets. */
+        MATRIX_CAL id = {1, 0, 0, 0, 1, 0, 1};
+        mw_settings_set_to_defaults();
+        mw_settings_set_calibration_matrix(&id);
+        mw_settings_set_calibrated(true);
+        mw_settings_save();
+    }
     mw_init();
     while (!s_leave) {
         mw_process_message();

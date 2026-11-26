@@ -148,33 +148,7 @@ void app_main(void)
             say_and_wait("Apps", "Coming soon", "apps from your host, drawn on this screen");
             break;
         case MINI_HOME_PDA:
-            for (bool desk = true; desk;) {
-                switch (mini_ui_desktop()) {
-                case 0:
-                    mini_setup_run();
-                    break;
-                case 1:
-                    mini_wifi_disconnect();
-                    choose_network();
-                    break;
-                case 2:
-                    if (mini_ui_settings(mini_px_have_paired()) == MINI_SET_CAL) {
-                        mini_ui_calibrate();
-                    }
-                    break;
-                case 3:
-                    mini_term_run();
-                    break;
-                case 4:
-                    desk = false;
-                    break;
-                case 5:
-                    mini_wm_run();                           /* the MiniWin desktop; its Menu button comes back here */
-                    break;
-                default:
-                    break;
-                }
-            }
+            mini_wm_run();                                  /* straight into the MiniWin desktop; its Start menu has "Back to home screen" */
             break;
         case MINI_HOME_WIFI:
             mini_wifi_disconnect();
