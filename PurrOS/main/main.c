@@ -378,6 +378,16 @@ void app_main(void)
 #endif
 
     rs_end();
+#if CONFIG_PURR_PROFILE_FULL && !CONFIG_PURR_BOARD_COLOR_LCD
+    /* A board with no colour screen (the Heltec V3 mesh node) has no shell to sign in to: with automatic sign-in set (developer mode only, as everywhere) the session starts
+     * here, which loads the drivers and starts the carried apps (the Meshtastic app answers its administrator), and the text shell on the serial port stays available. */
+    if (purr_login_autologin()) {
+        purr_session_started();
+        for (;;) {
+            run_shell();
+        }
+    }
+#endif
     for (;;) {
         purr_kernel_table()->console_clear();
         run_login();
