@@ -611,6 +611,8 @@ void mini_ui_boot(int progress, const char *hint)
 
 #define DESK_BG MINI_RGB(0x00, 0x80, 0x80)
 #define DESK_ICON 56
+#define DESK_X0 14
+#define DESK_PITCH 78
 #define TASK_H 26
 
 /* a drawn picture for each icon: a square with a simple shape, no bitmaps */
@@ -627,6 +629,12 @@ static void desk_icon(int x, int y, int kind, const char *label)
         mini_fill(x + 30, y + 22, 3, 22, ink);
         mini_fill(x + 36, y + 16, 3, 28, ink);
         mini_fill(x + 42, y + 10, 3, 34, ink);
+    } else if (kind == 3) {                                     /* terminal: a dark screen with a prompt */
+        mini_fill(x + 8, y + 10, 40, 32, MINI_RGB(0x10, 0x10, 0x10));
+        mini_fill(x + 12, y + 16, 8, 2, MINI_RGB(0xC0, 0xC0, 0xC0));
+        mini_fill(x + 20, y + 20, 3, 2, MINI_RGB(0xC0, 0xC0, 0xC0));
+        mini_fill(x + 12, y + 24, 16, 2, MINI_RGB(0xC0, 0xC0, 0xC0));
+        mini_fill(x + 12, y + 32, 6, 2, MINI_RGB(0x40, 0xC0, 0x40));
     } else if (kind == 1) {                                     /* Wi-Fi: bars rising */
         for (int i = 0; i < 4; i++) {
             mini_fill(x + 10 + i * 9, y + 38 - i * 8, 6, 8 + i * 8, ink);
@@ -642,10 +650,11 @@ static void desk_icon(int x, int y, int kind, const char *label)
 
 int mini_ui_desktop(void)
 {
-    static const char *label[3] = {"Remote setup", "Wi-Fi", "Settings"};
+    static const char *label[4] = {"Remote setup", "Wi-Fi", "Settings", "Terminal"};
+    static const int kind[4] = {0, 1, 2, 3};
     mini_fill(0, 0, MINI_W, MINI_H, DESK_BG);
-    for (int i = 0; i < 3; i++) {
-        desk_icon(24 + i * 100, 20, i, label[i]);
+    for (int i = 0; i < 4; i++) {
+        desk_icon(DESK_X0 + i * DESK_PITCH, 20, kind[i], label[i]);
     }
     /* the taskbar: a Menu button and the name of the mode */
     mini_fill(0, MINI_H - TASK_H, MINI_W, TASK_H, MINI_RGB(0xC0, 0xC0, 0xC0));
@@ -662,13 +671,13 @@ int mini_ui_desktop(void)
         }
         if (y >= MINI_H - TASK_H) {
             if (x < 80) {
-                return 3;                                        /* Menu */
+                return 4;                                        /* Menu */
             }
             continue;
         }
-        for (int i = 0; i < 3; i++) {
-            int ix = 24 + i * 100;
-            if (x >= ix - 6 && x < ix + DESK_ICON + 6 && y >= 14 && y < 20 + DESK_ICON + 20) {
+        for (int i = 0; i < 4; i++) {
+            int ix = DESK_X0 + i * DESK_PITCH;
+            if (x >= ix - 8 && x < ix + DESK_ICON + 8 && y >= 14 && y < 20 + DESK_ICON + 20) {
                 return i;
             }
         }

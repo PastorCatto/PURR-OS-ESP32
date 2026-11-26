@@ -56,7 +56,7 @@ int mini_ui_hosts(const char *title, const char names[][20], const unsigned char
 /* The pairing question: the six digits and Pair / Cancel. Returns 1, 0, or -1 if nothing was tapped within wait_ms. */
 int mini_ui_code(const char *name, int code, int wait_ms);
 
-/* The Mini PDA desktop: icons for Remote setup (0), Wi-Fi (1) and Settings (2); the taskbar's Menu button returns 3; -1 when something took over the screen (draw again). */
+/* The Mini PDA desktop: icons for Remote setup (0), Wi-Fi (1), Settings (2) and Terminal (3); the taskbar's Menu button returns 4; -1 when something took over the screen (draw again). */
 int mini_ui_desktop(void);
 /* Devices asking for setup, like the host list. Returns the row tapped, -1 for Cancel, -2 for no tap in wait_ms. */
 int mini_ui_setup_nodes(const char names[][20], int n, int wait_ms);

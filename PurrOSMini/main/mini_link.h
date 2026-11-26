@@ -22,4 +22,15 @@ int mini_link_pair_interrupt(void);
 #include "purr_driver_class.h"
 bool mini_link_pair(const purr_link_peer_t *p);
 
+
+/* The Terminal's connection (purr_rdterm.h): a session with the paired host that asks for the shell only (no screen stream). run is called once the encrypted session is up, with the
+ * two calls it needs; when it returns the session is closed. Returns 0 if run was called, -1 if there is no paired host in range or it refused (the shell is off there). */
+typedef struct mini_shell_io {
+    /* Signs in on the host: 0 if accepted, else -1 with the host's reason in msg (cap bytes), or "no answer". */
+    int (*login)(struct mini_shell_io *io, const char *user, const char *pass, char *msg, int cap);
+    /* Sends one line and hands every piece of output to out as it arrives. Returns the command's result, or -1 if the link was lost or the host stopped answering. */
+    int (*line)(struct mini_shell_io *io, const char *line, void (*out)(void *ctx, const char *text), void *ctx);
+    int sock;
+} mini_shell_io_t;
+int mini_link_shell(void (*run)(mini_shell_io_t *io, void *ctx), void *ctx);
 #endif

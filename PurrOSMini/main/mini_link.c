@@ -22,6 +22,7 @@
 #include "mini_ui.h"
 #include "mini_px.h"
 #include "purr_rdisp.h"
+#include "purr_rdterm.h"
 
 static const char *TAG = "mini-link";
 #define MAX_PX 4096
@@ -147,7 +148,61 @@ static int send_input(int s, int kind, int x, int y)
     return send_msg(s, PURR_RD_T_INPUT, b, sizeof(b));
 }
 
-static int session(const host_t *host, int *ran)
+typedef struct {
+    void (*run)(mini_shell_io_t *io, void *ctx);
+    void *ctx;
+} shell_req_t;
+
+static int shell_login(mini_shell_io_t *io, const char *user, const char *pass, char *msg, int cap)
+{
+    uint8_t b[PURR_RDT_MAX_NAME + 80], rx[256];
+    int n = purr_rdt_login_put(user, pass, b, sizeof(b));
+    purr_rd_hdr_t h;
+    snprintf(msg, (size_t)cap, "no answer");
+    if (n < 0 || send_msg(io->sock, PURR_RD_T_SHELL, b, n) != 0) {
+        return -1;
+    }
+    memset(b, 0, sizeof(b));
+    for (int i = 0; i < 8; i++) {
+        if (rx_msg(io->sock, &h, rx, sizeof(rx)) != 0) {
+            return -1;
+        }
+        int ok = 0;
+        if (h.type == PURR_RD_T_SHELL && purr_rdt_result_get(rx, (int)h.len, &ok, msg, cap) == 0) {
+            return ok ? 0 : -1;
+        }
+    }
+    return -1;
+}
+
+static int shell_line(mini_shell_io_t *io, const char *line, void (*out)(void *ctx, const char *text), void *ctx)
+{
+    uint8_t b[PURR_RDT_MAX_TEXT + 1], rx[256];
+    int n = purr_rdt_text_put(PURR_RDT_LINE, line, b, sizeof(b));
+    purr_rd_hdr_t h;
+    if (n < 0 || n > 128 || send_msg(io->sock, PURR_RD_T_SHELL, b, n) != 0) {      /* send_msg carries up to 128 bytes */
+        return -1;
+    }
+    for (;;) {                                                   /* the receive timeout (4 s) ends a host that went quiet: a command that takes longer than that is cut off here */
+        if (rx_msg(io->sock, &h, rx, sizeof(rx)) != 0) {
+            return -1;
+        }
+        if (h.type != PURR_RD_T_SHELL || h.len < 1) {
+            continue;
+        }
+        char text[PURR_RDT_MAX_TEXT + 1];
+        int rc = 0;
+        if (rx[0] == PURR_RDT_OUT && purr_rdt_text_get(PURR_RDT_OUT, rx, (int)h.len, text, sizeof(text)) == 0) {
+            out(ctx, text);
+        } else if (rx[0] == PURR_RDT_DONE && purr_rdt_done_get(rx, (int)h.len, &rc) == 0) {
+            return rc;
+        } else if (rx[0] == PURR_RDT_RESULT) {
+            return -1;                                           /* "not signed in": the host dropped the sign-in */
+        }
+    }
+}
+
+static int session(const host_t *host, int *ran, const shell_req_t *shell)
 {
     int s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s < 0) {
@@ -207,7 +262,7 @@ static int session(const host_t *host, int *ran)
     hello.height = MINI_H;
     hello.formats = 1 << PURR_RD_FMT_RGB565;
     hello.codecs = PURR_RD_CODEC_BIT(PURR_RD_CODEC_RAW) | PURR_RD_CODEC_BIT(PURR_RD_CODEC_RLE16) | PURR_RD_CODEC_BIT(PURR_RD_CODEC_LZ4);
-    hello.caps = PURR_RD_CAP_FILL | PURR_RD_CAP_TOUCH;
+    hello.caps = shell != NULL ? PURR_RD_CAP_SHELLONLY : (PURR_RD_CAP_FILL | PURR_RD_CAP_TOUCH);
     hello.max_px = MAX_PX;
     hello.rx_buf = RX_CAP;
     strlcpy(hello.board, "cyd_24c", sizeof(hello.board));
@@ -233,6 +288,12 @@ static int session(const host_t *host, int *ran)
     }
     ESP_LOGI(TAG, "secure session %08x with %s", (unsigned)wel.session, host->name);
     *ran = 1;
+    if (shell != NULL) {
+        mini_shell_io_t io = {shell_login, shell_line, s};
+        shell->run(&io, shell->ctx);
+        send_msg(s, PURR_RD_T_SHELL, (const uint8_t[]){PURR_RDT_CLOSE}, 1);
+        goto done;
+    }
     mini_lcd_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
     mini_touch_t t, last = {0};
     int64_t corner = 0;
@@ -332,7 +393,7 @@ static int attempt(int timeout_ms, const char *line1, const char *line2)
             host_t host;
             host_from(&host, &p);
             int ran = 0;
-            int r = session(&host, &ran);
+            int r = session(&host, &ran, NULL);
             if (ran) {
                 return r;
             }
@@ -345,6 +406,20 @@ static int attempt(int timeout_ms, const char *line1, const char *line2)
             return MINI_LINK_NOHOST;
         }
     }
+}
+
+int mini_link_shell(void (*run)(mini_shell_io_t *io, void *ctx), void *ctx)
+{
+    purr_link_peer_t p;
+    if (!mini_px_have_paired() || !mini_px_paired_host(&p) || p.ip == 0) {
+        return -1;
+    }
+    host_t host;
+    host_from(&host, &p);
+    shell_req_t req = {run, ctx};
+    int ran = 0;
+    session(&host, &ran, &req);
+    return ran ? 0 : -1;
 }
 
 int mini_link_reconnect(int timeout_ms)
@@ -414,7 +489,7 @@ int mini_link_search(void)
             continue;
         }
         int ran = 0;
-        int r = session(&host, &ran);
+        int r = session(&host, &ran, NULL);
         if (ran) {
             return r;
         }
