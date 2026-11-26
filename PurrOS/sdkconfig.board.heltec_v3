@@ -22,3 +22,6 @@ CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
 CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
 CONFIG_ESP_WIFI_MGMT_SBUF_NUM=12
 
+
+# The signature check of a module takes a second of CPU on this chip and the idle task cannot run meanwhile: a longer watchdog stops the warnings it caused at every start.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=15

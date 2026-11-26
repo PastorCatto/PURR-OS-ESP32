@@ -150,7 +150,7 @@ static void reconnect_task(void *arg)
             s_retry_now = 0;
             continue;                              /* already connected */
         }
-        if (s_retry_now) {
+        if (s_retry_now && s_saved.count > 0) {          /* with no network saved (a node waiting to be set up) there is nothing to reconnect to: the scans only keep the radio off its ESP-NOW channel */
             /* It has worked before: the driver already holds those credentials, so retry them
              * directly rather than waiting on a fresh scan. */
             ESP_LOGI(TAG, "reconnecting");
@@ -257,6 +257,14 @@ esp_err_t purr_net_init(purr_fs_t *fs)
     if (e != ESP_OK) {
         return e;
     }
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+    esp_wifi_set_storage(WIFI_STORAGE_RAM);            /* a node with no screen keeps the driver's network settings in RAM only: an old network left in its flash memory made it scan for an access point that is not there, every second, and a scan moves the radio off its ESP-NOW channel */
+    {
+        wifi_config_t blank;
+        memset(&blank, 0, sizeof(blank));
+        esp_wifi_set_config(WIFI_IF_STA, &blank);      /* and the network the driver loaded at start-up is dropped, so it does not connect to it on esp_wifi_start() */
+    }
+#endif
     e = esp_wifi_start();
     if (e != ESP_OK) {
         return e;
