@@ -127,6 +127,16 @@ client's touches into a second LVGL pointer device (ignored while the host is lo
 emulator, reached through a QEMU user-network port forward (a local patch to the emulator's `qemuctl`: the environment variable `PURR_QEMU_USER_OPTS`): WELCOME, 39 frames, 103 rectangles and 21 fills (370,507 pixels in 73.7 KB, a tenth of raw), and a tap at the Apps button opened the app drawer on the host.
 **Still missing:** pairing and encryption (section 4), so "on" means any display on the same network may look at this screen and touch it (when unlocked); the host's pairing prompt; a "Displays" page.
 
+## 7b. The three display modes of the VirtualGPU (owner, 2026-11-26)
+
+"Virtual display" is now **VirtualGPU**, one name for three modes. They are chosen by the client in its HELLO (a `mode` byte, planned: 0 mirror, 1 extend, 2 gpu; a host that does not know a mode answers ERROR `mode` and the client falls back to 0).
+
+1. **Mirror** (built, in use): the host's own screen drawn on the client, the client's touches and keys going back. Everything in sections 3 and 4.
+2. **Extend**: the client is a **second display** of the host. The host adds a second LVGL display (LVGL 9 supports several) whose flush callback is the session's frame sender; the shells draw on the first display only, so the first content of an extended display is a **companion screen** the host chooses (clock, notifications, now playing, a launcher) and, later, a window the person moves onto it. The host handles it: **Settings, Display** lists the connected extended displays, their size, which side of the host's screen they sit on, and which companion or windows show there; losing the client takes the windows back. Input from the client goes to the second display's own pointer device.
+3. **Secondary GPU**: the client behaves as the **GPU** and the host as the **CPU**. The host runs the apps and their logic; what it sends is **not pixels but a description of the screen** (a tree of widgets, or lists of draw commands with bitmaps cached on the client, section 5), the client rasterises it locally and sends back **events** (taps, keys), not pictures. This is the mode that fits a slow link: a transport that cannot carry frames (ESP-NOW, and LoRa to the extent of commands only) carries commands and small updates, and the apps appear rendered locally on the second device. It is also the base of the **second-screen apps** (an app chosen on the host drawn and used on another device) and of the limit of the server login on LoRa (plan1.md "Pivot"). Needs a design page of its own (the widget set, the update messages, the cache, the signing of what the client may run); **nothing of it is built**.
+
+The Mini's VirtualGPU screen offers the three; today only Mirror runs, the other two say "Coming soon".
+
 ## 8. Open
 
 Several clients per host (the protocol allows it; the first host serves one). The Heltec V3 profile (MONO1, 128 x 64, one button, and a UI of its own). Whether mirroring needs a scale for other panels. Audio (none).

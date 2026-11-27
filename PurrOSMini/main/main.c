@@ -170,18 +170,22 @@ void app_main(void)
         switch (mini_ui_home(&info)) {
         case MINI_HOME_VGPU: {
             int mode = mini_ui_vgpu(info.host);
-            if (mode == MINI_GPU_APPS) {
-                say_and_wait("Mirrored apps", "Coming soon", "the apps of your host, drawn on this screen");
+            if (mode == MINI_GPU_EXTEND) {
+                say_and_wait("Extend", "Coming soon", "a second display of the host");
                 break;
             }
-            if (mode != MINI_GPU_SECOND) {
+            if (mode == MINI_GPU_GPU) {
+                say_and_wait("Secondary GPU", "Coming soon", "this Mini draws, the host computes");
+                break;
+            }
+            if (mode != MINI_GPU_MIRROR) {
                 break;
             }
             if (!mini_wifi_up() && !join_saved() && !choose_network()) {
                 strip = "Choose a Wi-Fi network first.";
                 break;
             }
-            int r = mini_link_search();                              /* the host's screen, here (today the same picture; a separate second display needs the protocol's extend mode) */
+            int r = mini_link_search();                              /* the host's screen, here (Mirror: the host's own screen) */
             if (r == MINI_LINK_LOST) {
                 strip = "The host went away.";
             }

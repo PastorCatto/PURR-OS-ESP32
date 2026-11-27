@@ -46,9 +46,10 @@ int mini_ui_home(const mini_home_t *info);
 #define MINI_SET_TOUCHTEST 3
 #define MINI_SET_ABOUT 4
 #define MINI_SET_BACK -1
-/* The VirtualGPU's two modes (an extra screen between the home and the link). */
-#define MINI_GPU_SECOND 0
-#define MINI_GPU_APPS 1
+/* The VirtualGPU's three modes (an extra screen between the home and the link). */
+#define MINI_GPU_MIRROR 0
+#define MINI_GPU_EXTEND 1
+#define MINI_GPU_GPU 2
 #define MINI_GPU_BACK -1
 int mini_ui_vgpu(const char *host);
 void mini_ui_touch_test(void);

@@ -517,19 +517,19 @@ int mini_ui_settings(bool have_paired)
     }
 }
 
-/* The two ways to use the virtual GPU: a second display of its own, or the apps of the host mirrored here. Returns MINI_GPU_* or MINI_GPU_BACK. */
+/* The three modes of the VirtualGPU (RemoteDisplay/SPEC.md section 7b). Returns MINI_GPU_* or MINI_GPU_BACK. */
 int mini_ui_vgpu(const char *host)
 {
-    static const char *name[2] = {"Second display", "Mirrored apps"};
+    static const char *name[3] = {"Mirror", "Extend", "Secondary GPU"};
     char sub0[48];
-    snprintf(sub0, sizeof(sub0), "%.20s as a standalone display", host != NULL ? host : "a host");
-    const char *sub[2] = {sub0, "pick an app of the host, drawn here"};
+    snprintf(sub0, sizeof(sub0), "the screen of %.20s, here", host != NULL ? host : "a host");
+    const char *sub[3] = {sub0, "a second display of the host (coming soon)", "this Mini draws, the host computes (coming soon)"};
     mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
     bar("VirtualGPU");
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         int y = BAR_H + i * 40;
         mini_fill(0, y + 39, MINI_W, 1, MINI_HAIR);
-        mini_draw_text_in(12, y + 4, MINI_W - 40, 0, &mini_font_row, name[i], MINI_INK, MINI_WHITE);
+        mini_draw_text_in(12, y + 4, MINI_W - 40, 0, &mini_font_row, name[i], i == 0 ? MINI_INK : MINI_DIM, MINI_WHITE);
         mini_draw_text_in(12, y + 22, MINI_W - 40, 0, &mini_font_small, sub[i], MINI_DIM, MINI_WHITE);
         mini_draw_text_in(MINI_W - 24, y + 10, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
     }
@@ -541,7 +541,7 @@ int mini_ui_vgpu(const char *host)
             return MINI_GPU_BACK;
         }
         int i = (y - BAR_H) / 40;
-        if (i >= 0 && i < 2) {
+        if (i >= 0 && i < 3) {
             return i;
         }
     }
