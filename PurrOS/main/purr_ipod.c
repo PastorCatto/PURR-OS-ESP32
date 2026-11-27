@@ -30,12 +30,15 @@
 #define C_TEAL    0x176B5F
 
 typedef void (*show_fn)(void);
+static void show_lock(void);
 
 static lv_obj_t *s_hdr, *s_back, *s_title, *s_clock, *s_batt, *s_body, *s_list, *s_prev, *s_prev_l, *s_toast;
 static lv_obj_t *s_rows[MAX_ROWS];
 static lv_obj_t *s_ta_user, *s_ta_pass, *s_msg, *s_lock;
 static lv_group_t *s_group;
 static int s_nrows, s_signed_in, s_locked, s_busy;
+static lv_obj_t *s_primary;                    /* the filled button of a page (Sign in, Unlock): blue and white whether or not it has the focus */
+static int s_list_w;                            /* the width of the current row list, kept here: LVGL has not laid a new object out yet when its width is read back */
 static show_fn s_cur, s_stack[8];
 static int s_depth;
 static uint32_t s_back_at;                      /* the tick of the last Backspace, for the double tap */
@@ -72,7 +75,7 @@ static void go(show_fn f)
 
 static void back(void)
 {
-    if (s_busy) {
+    if (s_busy || s_cur == show_lock) {                  /* nothing goes back out of the lock screen: only the password opens it */
         return;
     }
     if (s_depth > 0) {
@@ -126,7 +129,7 @@ static void set_title(const char *t)
 {
     lv_label_set_text(s_title, t);
     lv_obj_align(s_title, LV_ALIGN_CENTER, 0, 0);
-    if (s_depth > 0) {
+    if (s_depth > 0 && s_cur != show_lock) {
         lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
@@ -155,7 +158,9 @@ static void page_begin(const char *title, int list_w)
     s_prev = s_prev_l = NULL;
     s_ta_user = s_ta_pass = s_msg = NULL;
     s_nrows = 0;
+    s_primary = NULL;
     set_title(title);
+    s_list_w = list_w;
     s_list = lv_obj_create(s_body);
     lv_obj_remove_style_all(s_list);
     lv_obj_set_size(s_list, list_w, h - HDR_H);
@@ -179,6 +184,9 @@ static void page_begin(const char *title, int list_w)
 
 static void row_paint(lv_obj_t *row, int focused)
 {
+    if (row == s_primary) {
+        focused = 1;
+    }
     lv_obj_set_style_bg_color(row, focused ? blue() : lv_color_white(), 0);
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
         lv_obj_set_style_text_color(lv_obj_get_child(row, (int32_t)i), focused ? lv_color_white() : (i == 0 ? ink() : lv_color_hex(C_DIM)), 0);
@@ -204,7 +212,7 @@ static lv_obj_t *add_row(const char *text, const char *value, int chevron, lv_ev
     if (s_nrows >= MAX_ROWS) {
         return NULL;
     }
-    int w = (int)lv_obj_get_width(s_list);
+    int w = s_list_w;
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, w, ROW_H - 1);
@@ -245,7 +253,7 @@ static void add_strip(const char *text)
     if (s_nrows >= MAX_ROWS) {
         return;
     }
-    int w = (int)lv_obj_get_width(s_list);
+    int w = s_list_w;
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, w, ROW_H - 6);
@@ -489,10 +497,12 @@ static void signin_rows(int y0, lv_event_cb_t sign_cb)
     lv_obj_set_size(holder, w, disp_h() - HDR_H - y0);
     lv_obj_set_pos(holder, 0, y0);
     s_list = holder;
+    s_list_w = w;
     s_nrows = 0;
     lv_obj_t *r = add_row("Sign in", NULL, 0, sign_cb, NULL);
     if (r != NULL) {
-        lv_obj_set_style_bg_color(r, blue(), 0);
+        s_primary = r;
+        row_paint(r, 1);
     }
 }
 
@@ -705,6 +715,7 @@ static void *modal_show(void *arg)
         lv_obj_set_size(holder, disp_w(), 2 * ROW_H);
         lv_obj_align(holder, LV_ALIGN_BOTTOM_MID, 0, 0);
         s_list = holder;
+        s_list_w = disp_w();
         s_nrows = 0;
         add_row(s_modal.yes, NULL, 0, m_ok, NULL);
         add_row(s_modal.no, NULL, 0, m_cancel, NULL);
@@ -863,7 +874,7 @@ static void fill_peers(int setup)
     s_nrows = 0;
     int np = 0;
     if (!purr_link_present()) {
-        add_strip("The proximity driver is not loaded");
+        add_strip("Starting the link...");
         return;
     }
     purr_link_peer_t all[16], paired[8];
@@ -906,6 +917,7 @@ static void poll_cb(lv_timer_t *t)
 
 static void show_servers(void)
 {
+    purr_drivers_load_deferred();                        /* the proximity driver is held back until the first sign-in (commands.c): this page needs it now, and the call is once-only */
     hold_end();
     page_begin("Connect to a server", disp_w());
     fill_peers(0);
@@ -916,6 +928,7 @@ static void show_servers(void)
 
 static void show_setup(void)
 {
+    purr_drivers_load_deferred();
     if (!s_setup_mode) {
         s_setup_mode = 1;
         purr_net_hold(1);                                /* the radio listens on channel 1 for the whole setup */
@@ -1041,6 +1054,7 @@ static void show_lock(void)
 {
     poll_stop();
     s_locked = 1;
+    lv_obj_move_foreground(s_body);                      /* above any open sheet (Settings, an app window): they stay behind the lock */
     page_begin("Locked", disp_w());
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
     s_lock_time = label(s_body, "", &lv_font_montserrat_40, C_INK);
@@ -1063,6 +1077,7 @@ static void show_lock(void)
 static void show_unlock(void)
 {
     poll_stop();
+    lv_obj_move_foreground(s_body);
     page_begin("Unlock", disp_w());
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *p = label(s_body, "Enter password", &lv_font_montserrat_16, C_INK);
@@ -1082,9 +1097,21 @@ static void show_unlock(void)
     lv_label_set_text(lbl, "Unlock");
 }
 
+/* Locks from anywhere (a key, the screen going off): the page stack is dropped, so nothing leads back out of the lock screen but the password. */
+static void *lock_cb(void *arg)
+{
+    (void)arg;
+    if (s_signed_in) {
+        s_depth = 0;
+        s_cur = NULL;
+        go(show_lock);
+    }
+    return NULL;
+}
+
 esp_err_t purr_ipod_lock(void)
 {
-    return purr_ui_service_run(lock_unlock_cb, NULL, NULL) == ESP_OK ? ESP_OK : ESP_FAIL;
+    return purr_ui_service_run(lock_cb, NULL, NULL) == ESP_OK ? ESP_OK : ESP_FAIL;
 }
 
 /* ---------------------------------------------------------------- building the shell */

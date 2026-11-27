@@ -22,7 +22,7 @@ BUILD=${1:-$ROOT/out/vmdbg}
 BASE=${2:-$HOME/Projects/ESP32-Emulator/Testrun/vm-secure/flash.bin}
 OUT=${3:-$ROOT/out/vm-debug-flash.bin}
 W=$ROOT/out/secdbg
-PY=$HOME/.espressif/python_env/idf5.3_py3.9_env/bin/python
+PY=${PY:-$HOME/.espressif/python_env/idf5.3_py3.9_env/bin/python}
 ps() { $PY purrstrap/purrstrap.py "$@"; }
 # The slots (boot package, kernel, loader, KittenOS) are signed with SLOT_KEY (default: the boot key). The trust block is always signed with the compiled-in boot key
 # (signing_keys/boot.key), because the bootloader checks it against the compiled-in keys only. During a key rotation (plan3.md) SLOT_KEY is the new boot key

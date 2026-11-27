@@ -19,6 +19,7 @@ ESSENTIAL = {
     "st7789.cat": ("st7789", "Modules/drivers/st7789_module.c", "st7789_entry"),
     "battery.cat": ("battery-adc", "Modules/drivers/battery_module.c", "battery_entry"),
     "kbd-backlight.cat": ("kbd-backlight", "Modules/drivers/kbd_backlight_module.c", "kbd_backlight_entry"),
+    "trackball-gpio-tdeck_plus.cat": ("trackball-gpio", "Modules/drivers/trackball_gpio_module.c", "trackball_gpio_entry"),    # named like the driver index's file, so an update from the Store replaces it
     "gamepad.cat": ("gamepad-mcp23017", "Modules/drivers/gamepad_mcp23017_module.c", "gamepad_mcp23017_entry"),
     "ssd1306.cat": ("ssd1306", "Modules/drivers/ssd1306_module.c", "ssd1306_entry"),
     "lora-sx126x.cat": ("lora-sx126x", "Modules/drivers/lora_sx126x_module.c", "lora_sx126x_entry"),
@@ -26,7 +27,7 @@ ESSENTIAL = {
 
 # what each board needs to start (its display, its input, its gauge): the kernel's board file declares the devices, these are the modules that drive them
 DEFAULTS = {
-    "tdeck_plus": ("st7789.cat", "gt911.cat", "kbd_i2c.cat", "battery.cat", "kbd-backlight.cat"),
+    "tdeck_plus": ("st7789.cat", "gt911.cat", "kbd_i2c.cat", "battery.cat", "kbd-backlight.cat", "trackball-gpio-tdeck_plus.cat"),
     "tdeck": ("st7789.cat", "gt911.cat", "kbd_i2c.cat", "battery.cat", "kbd-backlight.cat"),
     "playtime": ("st7789.cat", "gamepad.cat"),
     "heltec_v3": ("lora-sx126x.cat", "ssd1306.cat"),    # a mesh node: the radio's driver and at most four more; the partition keeps the standard ten 8 KB slots (a kernel expects that), the rest stay blank for updates
