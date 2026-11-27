@@ -1,15 +1,14 @@
 name = "files"
-version = "1.1.0"
-description = "File manager: browse, copy, rename and delete in your home folder; administrators can also read system files"
+version = "1.2.0"
+description = "File manager, as a daemon with a UI description: browse, copy, rename and delete in your home folder; administrators can also read system files"
 class = "unprivileged"
-kind = "ui"
+kind = "daemon"
+abi = 3
 sdk_version = "0.1.0"
 entry = "files_entry"
 
 [catcalls]
 console = "1.0"
-ui = "2.0"
-app = "1.0"
 files = "1.0"
 
 [permissions]

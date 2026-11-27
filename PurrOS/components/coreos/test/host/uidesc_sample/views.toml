@@ -1,0 +1,12 @@
+[view.threads]
+fields = ["id", "name", "last", "unread", "when", "avatar"]
+
+[view.messages]
+args = ["thread"]
+fields = ["id", "from", "text", "when", "mine"]
+
+[action.send]
+args = ["thread", "text"]
+
+[action.mark_read]
+args = ["thread"]

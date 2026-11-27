@@ -105,6 +105,14 @@ def check_profile(views, actions, doc, profile):
                 except UiDescError as e:
                     errs.append("%s: %s: %s" % (where, f, e))
         tap = s.get("tap")
+        if tap and tap.startswith("{"):                       # a tap given by a field of the row ("{go}": the app says where): only that the field exists is checked
+            try:
+                for n in _marks(tap):
+                    if n not in fields and n not in args:
+                        errs.append("%s: tap uses {%s}, which the view does not give" % (where, n))
+            except UiDescError as e:
+                errs.append("%s: tap: %s" % (where, e))
+            tap = None
         if tap:
             kind_t, _, rest = tap.partition(":")
             target = rest.split("?")[0]
@@ -128,6 +136,14 @@ def check_profile(views, actions, doc, profile):
             label, _, ltap = str(link).partition("|")
             lk, _, lrest = ltap.partition(":")
             lt = lrest.split("?")[0]
+            if label and ltap.startswith("{"):
+                try:
+                    for n in _marks(ltap):
+                        if n not in fields and n not in args:
+                            errs.append("%s: link %r uses {%s}, which the view does not give" % (where, label, n))
+                except UiDescError as e:
+                    errs.append("%s: link %r: %s" % (where, label, e))
+                continue
             if not label or lk not in ("open", "action"):
                 errs.append("%s: link %r must be \"Label|open:screen\" or \"Label|action:id\"" % (where, link))
             elif lk == "open" and lt not in screens:

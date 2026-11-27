@@ -34,6 +34,10 @@ class CompileTests(unittest.TestCase):
         self.assertIn("not a declared action", problems(DEFAULT.replace("New message|open:people", "Boom|action:explode")))
         self.assertIn("must be", problems(DEFAULT.replace("New message|open:people", "no bar here")))
 
+    def test_a_tap_may_be_a_field_of_the_row(self):
+        self.assertEqual(problems(DEFAULT.replace("open:thread?thread={id}", "{id}")), "")
+        self.assertIn("which the view does not give", problems(DEFAULT.replace("open:thread?thread={id}", "{nope}")))
+
     def test_home_is_the_first_screen(self):
         blob = uidesc.compile_project(VIEWS, {"p": DEFAULT.replace("[screen.home]", "[screen.zero]\nkind = \"compose\"\nsend = \"send\"\n\n[screen.home]")})["p"]
         n, soff = struct.unpack_from("<HI", blob, 6)[0], struct.unpack_from("<I", blob, 8)[0]

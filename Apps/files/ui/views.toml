@@ -1,0 +1,31 @@
+# What the Files daemon serves, the same for every UI.
+
+[view.places]
+fields = ["name", "sub", "go"]
+
+[view.dir]
+args = ["path"]
+fields = ["name", "sub", "go"]
+
+[view.item]
+args = ["path"]
+fields = ["name", "path", "size", "open", "openlabel"]
+
+[view.text]
+args = ["path"]
+fields = ["text"]
+
+[action.mkdir]
+args = ["path", "text"]
+
+[action.rename]
+args = ["path", "text"]
+
+[action.copy]
+args = ["path"]
+
+[action.paste]
+args = ["path"]
+
+[action.remove]
+args = ["path"]

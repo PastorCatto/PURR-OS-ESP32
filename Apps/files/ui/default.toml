@@ -1,0 +1,49 @@
+# The look every UI falls back to: the places, a folder, one entry, a text file, and the places to type a name.
+
+[screen.home]
+kind = "list"
+title = "Files"
+source = "places"
+row_title = "{name}"
+row_sub = "{sub}"
+tap = "{go}"
+
+[screen.dir]
+kind = "list"
+title = "Folder"
+source = "dir"
+row_title = "{name}"
+row_sub = "{sub}"
+tap = "{go}"
+links = ["New folder|open:newdir?path={path}", "Paste here|action:paste?path={path}"]
+back = "Files"
+
+[screen.item]
+kind = "detail"
+title = "Item"
+source = "item"
+links = ["Open|{open}", "Copy|action:copy?path={path}", "Rename|open:rename?path={path}", "Delete|open:confirm?path={path}"]
+
+[screen.text]
+kind = "list"
+title = "Text"
+source = "text"
+row_title = "{text}"
+
+[screen.confirm]
+kind = "detail"
+title = "Delete this?"
+source = "item"
+links = ["Delete for good|action:remove?path={path}"]
+
+[screen.newdir]
+kind = "compose"
+title = "New folder"
+hint = "Name"
+send = "mkdir"
+
+[screen.rename]
+kind = "compose"
+title = "Rename"
+hint = "New name"
+send = "rename"

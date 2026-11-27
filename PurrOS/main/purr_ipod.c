@@ -2200,7 +2200,7 @@ static void ap_row_clicked(lv_event_t *e)
 static void ap_link_clicked(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
-    ap_ctx_t c = {NULL};
+    ap_ctx_t c = {s_ap_n > 0 ? s_ap_rec[0] : NULL};      /* a detail screen's links may use the fields of its one record */
     char tap[120], target[24], args[96];
     if (i < 0 || i >= 8) {
         return;
