@@ -11,6 +11,8 @@
 #include "purr_gfx.h"
 #include "purr_kernel.h"
 
+/* The Heltec's glass shows the right edge cut off a little (seen on the bench: the name ran slightly off the screen), so the text sits this many pixels left of the middle. */
+#define LOGO_SHIFT 6
 #define ON 0xFFFF
 #define OFF 0x0000
 
@@ -21,10 +23,18 @@ void purr_node_logo(int progress, const char *line)
         return;
     }
     d->fill(0, 0, 128, 64, OFF);
-    purr_gfx_text(d, 22, 12, "PURR OS", ON, OFF, 2);              /* the name, centred (84 px wide) */
+    int scale = 2;
+    int w = purr_gfx_text_width("PURR OS", scale);                /* the real width of the text, not a guess: the cells are wider than they look */
+    if (w > 124) {
+        scale = 1;
+        w = purr_gfx_text_width("PURR OS", scale);
+    }
+    int x = (128 - w) / 2 - LOGO_SHIFT;
+    purr_gfx_text(d, x < 0 ? 0 : x, 12, "PURR OS", ON, OFF, scale);
     if (line != NULL) {
-        int w = (int)strlen(line) * 6;
-        purr_gfx_text(d, (128 - w) / 2, 36, line, ON, OFF, 1);
+        int lw = purr_gfx_text_width(line, 1);
+        int lx = (128 - lw) / 2 - LOGO_SHIFT;
+        purr_gfx_text(d, lx < 0 ? 0 : lx, 36, line, ON, OFF, 1);
     }
     if (progress < 0) {
         progress = 0;
