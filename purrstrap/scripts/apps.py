@@ -91,6 +91,23 @@ def new(ctx, name, template, out):
     return 0
 
 
+def _ui_source(ctx, project):
+    """The generated C file that carries the project's ui/ descriptions (purrstrap uidesc), or None after saying what is wrong."""
+    uidesc_script = _load_script("uidesc")
+    out = os.path.join(project, "build")
+    if uidesc_script.build(ctx, project, out) != 0:
+        return None
+    return os.path.join(out, "ui_blobs.c")
+
+
+def _load_script(name):
+    path = os.path.join(_SCRIPTS_DIR, name + ".py")
+    spec = importlib.util.spec_from_file_location("purrstrap_apps_dep_" + name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def build(ctx, project, board, out):
     manifest_path = os.path.join(project, "manifest.toml")
     if not os.path.isfile(manifest_path):
@@ -130,6 +147,11 @@ def build(ctx, project, board, out):
         ctx.error(f"{src_dir}: no .c files found")
         return 1
 
+    ui_dir = os.path.join(project, "ui")
+    if os.path.isdir(ui_dir):                                    # an app with a UI description (plan6.md): compile it and carry it inside the app
+        sources.append(_ui_source(ctx, project))
+        if sources[-1] is None:
+            return 1
     return _modules.build(ctx, board, ",".join(sources), entry, "app", name, version, out)
 
 
@@ -156,9 +178,9 @@ SCRIPT = Script(
                params=(
                    Param("project", "path", required=True,
                          help="the project folder (holds manifest.toml and src/)"),
-                   Param("board", "choice", default="tdeck_plus",
+                   Param("board", "choice", default="any",
                          choices=tuple(_modules.BOARDS),
-                         help="the board to build for (it decides the chip and compiler)"),
+                         help="the board to build for; the default, any, is one app for every device (chip any)"),
                    Param("out", "path", default="",
                          help="output .cat file (default: Apps/build/<name>/<name>.cat)"),
                )),

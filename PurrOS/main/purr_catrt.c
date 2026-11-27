@@ -61,6 +61,9 @@ typedef struct {
     char name[32];
     char data[48];
     uint8_t has_aev, has_name, has_data, wait, stop, freeze;
+    void (*call)(void *);         /* a call to run on this app's own task (a view, an action: see run_on_app), with its arg and the semaphore to give when it is done */
+    void *call_arg;
+    SemaphoreHandle_t call_done;
 } app_msg_t;
 
 typedef struct {
@@ -76,6 +79,7 @@ typedef struct {
     SemaphoreHandle_t done;
     void *handle;                 /* the platform's, for unload */
     purr_app_table2_t t2;         /* a copy of the table (a v1 table is widened into this) */
+    const purr_app_table3_t *t3;  /* a v3 app's whole table, in the app's own memory (valid while it is loaded), NULL below v3: views, actions, pictures, UI descriptions */
     purr_rt_app_t app;
     char name[PURR_RT_NAME_LEN];
     volatile int result;
@@ -394,11 +398,13 @@ static int host_load_state(void *ctx, const char *name, void *buf, uint32_t cap)
 /* Calls the app makes before it has a console of its own: the shared environment. */
 static void cc_print(const char *s);
 static const void *catcall_get(const char *name, uint32_t min_version);
+static void cc_view_changed(const char *view);
 
 static const purr_app_env_t s_env = {
     .console_print = cc_print,
-    .env_version = PURR_APP_ABI_VERSION_2,
+    .env_version = PURR_APP_ABI_VERSION_3,
     .catcall_get = catcall_get,
+    .view_changed = cc_view_changed,
 };
 
 static int host_load(void *ctx, const char *name, purr_rt_app_t *out)
@@ -421,7 +427,11 @@ static int host_load(void *ctx, const char *name, purr_rt_app_t *out)
         return lr != 0 ? lr : -1;               /* PURR_RT_HOST_UNTRUSTED passes through */
     }
     memset(d, 0, sizeof(*d));
-    if (t1->abi_version == PURR_APP_ABI_VERSION_2) {
+    d->t3 = NULL;
+    if (t1->abi_version == PURR_APP_ABI_VERSION_3) {
+        d->t3 = (const purr_app_table3_t *)t1;
+        d->t2 = d->t3->base;                    /* the v2 part of it: the lifecycle goes on as for any v2 app */
+    } else if (t1->abi_version == PURR_APP_ABI_VERSION_2) {
         d->t2 = *(const purr_app_table2_t *)t1;
     } else if (t1->abi_version == PURR_APP_ABI_VERSION) {
         /* A v1 app: create and destroy only, run to completion on its own task. */
@@ -579,6 +589,11 @@ static void app_task(void *arg)
         }
         if (m.stop) {
             break;
+        }
+        if (m.call != NULL) {                            /* a view, an action: run it here, on the app's own task, so its catcalls know who is calling */
+            m.call(m.call_arg);
+            xSemaphoreGive(m.call_done);
+            continue;
         }
         if (m.freeze) {
             /* Parked between two messages, so it holds no lock and has no call in flight. host_freeze() asked for this; if the app was
@@ -1066,6 +1081,132 @@ int purr_catrt_slot_of(const char *name)
         }
     }
     return -1;
+}
+
+/* ---------------------------------------------------------------- views: what a v3 app serves (purr_app_abi.h) */
+
+typedef struct {
+    rtdev_t *d;
+    int op;                         /* 1 count, 2 row, 3 action */
+    const char *a, *b;              /* view and args, or action and args */
+    int index;
+    char *out;
+    size_t cap;
+    int rc;
+} vcall_t;
+
+static void vcall_run(void *p)
+{
+    vcall_t *v = p;
+    const purr_app_table3_t *t = v->d->t3;
+    v->rc = -1;
+    if (t == NULL) {
+        return;
+    }
+    if (v->op == 1 && t->on_view_count != NULL) {
+        v->rc = t->on_view_count(v->a, v->b);
+    } else if (v->op == 2 && t->on_view_row != NULL) {
+        v->rc = t->on_view_row(v->a, v->b, v->index, v->out, (uint32_t)v->cap);
+    } else if (v->op == 3 && t->on_action != NULL) {
+        v->rc = t->on_action(v->a, v->b, v->out, (uint32_t)v->cap);
+    }
+}
+
+static rtdev_t *serving(const char *app)
+{
+    int i = purr_catrt_slot_of(app);
+    return i >= 0 && s_dev[i].t3 != NULL && !s_dev[i].closing && s_dev[i].task != NULL ? &s_dev[i] : NULL;
+}
+
+/* Runs vcall_run on the app's own task and waits for it. The semaphore lives on the caller's stack; a call that is not answered in time is given up (the app may still run it later: its out buffer is the caller's, so the caller waits for the app to finish before it returns). */
+static int on_app_task(vcall_t *v)
+{
+    StaticSemaphore_t sbuf;
+    SemaphoreHandle_t sem = xSemaphoreCreateBinaryStatic(&sbuf);
+    app_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.call = vcall_run;
+    m.call_arg = v;
+    m.call_done = sem;
+    int rc = -1;
+    if (xQueueSend(v->d->q, &m, pdMS_TO_TICKS(200)) == pdTRUE) {
+        if (xSemaphoreTake(sem, pdMS_TO_TICKS(CALL_TIMEOUT_MS)) == pdTRUE) {
+            rc = v->rc;
+        } else {
+            ESP_LOGW(TAG, "%s did not answer a view call within %d ms", v->d->name, CALL_TIMEOUT_MS);
+            xSemaphoreTake(sem, portMAX_DELAY);                 /* the stack frame holds its buffers: wait for it to end */
+            rc = -2;
+        }
+    }
+    vSemaphoreDelete(sem);
+    return rc;
+}
+
+int purr_catrt_serves_views(const char *app) { return serving(app) != NULL; }
+
+int purr_catrt_view_count(const char *app, const char *view, const char *args)
+{
+    rtdev_t *d = serving(app);
+    vcall_t v = {d, 1, view, args != NULL ? args : "", 0, NULL, 0, -1};
+    return d == NULL ? -1 : on_app_task(&v);
+}
+
+int purr_catrt_view_row(const char *app, const char *view, const char *args, int index, char *out, size_t cap)
+{
+    rtdev_t *d = serving(app);
+    if (out != NULL && cap > 0) {
+        out[0] = '\0';
+    }
+    vcall_t v = {d, 2, view, args != NULL ? args : "", index, out, cap, -1};
+    return d == NULL ? -1 : on_app_task(&v);
+}
+
+int purr_catrt_view_action(const char *app, const char *action, const char *args, char *out, size_t cap)
+{
+    rtdev_t *d = serving(app);
+    if (out != NULL && cap > 0) {
+        out[0] = '\0';
+    }
+    vcall_t v = {d, 3, action, args != NULL ? args : "", 0, out, cap, -1};
+    return d == NULL ? -1 : on_app_task(&v);
+}
+
+const uint8_t *purr_catrt_ui_desc(const char *app, const char *profile, uint32_t *len)
+{
+    rtdev_t *d = serving(app);
+    if (d == NULL || d->t3->ui_descs == NULL) {
+        return NULL;
+    }
+    const purr_app_uidesc_t *def = NULL, *hit = NULL;
+    for (uint32_t i = 0; i < d->t3->ui_desc_count; i++) {
+        const purr_app_uidesc_t *e = &d->t3->ui_descs[i];
+        if (e->profile != NULL && strcmp(e->profile, "default") == 0) {
+            def = e;
+        }
+        if (e->profile != NULL && profile != NULL && strcmp(e->profile, profile) == 0) {
+            hit = e;
+        }
+    }
+    const purr_app_uidesc_t *use = hit != NULL ? hit : def;
+    if (use == NULL) {
+        return NULL;
+    }
+    if (len != NULL) {
+        *len = use->len;
+    }
+    return use->blob;
+}
+
+static void (*s_view_listener)(const char *app, const char *view);
+
+void purr_catrt_set_view_listener(void (*fn)(const char *app, const char *view)) { s_view_listener = fn; }
+
+static void cc_view_changed(const char *view)
+{
+    char who[PURR_RT_NAME_LEN];
+    if (s_view_listener != NULL && view != NULL && purr_catrt_caller(who, sizeof(who)) == 0) {
+        s_view_listener(who, view);
+    }
 }
 
 int purr_catrt_post_event(int slot, int type, int arg, const char *name)

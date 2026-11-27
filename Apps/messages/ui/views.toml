@@ -1,0 +1,17 @@
+# What the Messages daemon serves, the same for every UI (plan6.md, "apps as daemons with a UI description"). The shell asks for these by name and paints the answer in its own look.
+
+[view.threads]
+fields = ["id", "name", "last", "unread", "when", "avatar"]
+
+[view.messages]
+args = ["thread"]
+fields = ["id", "from", "text", "when", "mine"]
+
+[view.channels]
+fields = ["id", "name", "members"]
+
+[action.send]
+args = ["thread", "text"]
+
+[action.mark_read]
+args = ["thread"]

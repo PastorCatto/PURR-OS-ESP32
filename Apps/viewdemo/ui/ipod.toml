@@ -1,0 +1,22 @@
+# The iPod Video look: the name and the time on the row, nothing under the name.
+
+[screen.home]
+kind = "list"
+title = "View demo"
+source = "items"
+row_title = "{name}"
+row_value = "{when}"
+row_icon = "{name}"
+tap = "open:detail?id={id}"
+
+[screen.detail]
+kind = "detail"
+title = "Item {id}"
+source = "item"
+back = "View demo"
+
+[screen.write]
+kind = "compose"
+title = "Add a note"
+hint = "A note"
+send = "note"

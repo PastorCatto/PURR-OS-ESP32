@@ -17,6 +17,7 @@
 #include "purr_rdclient.h"
 #include "purr_rdterm.h"
 #include "purr_rsetup.h"
+#include "purr_uidesc.h"
 #include "purr_vm.h"
 
 #define TAG "ipod"
@@ -1478,14 +1479,26 @@ static void show_setup(void)
 
 /* ---------------------------------------------------------------- apps: the list the home screen, the preview and the Apps page share */
 
+static void *ap_open_cb(void *arg);
+static char s_ap_app[PURR_APP_NAME_LEN];                 /* the app whose description is on screen */
+
 static void open_task(void *arg)
 {
     char *name = arg;
     char line[PURR_APP_NAME_LEN + 8], out[160];
-    snprintf(line, sizeof(line), "%s %s", purr_catrt_slot_of(name) >= 0 ? "focus" : "open", name);
+    int running = purr_catrt_slot_of(name) >= 0;
+    snprintf(line, sizeof(line), "%s %s", running ? "focus" : "open", name);
     out[0] = '\0';
     if (purr_catrt_dispatch(line, out, sizeof(out)) != 0) {
         ipod_banner_post(out[0] ? out : "could not start", 1);
+    } else {
+        for (int i = 0; i < 20 && !purr_catrt_serves_views(name); i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));                /* a v3 app is up a moment after the open */
+        }
+        if (purr_catrt_serves_views(name)) {                /* it draws nothing: the shell paints its description */
+            snprintf(s_ap_app, sizeof(s_ap_app), "%s", name);
+            purr_ui_service_run(ap_open_cb, NULL, NULL);
+        }
     }
     free(name);
     vTaskDelete(NULL);
@@ -1930,6 +1943,310 @@ esp_err_t purr_ipod_lock(void)
     return purr_ui_service_run(lock_cb, NULL, NULL) == ESP_OK ? ESP_OK : ESP_FAIL;
 }
 
+static void srv_cancel_back(lv_event_t *e);
+static char s_srv_out[900];
+
+/* ---------------------------------------------------------------- app screens: an app that serves views (ABI v3) is painted from its description (purr_uidesc.h, plan6.md) */
+
+#define AP_MAX 16
+#define AP_REC 200
+#define AP_PROFILE "ipod"
+
+static char s_ap_screen[24];
+static char s_ap_args[96];                               /* "name=value&name=value": what the screen was opened with */
+static char s_ap_rec[AP_MAX][AP_REC];
+static int s_ap_n, s_ap_gen;
+static volatile int s_ap_dirty;                          /* the app said a view changed: the screen asks again at the next tick */
+static lv_obj_t *s_ap_ta;
+
+static int line_get(const char *text, char sep, const char *name, char *out, size_t cap)
+{
+    size_t nl = strlen(name);
+    for (const char *p = text; *p;) {
+        if (strncmp(p, name, nl) == 0 && p[nl] == '=') {
+            size_t k = strcspn(p + nl + 1, sep == '\n' ? "\n" : "&");
+            snprintf(out, cap, "%.*s", (int)(k < cap - 1 ? k : cap - 1), p + nl + 1);
+            return 0;
+        }
+        const char *nx = strchr(p, sep);
+        if (nx == NULL) {
+            break;
+        }
+        p = nx + 1;
+    }
+    return -1;
+}
+
+typedef struct {
+    const char *rec;                                     /* the record of a row, or NULL */
+} ap_ctx_t;
+
+static int ap_field(void *ctx, const char *name, char *out, size_t cap)
+{
+    const ap_ctx_t *c = ctx;
+    if (c->rec != NULL && line_get(c->rec, '\n', name, out, cap) == 0) {
+        return 0;
+    }
+    return line_get(s_ap_args, '&', name, out, cap);     /* then what the screen was opened with: {thread} in a title */
+}
+
+static int ap_screen_of(purr_uid_t *d, purr_uid_screen_t *s)
+{
+    uint32_t len = 0;
+    const uint8_t *blob = purr_catrt_ui_desc(s_ap_app, AP_PROFILE, &len);
+    return blob != NULL && purr_uid_open(d, blob, len) == PURR_UID_OK && purr_uid_find(d, s_ap_screen, s) >= 0 ? 0 : -1;
+}
+
+static void show_app_screen(void);
+
+static void ap_open_screen(const char *screen, const char *args)
+{
+    snprintf(s_ap_screen, sizeof(s_ap_screen), "%s", screen);
+    snprintf(s_ap_args, sizeof(s_ap_args), "%s", args != NULL ? args : "");
+    go(show_app_screen);
+}
+
+/* --- running an action of the app, on a task: the app answers on its own task and may take a moment --- */
+
+typedef struct {
+    char action[24];
+    char args[128];
+    int back_after;
+} ap_act_t;
+
+static void *ap_act_done(void *arg)
+{
+    ap_act_t *a = arg;
+    ipod_banner(s_srv_out[0] ? s_srv_out : "done", 0);
+    if (a->back_after) {
+        back();
+    }
+    s_busy = 0;
+    free(a);
+    return NULL;
+}
+
+static void ap_act_task(void *arg)
+{
+    ap_act_t *a = arg;
+    char out[48];
+    int rc = purr_catrt_view_action(s_ap_app, a->action, a->args, out, sizeof(out));
+    snprintf(s_srv_out, sizeof(s_srv_out), "%s", out[0] ? out : (rc == 0 ? "done" : "the app did not do it"));
+    purr_ui_service_run(ap_act_done, a, NULL);
+    vTaskDelete(NULL);
+}
+
+static void ap_run_action(const char *action, const char *args, int back_after)
+{
+    if (s_busy) {
+        return;
+    }
+    ap_act_t *a = calloc(1, sizeof(*a));
+    if (a == NULL) {
+        return;
+    }
+    snprintf(a->action, sizeof(a->action), "%s", action);
+    snprintf(a->args, sizeof(a->args), "%s", args);
+    a->back_after = back_after;
+    s_busy = 1;
+    if (xTaskCreatePinnedToCore(ap_act_task, "ipod-act", 4096, a, 4, NULL, tskNO_AFFINITY) != pdPASS) {
+        s_busy = 0;
+        free(a);
+    }
+}
+
+/* --- list and detail screens: the rows come from the app --- */
+
+static void ap_row_clicked(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    if (i < 0 || i >= s_ap_n || ap_screen_of(&d, &s) != 0 || s.tap == NULL) {
+        return;
+    }
+    ap_ctx_t c = {s_ap_rec[i]};
+    char tap[160], target[24], args[96];
+    purr_uid_expand(s.tap, ap_field, &c, tap, sizeof(tap));
+    int k = purr_uid_tap(tap, target, sizeof(target), args, sizeof(args));
+    if (k == PURR_UID_TAP_OPEN) {
+        ap_open_screen(target, args);
+    } else if (k == PURR_UID_TAP_ACTION) {
+        ap_run_action(target, args, 0);
+    }
+}
+
+static void *ap_render_cb(void *arg)
+{
+    int gen = (int)(intptr_t)arg;
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    if (gen != s_ap_gen || s_cur != show_app_screen || ap_screen_of(&d, &s) != 0) {
+        return NULL;
+    }
+    lv_obj_clean(s_list);
+    lv_group_remove_all_objs(s_group);
+    s_nrows = 0;
+    for (int i = 0; i < s_ap_n; i++) {
+        ap_ctx_t c = {s_ap_rec[i]};
+        char title[64], value[40], badge[12], icon[32];
+        if (s.kind == PURR_UID_DETAIL) {                  /* a record, field by field */
+            for (const char *p = s_ap_rec[i]; *p;) {
+                const char *nl = strchr(p, '\n');
+                size_t ll = nl != NULL ? (size_t)(nl - p) : strlen(p);
+                const char *eq = memchr(p, '=', ll);
+                if (eq != NULL && !(eq - p == 2 && strncmp(p, "id", 2) == 0)) {
+                    snprintf(title, sizeof(title), "%.*s", (int)(eq - p < (long)sizeof(title) - 1 ? eq - p : (long)sizeof(title) - 1), p);
+                    snprintf(value, sizeof(value), "%.*s", (int)((ll - (size_t)(eq - p) - 1) < sizeof(value) - 1 ? (ll - (size_t)(eq - p) - 1) : sizeof(value) - 1), eq + 1);
+                    if (title[0] >= 'a' && title[0] <= 'z') {
+                        title[0] -= 32;
+                    }
+                    add_row(title, value, 0, NULL, NULL);
+                }
+                if (nl == NULL) {
+                    break;
+                }
+                p = nl + 1;
+            }
+            continue;
+        }
+        purr_uid_expand(s.row_title, ap_field, &c, title, sizeof(title));
+        purr_uid_expand(s.row_value, ap_field, &c, value, sizeof(value));
+        purr_uid_expand(s.row_badge, ap_field, &c, badge, sizeof(badge));
+        purr_uid_expand(s.row_icon, ap_field, &c, icon, sizeof(icon));
+        lv_obj_t *row = add_row_icon(title, icon[0] != '\0' ? icon : NULL, badge[0] != '\0' && strcmp(badge, "0") != 0 ? badge : value, s.tap != NULL, ap_row_clicked, (void *)(intptr_t)i);
+        (void)row;
+    }
+    if (s_nrows == 0) {
+        add_strip("Nothing here yet");
+    }
+    focus_first();
+    return NULL;
+}
+
+typedef struct {
+    int gen;
+    char view[24];
+    char args[96];
+} ap_fetch_t;
+
+static void ap_fetch_task(void *arg)
+{
+    ap_fetch_t *f = arg;
+    int n = purr_catrt_view_count(s_ap_app, f->view, f->args);
+    s_ap_n = 0;
+    for (int i = 0; i < n && i < AP_MAX; i++) {
+        if (purr_catrt_view_row(s_ap_app, f->view, f->args, i, s_ap_rec[s_ap_n], AP_REC) > 0) {
+            s_ap_n++;
+        }
+    }
+    purr_ui_service_run(ap_render_cb, (void *)(intptr_t)f->gen, NULL);
+    free(f);
+    vTaskDelete(NULL);
+}
+
+static void ap_fetch(const purr_uid_screen_t *s)
+{
+    ap_fetch_t *f = calloc(1, sizeof(*f));
+    if (f == NULL) {
+        return;
+    }
+    f->gen = ++s_ap_gen;
+    snprintf(f->view, sizeof(f->view), "%.*s", (int)strcspn(s->source, "?"), s->source);
+    snprintf(f->args, sizeof(f->args), "%s", s_ap_args);
+    if (xTaskCreatePinnedToCore(ap_fetch_task, "ipod-view", 5120, f, 4, NULL, tskNO_AFFINITY) != pdPASS) {
+        free(f);
+    }
+}
+
+static void ap_poll_cb(lv_timer_t *t)
+{
+    (void)t;
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    if (s_cur == show_app_screen && s_ap_dirty && ap_screen_of(&d, &s) == 0 && s.kind != PURR_UID_COMPOSE) {
+        s_ap_dirty = 0;
+        ap_fetch(&s);
+    }
+}
+
+static void on_view_changed(const char *app, const char *view)
+{
+    (void)view;
+    if (strcmp(app, s_ap_app) == 0) {
+        s_ap_dirty = 1;                                   /* only a flag: this is the app's task, and the UI task may be waiting for it */
+    }
+}
+
+/* --- a compose screen: a text, a send --- */
+
+static void ap_send_clicked(lv_event_t *e)
+{
+    (void)e;
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    if (s_ap_ta == NULL || ap_screen_of(&d, &s) != 0 || s.send == NULL) {
+        return;
+    }
+    char text[96], args[160];
+    snprintf(text, sizeof(text), "%s", lv_textarea_get_text(s_ap_ta));
+    for (char *p = text; *p; p++) {
+        if (*p == '&' || *p == '=') {
+            *p = ' ';                                     /* the args are "name=value&name=value": keep a typed & or = from changing them */
+        }
+    }
+    if (text[0] == '\0') {
+        return;
+    }
+    snprintf(args, sizeof(args), "%s%stext=%s", s_ap_args, s_ap_args[0] ? "&" : "", text);
+    ap_run_action(s.send, args, 1);
+}
+
+static void ap_send_ready(lv_event_t *e) { ap_send_clicked(e); }
+
+static void show_app_screen(void)
+{
+    poll_stop();
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    ap_ctx_t none = {NULL};
+    if (ap_screen_of(&d, &s) != 0) {
+        page_begin("App", disp_w());
+        add_strip("This app has no screen to show");
+        return;
+    }
+    char title[48];
+    purr_uid_expand(s.title, ap_field, &none, title, sizeof(title));
+    page_begin(title, disp_w());
+    s_ap_dirty = 0;
+    s_ap_ta = NULL;
+    if (s.kind == PURR_UID_COMPOSE) {
+        lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+        s_ap_ta = field(s_body, s.hint != NULL ? s.hint : "", 0);
+        lv_obj_set_size(s_ap_ta, disp_w() - 24, 30);
+        lv_obj_align(s_ap_ta, LV_ALIGN_TOP_MID, 0, 18);
+        lv_obj_add_event_cb(s_ap_ta, ap_send_ready, LV_EVENT_READY, NULL);
+        lv_obj_add_event_cb(s_ap_ta, key_cb, LV_EVENT_KEY, NULL);
+        lv_group_add_obj(s_group, s_ap_ta);
+        lv_group_focus_obj(s_ap_ta);
+        signin_rows(disp_h() - HDR_H - 2 * ROW_H, ap_send_clicked, "Send");
+        add_row("Cancel", NULL, 0, srv_cancel_back, NULL);
+        return;
+    }
+    add_strip("Loading...");
+    ap_fetch(&s);
+    s_poll = lv_timer_create(ap_poll_cb, 1000, NULL);
+}
+
+/* Opens an app that serves views: its home screen. Called on the UI task. */
+static void *ap_open_cb(void *arg)
+{
+    (void)arg;
+    s_ap_dirty = 0;
+    ap_open_screen("home", "");
+    return NULL;
+}
+
 /* ---------------------------------------------------------------- Server Tools (the drafts S1 to S5): a node that is paired and connected is managed from here, through its shell on the link */
 
 static uint8_t s_srv_id[8];
@@ -1937,7 +2254,6 @@ static char s_srv_name[20];
 static uint8_t s_srv_via;
                                                          /* s_srv_in (declared at the top): signed in to the node */
 static purr_rdc_t s_rdc;
-static char s_srv_out[900];                              /* the output of the last command, a line to a row */
 static volatile int s_srv_busy;
 static char s_term[1500];                                /* the terminal's scrollback */
 static int s_srv_free_kb = -1, s_srv_block_kb = -1;      /* read from `node` for the gauges */
@@ -2552,6 +2868,7 @@ static void lock_on_sleep(int on)
 esp_err_t purr_ipod_start(void)
 {
     purr_lvgl_set_scroll_handler(purr_catrt_ui_scroll);
+    purr_catrt_set_view_listener(on_view_changed);
     purr_catrt_ui_init();
     purr_catrt_game_init();
     purr_power_sys_set_repaint(purr_ui_service_repaint);

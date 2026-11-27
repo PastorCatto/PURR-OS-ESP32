@@ -25,7 +25,10 @@ BOARDS = {"tdeck": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
           "cyd_24c": ("xtensa-esp32-elf", pimg.CHIP_ESP32),
           "waveshare154": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
           "heltec_v3": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
-          "playtime": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3)}
+          "playtime": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
+          # "any": ONE app for every device (plan6.md, 1.2 scope: no copy per board). Apps only: the code is compiled with the ESP32-S3 toolchain, which is the chip of every board that has the
+          # app runtime today (the T-Deck, the Waveshare, the Heltec, Playtime), and the header says chip any, so the loader takes it on all of them. Drivers and the kernel are board specific.
+          "any": ("xtensa-esp32s3-elf", pimg.CHIP_ANY)}
 
 # name -> MOD_* subtype (purr_abi.h / purr_keybag.c's purr_role_may_sign).
 # "coreos" added 2026-09-29 (PurrOS/SPEC.md section 6): the relocatable-module mechanism is
@@ -291,6 +294,9 @@ def build(ctx, board, source, entry, kind, name, version, out):
         return 1
     if kind not in KINDS and kind != APP_KIND:
         ctx.error(f"unknown module kind {kind!r}. Known: {', '.join(KINDS)}, {APP_KIND}")
+        return 1
+    if board == "any" and kind != APP_KIND:
+        ctx.error("--board any is for apps only: a driver or a system module is built for one board")
         return 1
     # --source takes one path, same as always, or a comma-separated list -- CoreOS will
     # need many files linked into one relocatable blob, unlike every module built so far.

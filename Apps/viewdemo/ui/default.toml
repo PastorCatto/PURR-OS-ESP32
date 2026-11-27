@@ -1,0 +1,20 @@
+[screen.home]
+kind = "list"
+title = "View demo"
+source = "items"
+row_title = "{name}"
+row_sub = "{sub}"
+row_value = "{when}"
+tap = "open:detail?id={id}"
+
+[screen.detail]
+kind = "detail"
+title = "Item {id}"
+source = "item"
+back = "View demo"
+
+[screen.write]
+kind = "compose"
+title = "Add a note"
+hint = "A note"
+send = "note"

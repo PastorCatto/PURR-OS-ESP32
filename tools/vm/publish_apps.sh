@@ -17,7 +17,12 @@ names=("$@"); (( $#names )) || names=(notes beacon)
 for a in $names; do
   v=$(grep -m1 '^version' Apps/$a/manifest.toml | cut -d'"' -f2)
   t=$(grep -m1 '^description' Apps/$a/manifest.toml | cut -d'"' -f2)
-  ps modules build --board tdeck_plus --source Apps/$a/$a.c --entry ${a}_entry --kind app --name $a --version $v --out $APPS/$a.cat | tail -1
+  src=Apps/$a/$a.c
+  if [[ -d Apps/$a/ui ]]; then     # an app with a UI description: compiled and carried inside the app (plan6.md)
+    ps uidesc build --project Apps/$a --out out/apps/ui-$a | tail -1
+    src=$src,out/apps/ui-$a/ui_blobs.c
+  fi
+  ps modules build --board any --source $src --entry ${a}_entry --kind app --name $a --version $v --out $APPS/$a.cat | tail -1
   ps keys sign --key signing_keys/developer.key --image $APPS/$a.cat --key-id 2 >/dev/null
   ps dev publish --file $APPS/$a.cat --dir $REPO --title "${(C)a}" --desc "$t" | tail -1
 done

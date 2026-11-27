@@ -1,0 +1,9 @@
+[view.items]
+fields = ["id", "name", "sub", "when"]
+
+[view.item]
+args = ["id"]
+fields = ["id", "name", "sub", "when", "owner"]
+
+[action.note]
+args = ["text"]

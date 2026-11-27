@@ -1,0 +1,22 @@
+name = "viewdemo"
+version = "0.1.0"
+description = "Shows the apps-as-daemons model: serves data and a UI description, draws nothing itself"
+class = "unprivileged"
+kind = "daemon"
+sdk_version = "0.1.0"
+entry = "viewdemo_entry"
+abi = 3
+
+[catcalls]
+console = "1.0"
+
+[runtime]
+stack_bytes = 4096
+heap_bytes = 4096
+threads = 1
+background = true
+saves_state = false
+
+[display]
+name = "View demo"
+icon = ""

@@ -80,6 +80,10 @@ typedef struct {
      * if the app was not granted it, the board does not have it, or the table is older than
      * min_version. An app imports nothing else from the system. */
     const void *(*catcall_get)(const char *name, uint32_t min_version);
+
+    /* v3 (appended): the app tells the shell that a view it serves has changed (a message came in), so a screen that shows it is drawn again. The name is one of the app's views
+     * (ui/views.toml). Only meaningful to an app that serves views. */
+    void (*view_changed)(const char *view);
 } purr_app_env_t;
 
 /* Named purr_app_table_t, not purr_app_entry_t: purr_appmgr.h already uses purr_app_entry_t
@@ -136,6 +140,38 @@ typedef struct {
     uint8_t  flags;
     uint16_t reserved;
 } purr_app_table2_t;
+
+/* ABI v3 (plan6.md, 1.2: "apps as daemons with a UI description"): an app that serves data instead of drawing. It still has the whole v2 table; it adds
+
+ *   - views: named lists of records the shell asks for (on_view_count, on_view_row). A record is text lines "field=value\n" (no pointers, so it can cross a link to a screen on another device);
+ *   - actions the shell runs for the user (on_action: send, mark read);
+ *   - pictures (on_image), for what a record names as an image (an avatar);
+ *   - descriptions of how to paint it, one per UI profile (purr_uidesc.h), compiled by purrstrap from the app's ui/ folder and carried in ui_descs.
+ * Every callback runs on the app's own task, so an app may call its catcalls inside them; each must return quickly. A shell that finds no description for its profile uses "default", and a
+ * device with no screen never asks for any: the same package serves a headless node and a T-Deck, the only difference being the description. An app below v3 is unchanged (it draws with `ui`). */
+#define PURR_APP_ABI_VERSION_3 3u
+
+typedef struct {
+    const char *profile;       /* "default", "ipod", "ipod-mini", ... */
+    const uint8_t *blob;       /* purr_uidesc.h */
+    uint32_t len;
+} purr_app_uidesc_t;
+
+typedef struct {
+    purr_app_table2_t base;    /* base.base.abi_version == PURR_APP_ABI_VERSION_3 */
+
+    /* How many records the view has, or < 0 for a view it does not serve. args is "name=value&name=value" (what ui/views.toml says the view takes), or "". */
+    int (*on_view_count)(const char *view, const char *args);
+    /* Record number `index` as "field=value\n" lines in out (cap bytes); the length, or < 0. */
+    int (*on_view_row)(const char *view, const char *args, int index, char *out, uint32_t cap);
+    /* Something the user did. out gets a short message for the screen ("sent", "no route"), or stays empty. 0 when it was done. */
+    int (*on_action)(const char *action, const char *args, char *out, uint32_t cap);
+    /* A picture named by a record (RGB565, w x h, at most cap_px pixels); 0 and the size, or < 0. */
+    int (*on_image)(const char *id, uint16_t *px, uint32_t cap_px, int *w, int *h);
+
+    const purr_app_uidesc_t *ui_descs;
+    uint32_t ui_desc_count;
+} purr_app_table3_t;
 
 /* An app's entry point (CatFormat/SPEC.md section 6: "a function that returns the lifecycle
  * table"). Takes no arguments -- unlike a module's entry (purr_module_abi.h), which receives

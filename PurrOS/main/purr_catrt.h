@@ -97,6 +97,17 @@ typedef struct {
 int purr_catrt_slot_info(int slot, purr_catrt_slot_info_t *out);
 int purr_catrt_slot_of(const char *name);                      /* -1 if it is not running */
 
+/* Apps that serve views (ABI v3, purr_app_abi.h): the shell asks a running one for data and tells it what the user did. Each call runs on the app's own task and waits for it (about 3 s at most).
+ * -1 / negative when the app is not running, is below v3, does not serve that view, or does not answer. */
+int purr_catrt_serves_views(const char *app);                  /* 1 for a running v3 app */
+int purr_catrt_view_count(const char *app, const char *view, const char *args);
+int purr_catrt_view_row(const char *app, const char *view, const char *args, int index, char *out, size_t cap);
+int purr_catrt_view_action(const char *app, const char *action, const char *args, char *out, size_t cap);
+/* The compiled UI description of an app for a profile ("ipod"), or its "default" when it has none of that name; NULL when it has no description at all. Valid while the app is loaded. */
+const uint8_t *purr_catrt_ui_desc(const char *app, const char *profile, uint32_t *len);
+/* The shell is told when an app's view changed (the app called env->view_changed); one listener. Called on the app's task: it must only post to the UI. */
+void purr_catrt_set_view_listener(void (*fn)(const char *app, const char *view));
+
 /* What is running, for the task manager: every resident app that is not closing. A service (a daemon with no screen) is listed with service = 1. */
 typedef struct {
     int slot;

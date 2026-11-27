@@ -1,0 +1,28 @@
+# The look every UI falls back to: a list of threads, a thread, a place to write.
+
+[screen.home]
+kind = "list"
+title = "Messages"
+source = "threads"
+row_title = "{name}"
+row_sub = "{last}"
+row_badge = "{unread}"
+row_value = "{when}"
+row_icon = "{avatar}"
+tap = "open:thread?thread={id}"
+actions = ["mark_read"]
+
+[screen.thread]
+kind = "list"
+title = "Conversation"
+source = "messages"
+row_title = "{from}"
+row_sub = "{text}"
+row_value = "{when}"
+back = "Messages"
+
+[screen.compose]
+kind = "compose"
+title = "Write"
+hint = "Message"
+send = "send"

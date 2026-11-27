@@ -6090,7 +6090,7 @@ static int catrt_try_load(const char *path, const purr_app_table_t **table, void
     purr_app_entry_fn entry = (purr_app_entry_fn)((uint8_t *)exec_ptr + entry_offset);
     const purr_app_table_t *t = entry();
     if (t == NULL || t->on_create == NULL ||
-        (t->abi_version != PURR_APP_ABI_VERSION && t->abi_version != PURR_APP_ABI_VERSION_2)) {
+        (t->abi_version != PURR_APP_ABI_VERSION && t->abi_version != PURR_APP_ABI_VERSION_2 && t->abi_version != PURR_APP_ABI_VERSION_3)) {
         ESP_LOGW("apprt", "%s: not compatible with this runtime", path);
         module_unmap(exec_ptr);
         free(databuf);
