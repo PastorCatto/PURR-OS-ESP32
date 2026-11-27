@@ -4938,11 +4938,68 @@ static int cmd_node(purr_cli_t *cli, int argc, char **argv)
     purr_cli_printf(cli, "meshtastic: %s\n", v[0] == '1' ? "on" : "off");
     return 0;
 }
+
+/* wifi: the Wi-Fi of a node (the commands of the wifi module are not loaded on a node): status | scan | list | join <ssid> [password] | forget <ssid>. "join" connects, waits for an address and
+ * saves the network, so the node comes back to it at every start. */
+static int cmd_node_wifi(purr_cli_t *cli, int argc, char **argv)
+{
+    const char *sub = argc > 1 ? argv[1] : "status";
+    if (strcmp(sub, "status") == 0) {
+        purr_net_status_t st;
+        purr_net_status(&st);
+        if (st.connected) {
+            purr_cli_printf(cli, "connected to %s, %s, signal %d\n", st.ssid, st.ip, st.rssi);
+        } else {
+            purr_cli_puts(cli, "not connected\n");
+        }
+        return 0;
+    }
+    if (strcmp(sub, "scan") == 0) {
+        purr_net_ap_t ap[8];
+        int n = 0;
+        purr_net_scan(ap, 8, &n);
+        for (int i = 0; i < n && i < 8; i++) {
+            purr_cli_printf(cli, "%s %s %d\n", ap[i].ssid, ap[i].open ? "(open)" : "", ap[i].rssi);
+        }
+        if (n == 0) {
+            purr_cli_puts(cli, "no network found\n");
+        }
+        return 0;
+    }
+    if (strcmp(sub, "list") == 0) {
+        purr_net_ap_t ap[8];
+        int n = purr_net_saved(ap, 8);
+        for (int i = 0; i < n; i++) {
+            purr_cli_printf(cli, "%s\n", ap[i].ssid);
+        }
+        if (n == 0) {
+            purr_cli_puts(cli, "none saved\n");
+        }
+        return 0;
+    }
+    if (strcmp(sub, "forget") == 0 && argc > 2) {
+        return purr_net_forget(argv[2]) == ESP_OK ? 0 : 1;
+    }
+    if (strcmp(sub, "join") == 0 && argc > 2) {
+        esp_err_t e = purr_net_connect(argv[2], argc > 3 ? argv[3] : "", 20000);
+        if (e == ESP_OK) {
+            purr_net_status_t st;
+            purr_net_status(&st);
+            purr_cli_printf(cli, "joined %s, %s\n", argv[2], st.ip);
+            return 0;
+        }
+        purr_cli_printf(cli, "could not join %s (reason %u)\n", argv[2], (unsigned)purr_net_last_disconnect_reason());
+        return 1;
+    }
+    purr_cli_puts(cli, "usage: wifi status | scan | list | join <ssid> [password] | forget <ssid>\n");
+    return 1;
+}
 #endif
 
 static const purr_cmd_t s_cmds[] = {
 #if !CONFIG_PURR_BOARD_COLOR_LCD
     {"node", "this node: name, uptime, memory, setup, meshtastic", cmd_node},
+    {"wifi", "wifi status | scan | list | join <ssid> [password] | forget <ssid>", cmd_node_wifi},
 #endif
     {"help",    "list the commands",             purr_cli_cmd_help},
     {"plantmodules", "temporary: plant the real modules for testing", cmd_plantmodules},

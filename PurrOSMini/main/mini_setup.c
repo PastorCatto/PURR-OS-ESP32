@@ -145,7 +145,7 @@ static void wizard(const uint8_t id[8], const char *device)
     }
 }
 
-void mini_setup_run(void)
+static void setup_loop(void)
 {
     /* A node waiting for setup is on channel 1 (it has no router): this Mini joins it there. Joined to a router, its radio would sit on the router's channel and never hear it. */
     mini_wifi_disconnect();
@@ -180,5 +180,17 @@ void mini_setup_run(void)
             continue;
         }
         wizard(p.id, names[pick]);
+    }
+}
+
+/* The setup looks on channel 1, away from the router's channel, so the Wi-Fi connection is dropped for it; when it ends the Mini goes back onto its network (the one it has saved), because the
+ * server tools, the remote login and the updates all need it. */
+void mini_setup_run(void)
+{
+    setup_loop();
+    char ssid[33], pass[65];
+    if (mini_wifi_saved(ssid, sizeof(ssid), pass, sizeof(pass))) {
+        mini_ui_status("Remote setup", "Back onto your network", ssid);
+        mini_wifi_connect(ssid, pass, 15000);
     }
 }

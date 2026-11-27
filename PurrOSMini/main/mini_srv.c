@@ -57,15 +57,50 @@ static const char *const k_tool_name[7] = {"Terminal", "System", "Memory and sto
 static const char *const k_tool_sub[7] = {"type a command on the server", "version, board, uptime", "memory and the file system", "the installed apps", "Wi-Fi and the connection", "who is signed in, the roles", "end the session"};
 
 static int s_node_mode;                                          /* 1: the server is a node (no network, a shell over the radio link) */
-static const char *const k_node_name[5] = {"Terminal", "Node status", "Radio", "Settings", "Log out"};
-static const char *const k_node_sub[5] = {"type a command on the node", "name, uptime, memory, setup", "the LoRa radio", "the node's settings", "end the session"};
+static const char *const k_node_name[6] = {"Terminal", "Node status", "Radio", "Settings", "Wi-Fi", "Log out"};
+static const char *const k_node_sub[6] = {"type a command on the node", "name, uptime, memory, setup", "the LoRa radio", "the node's settings", "put the node on a network", "end the session"};
+
+/* Puts the node on a Wi-Fi network: the network of this Mini in one tap, or one chosen from the list. The node joins it and keeps it (it comes back to it at every start). */
+static int node_wifi(mini_shell_io_t *io)
+{
+    char ssid[33] = "", pass[65] = "";
+    bool have = mini_wifi_saved(ssid, sizeof(ssid), pass, sizeof(pass));
+    int own = have ? mini_ui_choice("Node Wi-Fi", "Put the node on this network?", ssid, "Use it", "Choose another") : 0;
+    if (!own) {
+        mini_ap_t ap;
+        if (!mini_ui_pick_network(&ap)) {
+            return 0;
+        }
+        snprintf(ssid, sizeof(ssid), "%s", ap.ssid);
+        pass[0] = '\0';
+        if (ap.secure && !mini_ui_password(ap.ssid, pass, sizeof(pass))) {
+            return 0;
+        }
+    }
+    if (strchr(ssid, '"') != NULL || strchr(pass, '"') != NULL) {
+        mini_ui_status("Node Wi-Fi", "A quote mark in the name or the password", "cannot be sent to the node");
+        vTaskDelay(pdMS_TO_TICKS(2400));
+        return 0;
+    }
+    char line[180];
+    snprintf(line, sizeof(line), "wifi join \"%s\" \"%s\"", ssid, pass);
+    mini_ui_status("Node Wi-Fi", "The node is joining", ssid);
+    const char *l[2] = {line, "wifi status"};
+    int rc = run_lines(io, l, 2);
+    memset(line, 0, sizeof(line));
+    memset(pass, 0, sizeof(pass));
+    if (rc == 0) {
+        mini_ui_view("Node Wi-Fi", s_out);
+    }
+    return rc;
+}
 
 /* the tools of a node: a few commands of the node's own shell */
 static void node_session_menu(mini_shell_io_t *io)
 {
     for (;;) {
-        int pick = mini_ui_menu("Node Tools", k_node_name, k_node_sub, 5);
-        if (pick < 0 || pick == 4) {
+        int pick = mini_ui_menu("Node Tools", k_node_name, k_node_sub, 6);
+        if (pick < 0 || pick == 5) {
             return;
         }
         int rc = 0;
@@ -82,6 +117,8 @@ static void node_session_menu(mini_shell_io_t *io)
                 }
                 mini_ui_view("Node", s_out);
             }
+        } else if (pick == 4) {
+            rc = node_wifi(io);
         } else {
             static const char *const line[3] = {"node", "radio status", "settings list"};
             const char *l[1] = {line[pick - 1]};
