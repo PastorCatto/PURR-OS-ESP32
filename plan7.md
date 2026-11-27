@@ -583,3 +583,5 @@ The owner found that Wi-Fi on the home screen opens Settings and that the sheets
 
 ### Design target (owner, 2026-11-27): Acorn OS
 The owner pointed out that the UI being built is, in effect, **Acorn OS**: Apple's iPod-style interface for the original iPhone, which the company considered before iPhone OS (the leaked prototype put the iPod's menus on the top half of the screen and a virtual click wheel on the bottom half). **Decision: the iPod menu look is the target; touch stays as it is; the virtual click wheel is NOT wanted** (the screens are touch screens with a trackball and keyboard). Use it as a visual and interaction reference only (the accounts of its history disagree and nothing of it is a spec): iPod typography and menu layouts, hierarchical menus, Menu goes back. Sources are in the conversation of that day (MacRumors, AppleInsider, TechSpot, Betawiki).
+
+**The one change from Acorn (owner): custom colours** (system accent everywhere, per-app colours where an app asks).
