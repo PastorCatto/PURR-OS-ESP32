@@ -28,7 +28,11 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
                               "purr_w10m_devportal.c" "purr_catrt_ui.c" "purr_w10m_perm.c" "purr_w10m_tasks.c" "purr_systasks.c" "purr_catrt_game.c")
         # The Android style shell is built into every image: it is the one that always works. Any other shell (the Windows 10 Mobile one, purr_w10m.c) is a loadable
         # module built by `purrstrap shells build` from its own source and installed under /ui/shells/ (plan7.md); it is not part of the kernel.
-        if(CONFIG_PURR_SHELL_WHEEL)
+        if(CONFIG_PURR_SHELL_IPOD)
+            # The iPod Video shell (plan7.md "iPod Video build"): the built-in shell of the bigger boards, in place of Froyo. The remote setup wizard and the message builders it uses
+            # live with the proximity code (Modules/proximity).
+            list(APPEND main_srcs "purr_ipod.c" "purr_ipod_slot.c" "../../Modules/proximity/purr_rsetup.c" "../../Modules/proximity/purr_px_setup.c")
+        elseif(CONFIG_PURR_SHELL_WHEEL)
             # The Click Wheel shell (plan7.md "The Click Wheel shell"): the iPod-style one, with files of its own (purr_wh*.c). It shares no source file with the Type shell
             # or the Android shell (owner's rule, 2026-11-25: the shells are never merged); only one is compiled per image.
             list(APPEND main_srcs "purr_wh.c" "purr_wh_face.c" "purr_wh_home.c" "purr_wh_lock.c" "purr_wh_slot.c")
@@ -79,7 +83,7 @@ if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
 endif()
 # the remote display core lives with the module-side code (Modules/vdisplay); it is compiled into the kernel only until the virtual display driver takes purr_rd_host.c over
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/vdisplay")
-if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
+if((NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL) OR CONFIG_PURR_SHELL_IPOD)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/proximity")   # the node side of remote setup (purr_node_setup.c)
 endif()
 

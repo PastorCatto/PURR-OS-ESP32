@@ -116,7 +116,7 @@ static void clock_tick(lv_timer_t *t)
     lv_label_set_text(s_clock, buf);
     int pct = -1, mv = 0;
     if (purr_battery_get(&pct, &mv) == 0 && pct >= 0) {
-        char b[8];
+        char b[16];
         snprintf(b, sizeof(b), "%d%%", pct);
         lv_label_set_text(s_batt, b);
     }
@@ -570,7 +570,7 @@ static void hold_end(void)
 }
 
 typedef struct {
-    char l1[40], l2[64];
+    char l1[40], l2[96];
 } notice_t;
 static notice_t s_notice;
 
@@ -818,7 +818,7 @@ static void connect_task(void *arg)
     s_worker = 1;
     if (connect_peer(&j->peer)) {
         snprintf(s_notice.l1, sizeof(s_notice.l1), "%.16s", j->peer.name);
-        snprintf(s_notice.l2, sizeof(s_notice.l2), "Connected. Server Tools opens here once its package is installed.");
+        snprintf(s_notice.l2, sizeof(s_notice.l2), "Connected. Server Tools opens here once it is installed.");
         ESP_LOGI(TAG, "connected to %s", j->peer.name);
     } else {
         snprintf(s_notice.l1, sizeof(s_notice.l1), "Connect to a server");

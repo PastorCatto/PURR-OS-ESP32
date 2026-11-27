@@ -121,6 +121,16 @@ menu "PURR OS user interface"
     # 10 Mobile style one (purr_w10m.c) for instance, is a loadable module installed from the Store or the hub under /ui/shells/ and chosen in Settings
     # (plan7.md, "Shells as installable items"). There is nothing to configure: it used to be a choice between the two (PURR_OFFICIAL_SHELL).
 
+    config PURR_SHELL_IPOD
+        bool "Build the iPod Video shell as the built-in shell instead of Android 2.2 (Froyo)"
+        depends on !PURR_SHELL_TYPE && !PURR_SHELL_WHEEL
+        default n
+        help
+            The iPod Video shell (purr_ipod.c, plan7.md "iPod Video build"): sign-in with Sign in, Connect to a server and Remote setup, a home list with a preview pane, the app
+            list, a lock screen, the back corner and double Backspace. It takes the place of the Android shell in the image (the same entry points through purr_ipod_slot.c); the
+            Android shell is the legacy look and its files are left out. Meant for the bigger boards (the T-Deck Plus sets it in sdkconfig.board.tdeck_plus); the same source also
+            builds as a loadable shell (shell_modules/purr_ipod_module.c).
+
     config PURR_SHELL_TYPE
         bool "Build the Type shell instead of Android 2.2 (Froyo) as the built-in shell"
         default n
