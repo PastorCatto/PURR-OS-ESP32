@@ -1,0 +1,157 @@
+/* mini_srv.c - see mini_srv.h. The tools are commands of the server's own shell run through the remote shell session (purr_rdterm.h): each tool is a line (or two) sent to the host and the text
+ * that comes back shown on the screen. */
+#include "mini_srv.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "mini_link.h"
+#include "mini_px.h"
+#include "mini_ui.h"
+#include "mini_wifi.h"
+#include "purr_rdterm.h"
+
+#define OUT_CAP 2800
+
+static char s_out[OUT_CAP];
+static int s_out_n;
+static char s_user[PURR_RDT_MAX_NAME], s_pass[65];
+static int s_login_failed;
+static char s_why[PURR_RDT_MAX_TEXT + 1];
+
+static void collect(void *ctx, const char *text)
+{
+    (void)ctx;
+    int l = (int)strlen(text);
+    if (s_out_n + l >= OUT_CAP) {
+        l = OUT_CAP - 1 - s_out_n;
+    }
+    if (l > 0) {
+        memcpy(s_out + s_out_n, text, (size_t)l);
+        s_out_n += l;
+        s_out[s_out_n] = '\0';
+    }
+}
+
+/* runs the lines on the host and returns what they printed; -1 if the link was lost */
+static int run_lines(mini_shell_io_t *io, const char *const *lines, int n)
+{
+    s_out_n = 0;
+    s_out[0] = '\0';
+    for (int i = 0; i < n; i++) {
+        char head[80];
+        snprintf(head, sizeof(head), "$ %s\n", lines[i]);
+        collect(NULL, head);
+        if (io->line(io, lines[i], collect, NULL) < 0) {
+            return -1;
+        }
+        collect(NULL, "\n");
+    }
+    return 0;
+}
+
+static const char *const k_tool_name[7] = {"Terminal", "System", "Memory and storage", "Apps", "Network", "Accounts", "Log out"};
+static const char *const k_tool_sub[7] = {"type a command on the server", "version, board, uptime", "memory and the file system", "the installed apps", "Wi-Fi and the connection", "who is signed in, the roles", "end the session"};
+
+static void session(mini_shell_io_t *io, void *ctx)
+{
+    (void)ctx;
+    if (io->login(io, s_user, s_pass, s_why, sizeof(s_why)) != 0) {
+        s_login_failed = 1;
+        return;
+    }
+    memset(s_pass, 0, sizeof(s_pass));
+    for (;;) {
+        int pick = mini_ui_menu("Server Tools", k_tool_name, k_tool_sub, 7);
+        if (pick < 0 || pick == 6) {
+            return;
+        }
+        int rc = 0;
+        switch (pick) {
+        case 0: {                                                 /* a command typed here, run there, until Back */
+            for (;;) {
+                char cmd[101] = "";
+                if (!mini_ui_text("Server command", "type a command (help lists them)", cmd, sizeof(cmd), false) || cmd[0] == '\0') {
+                    break;
+                }
+                const char *l[1] = {cmd};
+                if (run_lines(io, l, 1) != 0) {
+                    rc = -1;
+                    break;
+                }
+                mini_ui_view("Server", s_out);
+            }
+            break;
+        }
+        case 1: {
+            const char *l[4] = {"version", "info", "uptime", "mem"};
+            rc = run_lines(io, l, 4);
+            break;
+        }
+        case 2: {
+            const char *l[2] = {"mem", "df"};
+            rc = run_lines(io, l, 2);
+            break;
+        }
+        case 3: {
+            const char *l[1] = {"apps"};
+            rc = run_lines(io, l, 1);
+            break;
+        }
+        case 4: {
+            const char *l[2] = {"net", "wifi list"};
+            rc = run_lines(io, l, 2);
+            break;
+        }
+        default: {
+            const char *l[2] = {"whoami", "id"};
+            rc = run_lines(io, l, 2);
+            break;
+        }
+        }
+        if (rc != 0) {
+            mini_ui_status("Server Tools", "The link to the server was lost", "log in again");
+            vTaskDelay(pdMS_TO_TICKS(2200));
+            return;
+        }
+        if (pick != 0) {
+            mini_ui_view(k_tool_name[pick], s_out);
+        }
+    }
+}
+
+void mini_srv_run(void)
+{
+    if (!mini_px_have_paired()) {
+        mini_ui_status("Server Tools", "No server is paired", "pair one with VirtualGPU first");
+        vTaskDelay(pdMS_TO_TICKS(2200));
+        return;
+    }
+    if (!mini_wifi_up()) {
+        mini_ui_status("Server Tools", "Join your Wi-Fi network first", "Settings, then Wi-Fi");
+        vTaskDelay(pdMS_TO_TICKS(2400));
+        return;
+    }
+    if (!mini_ui_text("Server Tools", "account on the server", s_user, sizeof(s_user), false) || s_user[0] == '\0') {
+        return;
+    }
+    if (!mini_ui_text("Server Tools", "its password", s_pass, sizeof(s_pass), true) || s_pass[0] == '\0') {
+        return;
+    }
+    mini_ui_status("Server Tools", "Connecting", "and signing in");
+    s_login_failed = 0;
+    if (mini_link_shell(session, NULL) != 0) {
+        mini_ui_status("Server Tools", "Could not reach the server", "is it in range, and is its shell on?");
+        vTaskDelay(pdMS_TO_TICKS(2600));
+        memset(s_pass, 0, sizeof(s_pass));
+        return;
+    }
+    if (s_login_failed) {
+        mini_ui_status("Server Tools", "The server said:", s_why);
+        vTaskDelay(pdMS_TO_TICKS(2800));
+    }
+    memset(s_pass, 0, sizeof(s_pass));
+}

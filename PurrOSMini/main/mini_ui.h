@@ -30,6 +30,7 @@ bool mini_ui_tap(int *x, int *y, int timeout_ms);
 #define MINI_HOME_VIDEO 3
 #define MINI_HOME_SETTINGS 4
 #define MINI_HOME_DESKTOP 5            /* reboots into the desktop (MiniWin) */
+#define MINI_HOME_SERVER 6             /* Server Tools: only shown while a host is paired */
 typedef struct {
     const char *strip;              /* one line under the bar ("Reconnecting to PURR-3F2A..."), NULL for none */
     const char *host;               /* the paired host's name for the bar and the rows, NULL if none is paired */
@@ -51,6 +52,10 @@ int mini_ui_home(const mini_home_t *info);
 #define MINI_GPU_BACK -1
 int mini_ui_vgpu(const char *host);
 void mini_ui_touch_test(void);
+/* A list of up to seven items (a name and a line under it), a Back button: the index tapped, or -1 for Back. */
+int mini_ui_menu(const char *title, const char *const *names, const char *const *subs, int n);
+/* Text on the screen, wrapped and scrollable (Up, Down, Back): the output of a server command. */
+void mini_ui_view(const char *title, const char *text);
 int mini_ui_settings(bool have_paired);
 
 /* While the main menu, the host list or Settings wait for a tap, this is asked about every 200 ms; if it returns 1 it has taken over the screen (the pairing question), and the menu is drawn again. */

@@ -357,7 +357,7 @@ void mini_ui_calibrate(void)
 
 /* ---------------------------------------------------------------- the main menu and the searching screen */
 
-#define HOME_ROW_H 32
+#define HOME_ROW_H 28
 #define HOME_STRIP_H 18
 
 /* three bars of rising height, filled when the network is up */
@@ -386,7 +386,7 @@ static void menu_bar(const mini_home_t *info)
     }
 }
 
-static const char *k_home_name[6] = {"VirtualGPU", "Photos", "Music", "Video", "Settings", "Reboot to desktop"};
+static const char *k_home_name[7] = {"VirtualGPU", "Photos", "Music", "Video", "Settings", "Reboot to desktop", "Server Tools"};
 
 static void home_sub(int i, const mini_home_t *info, char *out, size_t cap)
 {
@@ -410,15 +410,19 @@ static void home_sub(int i, const mini_home_t *info, char *out, size_t cap)
     case 4:
         snprintf(out, cap, info->wifi != NULL ? "Wi-Fi: %.20s, paired devices, touch" : "Wi-Fi, paired devices, touch", info->wifi);
         break;
-    default:
+    case 5:
         snprintf(out, cap, "the desktop: windows, remote setup, server tools");
+        break;
+    default:
+        snprintf(out, cap, "log in to %.18s and manage it", info->host != NULL ? info->host : "the server");
         break;
     }
 }
 
-static void home_row(int top, int i, const mini_home_t *info, int selected)
+static void home_row(int top, int id, int pos, const mini_home_t *info, int selected)
 {
-    int y = top + i * HOME_ROW_H;
+    int i = id;
+    int y = top + pos * HOME_ROW_H;
     bool grey = false;
     char sub[64];
     home_sub(i, info, sub, sizeof(sub));
@@ -432,13 +436,31 @@ static void home_row(int top, int i, const mini_home_t *info, int selected)
     mini_fill(0, y + HOME_ROW_H - 1, MINI_W, 1, selected ? MINI_ACCENT_DARK : MINI_HAIR);
     uint16_t fg = selected ? MINI_WHITE : (grey ? MINI_EDGE : MINI_INK);
     uint16_t dim = selected ? MINI_WHITE : (grey ? MINI_EDGE : MINI_DIM);
-    mini_draw_text_in(12, y + 1, MINI_W - 40, 0, &mini_font_row, k_home_name[i], fg, bg);
-    mini_draw_text_in(12, y + 18, MINI_W - 40, 0, &mini_font_small, sub, dim, bg);
-    mini_draw_text_in(MINI_W - 24, y + 7, 16, 0, &mini_font_row, ">", dim, bg);
+    mini_draw_text_in(12, y, MINI_W - 40, 0, &mini_font_row, k_home_name[i], fg, bg);
+    mini_draw_text_in(12, y + 15, MINI_W - 40, 0, &mini_font_small, sub, dim, bg);
+    mini_draw_text_in(MINI_W - 24, y + 5, 16, 0, &mini_font_row, ">", dim, bg);
+}
+
+/* the rows shown, as MINI_HOME_* ids: Server Tools only while a host is paired */
+static int home_rows(const mini_home_t *info, int ids[8])
+{
+    int n = 0;
+    ids[n++] = MINI_HOME_VGPU;
+    ids[n++] = MINI_HOME_PHOTOS;
+    ids[n++] = MINI_HOME_MUSIC;
+    ids[n++] = MINI_HOME_VIDEO;
+    if (info->host != NULL) {
+        ids[n++] = MINI_HOME_SERVER;
+    }
+    ids[n++] = MINI_HOME_SETTINGS;
+    ids[n++] = MINI_HOME_DESKTOP;
+    return n;
 }
 
 int mini_ui_home(const mini_home_t *info)
 {
+    int ids[8];
+    int n = home_rows(info, ids);
     mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
     menu_bar(info);
     int top = BAR_H;
@@ -448,8 +470,8 @@ int mini_ui_home(const mini_home_t *info)
         mini_draw_text_in(10, top + 2, MINI_W - 20, 0, &mini_font_small, info->strip, MINI_INK, sb);
         top += HOME_STRIP_H;
     }
-    for (int i = 0; i < 6; i++) {
-        home_row(top, i, info, 0);
+    for (int i = 0; i < n; i++) {
+        home_row(top, ids[i], i, info, 0);
     }
     for (;;) {
         int x, y;
@@ -458,12 +480,12 @@ int mini_ui_home(const mini_home_t *info)
             return MINI_HOME_NONE;
         }
         int i = (y - top) / HOME_ROW_H;
-        if (y < top || i < 0 || i > 5) {
+        if (y < top || i < 0 || i >= n) {
             continue;
         }
-        home_row(top, i, info, 1);
+        home_row(top, ids[i], i, info, 1);
         vTaskDelay(pdMS_TO_TICKS(150));
-        return i;
+        return ids[i];
     }
 }
 
@@ -557,6 +579,101 @@ void mini_ui_touch_test(void)
             was_down = false;
         }
         vTaskDelay(pdMS_TO_TICKS(15));
+    }
+}
+
+int mini_ui_menu(const char *title, const char *const *names, const char *const *subs, int n)
+{
+    if (n > 7) {
+        n = 7;
+    }
+    mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
+    bar(title);
+    for (int i = 0; i < n; i++) {
+        int y = BAR_H + i * 27;
+        mini_fill(0, y + 26, MINI_W, 1, MINI_HAIR);
+        mini_draw_text_in(12, y, MINI_W - 40, 0, &mini_font_row, names[i], MINI_INK, MINI_WHITE);
+        if (subs != NULL && subs[i] != NULL) {
+            mini_draw_text_in(12, y + 14, MINI_W - 40, 0, &mini_font_small, subs[i], MINI_DIM, MINI_WHITE);
+        }
+        mini_draw_text_in(MINI_W - 24, y + 4, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
+    }
+    button(MINI_W / 2 - 60, 120, "Back");
+    for (;;) {
+        int x, y;
+        tap_irq(&x, &y, 0);
+        if (y >= BTN_Y || y < BAR_H) {
+            return -1;
+        }
+        int i = (y - BAR_H) / 27;
+        if (i >= 0 && i < n) {
+            return i;
+        }
+    }
+}
+
+/* Wraps text into lines of at most `cols` characters (a newline ends one). Returns how many lines; line i starts at starts[i] and has lens[i] characters. */
+#define VIEW_MAX_LINES 160
+static int wrap_lines(const char *text, int cols, int *starts, int *lens)
+{
+    int n = 0, i = 0, len = (int)strlen(text);
+    while (i < len && n < VIEW_MAX_LINES) {
+        int j = i, w = 0;
+        while (j < len && text[j] != '\n' && w < cols) {
+            j++;
+            w++;
+        }
+        starts[n] = i;
+        lens[n] = j - i;
+        n++;
+        i = j;
+        if (i < len && text[i] == '\n') {
+            i++;
+        }
+    }
+    return n;
+}
+
+void mini_ui_view(const char *title, const char *text)
+{
+    static int starts[VIEW_MAX_LINES], lens[VIEW_MAX_LINES];
+    int n = wrap_lines(text, 50, starts, lens);
+    const int rows = (BTN_Y - BAR_H - 2) / 12;
+    int first = 0;
+    for (;;) {
+        mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
+        bar(title);
+        for (int r = 0; r < rows && first + r < n; r++) {
+            char line[56];
+            int l = lens[first + r] < 55 ? lens[first + r] : 55;
+            memcpy(line, text + starts[first + r], (size_t)l);
+            line[l] = '\0';
+            mini_draw_text_in(6, BAR_H + 2 + r * 12, MINI_W - 12, 0, &mini_font_small, line, MINI_INK, MINI_WHITE);
+        }
+        button(0, 106, "Up");
+        button(107, 106, "Down");
+        button(214, 106, "Back");
+        for (;;) {
+            int x, y;
+            tap_irq(&x, &y, 0);
+            if (y < 0) {
+                return;
+            }
+            if (y < BAR_H) {
+                return;
+            }
+            if (y >= BTN_Y) {
+                if (x >= 214) {
+                    return;
+                }
+                if (x < 107) {
+                    first = first > rows - 1 ? first - (rows - 1) : 0;
+                } else if (first + rows < n) {
+                    first += rows - 1;
+                }
+                break;
+            }
+        }
     }
 }
 

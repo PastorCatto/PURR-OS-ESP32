@@ -690,8 +690,8 @@ static void open_pref(void)
 
 /* ================================================================ Control Panel and Remote login */
 
-static mw_handle_t s_win_panel, s_win_login, s_login_in, s_login_out, s_win_info;
-static mw_ui_button_data_t s_login_in_d, s_login_out_d;
+static mw_handle_t s_win_panel, s_win_login, s_login_in, s_login_out, s_win_info, s_login_info, s_login_apps, s_login_net;
+static mw_ui_button_data_t s_login_in_d, s_login_out_d, s_login_info_d, s_login_apps_d, s_login_net_d;
 static const char *s_info_title = "";
 static const char *s_info_lines[6];
 
@@ -884,6 +884,14 @@ static void login_message(const mw_message_t *m)
         } else if (m->sender_handle == s_login_out) {
             s_io = NULL;                                             /* the session loop sees it and closes */
             mw_paint_window_client(s_win_login);
+        } else if (m->sender_handle == s_login_info || m->sender_handle == s_login_apps || m->sender_handle == s_login_net) {
+            if (s_io == NULL) {
+                term_say("log in to the server first\n");
+            } else {                                                 /* a server tool: one command on the host, the answer in the Terminal */
+                snprintf(s_pending, sizeof(s_pending), "%s", m->sender_handle == s_login_info ? "info" : (m->sender_handle == s_login_apps ? "apps" : "net"));
+                s_have_pending = 1;
+            }
+            s_action = 0;                                            /* show the Terminal */
         }
     } else if (m->message_id == MW_WINDOW_REMOVED_MESSAGE) {
         s_win_login = MW_INVALID_HANDLE;
@@ -903,6 +911,9 @@ static void open_login(void)
     s_win_login = mw_add_window(&r, "Remote login", login_paint, login_message, NULL, 0, WIN_FLAGS, NULL);
     new_button(&s_login_in, &s_login_in_d, 4, WIN_H - 40, s_win_login, "Log in");
     new_button(&s_login_out, &s_login_out_d, 60, WIN_H - 40, s_win_login, "Log out");
+    new_button(&s_login_info, &s_login_info_d, 116, WIN_H - 40, s_win_login, "Info");
+    new_button(&s_login_apps, &s_login_apps_d, 172, WIN_H - 40, s_win_login, "Apps");
+    new_button(&s_login_net, &s_login_net_d, 228, WIN_H - 40, s_win_login, "Net");
     mw_paint_all();
 }
 

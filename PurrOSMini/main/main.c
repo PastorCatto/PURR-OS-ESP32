@@ -22,6 +22,7 @@
 #include "nvs.h"
 #include "mini_term.h"
 #include "mini_wm.h"
+#include "mini_srv.h"
 #include "mini_wifi.h"
 
 static const char *TAG = "purr-mini";
@@ -186,6 +187,9 @@ void app_main(void)
             }
             break;
         }
+        case MINI_HOME_SERVER:
+            mini_srv_run();
+            break;
         case MINI_HOME_PHOTOS:
             say_and_wait("Photos", "Coming soon", "pictures from the SD card");
             break;
