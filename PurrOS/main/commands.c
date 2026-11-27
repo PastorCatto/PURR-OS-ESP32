@@ -6872,6 +6872,9 @@ static void load_drivers_from(purr_cli_t *cli, const char *dir)
         if (main_dir && s_drv_mode != 0 && core_driver_file(l.names[i]) != (s_drv_mode == 1)) {
             continue;                                   /* the other phase's */
         }
+        if (main_dir && purr_vm_info()->present && (strcmp(l.names[i], "proximity.cat") == 0 || strcmp(l.names[i], "lora-sx126x.cat") == 0)) {
+            continue;                                   /* a virtual device has no ESP-NOW and no LoRa radio, and the emulator does not model the big-number unit the link's key exchange uses: not loaded there */
+        }
 #if !CONFIG_PURR_BOARD_COLOR_LCD
         if (main_dir && s_boot_display_done && strcmp(l.names[i], "ssd1306.cat") == 0) {
             continue;                                   /* already loaded first */

@@ -427,6 +427,10 @@ void purr_theme_set_type_look(int on)
     }
 }
 
+static int s_status_h;                                  /* 0: the skin's own (18, 19 in Android); a shell with a taller strip sets it */
+int purr_theme_status_h(void) { return s_status_h > 0 ? s_status_h : (s_android ? 19 : 18); }
+void purr_theme_set_status_h(int px) { s_status_h = px; }
+
 purr_skin_t purr_theme_skin(void) { return SKIN_ANDROID ? PURR_SKIN_ANDROID : PURR_SKIN_W10M; }
 
 void purr_theme_set_skin(purr_skin_t skin)

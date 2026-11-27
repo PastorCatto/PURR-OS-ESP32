@@ -17,27 +17,33 @@
 
 #define TAG "ipod"
 
-#define HDR_H     W10M_STATUS_H                 /* the shared sheets (Settings, windows) start below this */
-#define ROW_H     24
+#define HDR_H     W10M_STATUS_H                 /* the shared sheets (Settings, windows) start below this: 22 px here (purr_theme_set_status_h) */
+#define ROW_H     27
+#define STRIP_H   18
 #define MAX_ROWS  24
+#define ROW_NAME  40
 #define ROLE_SETUP (1u << 5)                    /* PURR_PX_ROLE_SETUP (purr_prox.h): a device that asks to be set up */
 
-#define C_BLUE    0x1B58C0
 #define C_INK     0x15171C
 #define C_DIM     0x4A515D
 #define C_LINE    0xE3E6EA
 #define C_SILVER  0xD3D7DE
 #define C_TEAL    0x176B5F
+#define C_TEAL_HI 0x2E9C8F
 
 typedef void (*show_fn)(void);
 static void show_lock(void);
+static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);
 
-static lv_obj_t *s_hdr, *s_back, *s_title, *s_clock, *s_batt, *s_body, *s_list, *s_prev, *s_prev_l, *s_toast;
+static lv_obj_t *s_hdr, *s_back, *s_title, *s_clock, *s_wifi, *s_body, *s_list, *s_prev, *s_prev_c, *s_toast;
+static lv_obj_t *s_lock_body, *s_lock_shackle, *s_batt_fill;
 static lv_obj_t *s_rows[MAX_ROWS];
-static lv_obj_t *s_ta_user, *s_ta_pass, *s_msg, *s_lock;
+static char s_rowname[MAX_ROWS][ROW_NAME];
+static lv_obj_t *s_ta_user, *s_ta_pass, *s_msg;
 static lv_group_t *s_group;
 static int s_nrows, s_signed_in, s_locked, s_busy;
-static lv_obj_t *s_primary;                    /* the filled button of a page (Sign in, Unlock): blue and white whether or not it has the focus */
+static int s_server;                            /* 1: the Server Tools look (teal), 0: iPod Video */
+static lv_obj_t *s_primary;                    /* the filled button of a page (Sign in, Unlock): accent and white whether or not it has the focus */
 static int s_list_w;                            /* the width of the current row list, kept here: LVGL has not laid a new object out yet when its width is read back */
 static show_fn s_cur, s_stack[8];
 static int s_depth;
@@ -53,7 +59,23 @@ int ipod_disp_h(void) { return disp_h(); }
 const lv_image_dsc_t *ipod_img(const char *name) { (void)name; return NULL; }       /* this shell draws with shapes, not pictures */
 
 static lv_color_t ink(void) { return lv_color_hex(C_INK); }
-static lv_color_t blue(void) { return lv_color_hex(C_BLUE); }
+static lv_color_t accent(void) { return s_server ? lv_color_hex(C_TEAL) : purr_theme_accent_color(); }     /* the system accent (Settings > Colours); the server look is teal */
+static lv_color_t accent_hi(void) { return s_server ? lv_color_hex(C_TEAL_HI) : lv_color_lighten(purr_theme_accent_color(), 90); }
+
+static void grad(lv_obj_t *o, lv_color_t top, lv_color_t bottom)
+{
+    lv_obj_set_style_bg_color(o, top, 0);
+    lv_obj_set_style_bg_grad_color(o, bottom, 0);
+    lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+}
+
+static void flat(lv_obj_t *o, lv_color_t c)
+{
+    lv_obj_set_style_bg_color(o, c, 0);
+    lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_NONE, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+}
 
 static void say(const char *msg)
 {
@@ -106,7 +128,153 @@ static void key_cb(lv_event_t *e)
     }
 }
 
-/* ---------------------------------------------------------------- the status strip and the page frame */
+/* ---------------------------------------------------------------- shapes: the padlock, the battery, tiles, the server rack */
+
+static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, int radius, lv_color_t fill)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_style_radius(o, radius, 0);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    flat(o, fill);
+    return o;
+}
+
+/* A padlock of w x h: a body and a shackle in the colour; open lifts the shackle off the body. Returns the container. */
+static lv_obj_t *padlock(lv_obj_t *parent, int w, int h, lv_color_t c, int open, lv_obj_t **body_out, lv_obj_t **shackle_out)
+{
+    lv_obj_t *p = box(parent, 0, 0, w, h, 0, c);
+    lv_obj_set_style_bg_opa(p, LV_OPA_TRANSP, 0);
+    int bh = h * 55 / 100, bw = w;
+    int sw = w * 70 / 100, sh = h - bh + h / 8;
+    int sb = w >= 30 ? (w / 9 > 3 ? w / 9 : 3) : 2;
+    lv_obj_t *sh_o = box(p, (w - sw) / 2, open ? -h / 10 : 0, sw, sh, sw / 2, c);
+    lv_obj_set_style_bg_opa(sh_o, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(sh_o, sb, 0);
+    lv_obj_set_style_border_color(sh_o, c, 0);
+    lv_obj_t *body = box(p, 0, h - bh, bw, bh, w / 7 + 1, c);
+    if (w >= 30) {                                       /* a keyhole on the big one */
+        box(body, w / 2 - w / 12, bh / 2 - w / 10, w / 6, w / 6, w, lv_color_white());
+        box(body, w / 2 - w / 28, bh / 2, w / 14 + 1, bh / 4, 1, lv_color_white());
+    }
+    if (body_out != NULL) {
+        *body_out = body;
+    }
+    if (shackle_out != NULL) {
+        *shackle_out = sh_o;
+    }
+    return p;
+}
+
+/* The battery: an outlined body, a fill by the percentage, a nub. */
+static lv_obj_t *battery_icon(lv_obj_t *parent)
+{
+    lv_obj_t *p = box(parent, 0, 0, 22, 11, 0, ink());
+    lv_obj_set_style_bg_opa(p, LV_OPA_TRANSP, 0);
+    lv_obj_t *body = box(p, 0, 0, 19, 11, 3, ink());
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(body, 1, 0);
+    lv_obj_set_style_border_color(body, ink(), 0);
+    s_batt_fill = box(p, 2, 2, 15, 7, 1, ink());
+    box(p, 19, 3, 2, 5, 0, ink());
+    return p;
+}
+
+static int ieq(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        char x = *a >= 'A' && *a <= 'Z' ? *a + 32 : *a, y = *b >= 'A' && *b <= 'Z' ? *b + 32 : *b;
+        if (x != y) {
+            return 0;
+        }
+    }
+    return *a == *b;
+}
+
+static uint32_t tile_color(const char *name)
+{
+    static const struct { const char *n; uint32_t c; } known[] = {
+        {"Notes", 0xF2B35A}, {"Calculator", 0x6B7A94}, {"Clock", 0x3C86EA}, {"Terminal", 0x176B5F}, {"Music", 0xB05021}, {"Images", 0x6B7A94},
+        {"Video", 0x2F9E6B}, {"Store", 0x1B58C0}, {"Messages", 0x2F9E6B}, {"Files", 0xF2B35A}, {"Settings", 0x6B7A94}, {"Wi-Fi", 0x3C86EA}, {"Nodes", 0x176B5F},
+        {"Apps", 0x6B7A94}, {"Lock", 0x4A515D},
+    };
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (ieq(known[i].n, name)) {
+            return known[i].c;
+        }
+    }
+    static const uint32_t pal[] = {0x1B58C0, 0x176B5F, 0xB05021, 0x7A3E9D, 0x6B7A94, 0x2F9E6B};
+    uint32_t h = 0;
+    for (const char *p = name; *p; p++) {
+        h = h * 31 + (uint8_t)*p;
+    }
+    return pal[h % 6];
+}
+
+static const char *tile_glyph(const char *name)
+{
+    if (ieq(name, "Notes")) return LV_SYMBOL_EDIT;
+    if (ieq(name, "Music")) return LV_SYMBOL_AUDIO;
+    if (ieq(name, "Images")) return LV_SYMBOL_IMAGE;
+    if (ieq(name, "Video")) return LV_SYMBOL_VIDEO;
+    if (ieq(name, "Store")) return LV_SYMBOL_DOWNLOAD;
+    if (ieq(name, "Messages")) return LV_SYMBOL_ENVELOPE;
+    if (ieq(name, "Files")) return LV_SYMBOL_DIRECTORY;
+    if (ieq(name, "Settings")) return LV_SYMBOL_SETTINGS;
+    if (ieq(name, "Wi-Fi")) return LV_SYMBOL_WIFI;
+    if (ieq(name, "Nodes")) return LV_SYMBOL_GPS;
+    if (ieq(name, "Clock")) return LV_SYMBOL_REFRESH;
+    if (ieq(name, "Apps")) return LV_SYMBOL_LIST;
+    if (ieq(name, "Lock")) return LV_SYMBOL_POWER;
+    return NULL;
+}
+
+/* The name of an app as a row shows it: the first letter in capitals (apps are named in lower case). */
+static const char *shown(const char *name, char *buf, size_t cap)
+{
+    snprintf(buf, cap, "%s", name);
+    if (buf[0] >= 'a' && buf[0] <= 'z') {
+        buf[0] -= 32;
+    }
+    return buf;
+}
+
+/* An app's picture: a rounded square in its colour with a symbol, or its first letter. */
+static lv_obj_t *tile(lv_obj_t *parent, int size, const char *name)
+{
+    lv_obj_t *t = box(parent, 0, 0, size, size, size / 4 + 1, lv_color_hex(tile_color(name)));
+    const char *g = tile_glyph(name);
+    char one[2] = {name[0], 0};
+    const lv_font_t *f = size >= 56 ? &lv_font_montserrat_28 : (size >= 34 ? &lv_font_montserrat_20 : (size >= 20 ? &lv_font_montserrat_14 : &lv_font_montserrat_12));
+    lv_obj_t *l = label(t, g != NULL ? g : one, f, 0xFFFFFF);
+    lv_obj_center(l);
+    return t;
+}
+
+/* The server rack of the draft: three bars with a light each. */
+static lv_obj_t *server_icon(lv_obj_t *parent, int w)
+{
+    lv_obj_t *p = box(parent, 0, 0, w, w, 0, ink());
+    lv_obj_set_style_bg_opa(p, LV_OPA_TRANSP, 0);
+    int bh = w * 28 / 100;
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *b = box(p, 0, i * (bh + w / 14), w, bh, 2, lv_color_hex(C_TEAL));
+        box(b, 2, bh / 2 - 1, 3, 3, 1, lv_color_white());
+    }
+    return p;
+}
+
+/* ---------------------------------------------------------------- the status strip */
+
+static void lock_icon_set(int closed)
+{
+    if (s_lock_shackle != NULL) {
+        lv_obj_set_y(s_lock_shackle, closed ? 0 : -2);
+    }
+}
 
 static void clock_tick(lv_timer_t *t)
 {
@@ -118,15 +286,23 @@ static void clock_tick(lv_timer_t *t)
     strftime(buf, sizeof(buf), "%H:%M", &tm);
     lv_label_set_text(s_clock, buf);
     int pct = -1, mv = 0;
-    if (purr_battery_get(&pct, &mv) == 0 && pct >= 0) {
-        char b[16];
-        snprintf(b, sizeof(b), "%d%%", pct);
-        lv_label_set_text(s_batt, b);
+    if (purr_battery_get(&pct, &mv) == 0 && pct >= 0 && s_batt_fill != NULL) {
+        lv_obj_set_width(s_batt_fill, 15 * (pct > 100 ? 100 : pct) / 100 + 1);
     }
+    purr_net_status_t ns;
+    purr_net_status(&ns);
+    lv_obj_set_style_text_color(s_wifi, strcmp(ns.ip, "0.0.0.0") != 0 ? ink() : lv_color_hex(0x9AA0AA), 0);
 }
 
 static void set_title(const char *t)
 {
+    int long_title = strlen(t) > 9;                     /* a long title is set smaller and the Wi-Fi mark steps aside, so nothing overlaps */
+    lv_obj_set_style_text_font(s_title, long_title ? &lv_font_montserrat_12 : &lv_font_montserrat_14, 0);
+    if (long_title) {
+        lv_obj_add_flag(s_wifi, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_remove_flag(s_wifi, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_label_set_text(s_title, t);
     lv_obj_align(s_title, LV_ALIGN_CENTER, 0, 0);
     if (s_depth > 0 && s_cur != show_lock) {
@@ -134,6 +310,7 @@ static void set_title(const char *t)
     } else {
         lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     }
+    lock_icon_set(s_cur == show_lock);
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
@@ -145,6 +322,44 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font
     return l;
 }
 
+/* The strip of the drafts: a silver gradient, the back square at the left (a tap on it goes back), the title in the middle, the Wi-Fi, the time, the padlock and the battery at the right. */
+static void build_strip(void)
+{
+    s_hdr = lv_obj_create(lv_layer_top());                    /* the strip stays above sheets and apps */
+    lv_obj_remove_style_all(s_hdr);
+    lv_obj_set_pos(s_hdr, 0, 0);
+    grad(s_hdr, lv_color_hex(0xF6F7F9), lv_color_hex(0xB9BEC7));
+    lv_obj_set_style_border_width(s_hdr, 1, 0);
+    lv_obj_set_style_border_color(s_hdr, lv_color_hex(0x7F858F), 0);
+    lv_obj_set_style_border_side(s_hdr, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_clear_flag(s_hdr, LV_OBJ_FLAG_SCROLLABLE);
+    s_back = lv_obj_create(s_hdr);                            /* the corner: tap it to go back */
+    lv_obj_remove_style_all(s_back);
+    lv_obj_set_size(s_back, 28, HDR_H - 1);
+    lv_obj_set_pos(s_back, 0, 0);
+    lv_obj_set_style_border_width(s_back, 1, 0);
+    lv_obj_set_style_border_color(s_back, lv_color_hex(0x9AA0AA), 0);
+    lv_obj_set_style_border_side(s_back, LV_BORDER_SIDE_RIGHT, 0);
+    lv_obj_add_flag(s_back, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(s_back, 6);
+    lv_obj_add_event_cb(s_back, back_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *arrow = label(s_back, LV_SYMBOL_LEFT, &lv_font_montserrat_14, C_INK);
+    lv_obj_center(arrow);
+    s_title = label(s_hdr, "", &lv_font_montserrat_14, C_INK);
+    s_clock = label(s_hdr, "", &lv_font_montserrat_12, C_INK);
+    lv_obj_align(s_clock, LV_ALIGN_RIGHT_MID, -66, 0);
+    s_wifi = label(s_hdr, LV_SYMBOL_WIFI, &lv_font_montserrat_12, C_INK);
+    lv_obj_align(s_wifi, LV_ALIGN_RIGHT_MID, -100, 0);
+    lv_obj_t *pl = padlock(s_hdr, 10, 12, accent(), 0, &s_lock_body, &s_lock_shackle);
+    lv_obj_align(pl, LV_ALIGN_RIGHT_MID, -42, 0);
+    lv_obj_t *bat = battery_icon(s_hdr);
+    lv_obj_align(bat, LV_ALIGN_RIGHT_MID, -8, 0);
+}
+
+/* ---------------------------------------------------------------- the page frame, rows, strips, the preview pane */
+
+static void preview_show(const char *name);
+
 /* Starts a page: clears the body and the focus group, sets the title. list_w is the width of the row list (the whole width, or a part with a preview beside it). */
 static void page_begin(const char *title, int list_w)
 {
@@ -155,7 +370,7 @@ static void page_begin(const char *title, int list_w)
     lv_group_remove_all_objs(s_group);
     lv_obj_clean(s_body);
     s_list = NULL;
-    s_prev = s_prev_l = NULL;
+    s_prev = s_prev_c = NULL;
     s_ta_user = s_ta_pass = s_msg = NULL;
     s_nrows = 0;
     s_primary = NULL;
@@ -165,20 +380,22 @@ static void page_begin(const char *title, int list_w)
     lv_obj_remove_style_all(s_list);
     lv_obj_set_size(s_list, list_w, h - HDR_H);
     lv_obj_set_pos(s_list, 0, 0);
-    lv_obj_set_style_bg_color(s_list, lv_color_hex(C_LINE), 0);
-    lv_obj_set_style_bg_opa(s_list, LV_OPA_COVER, 0);
+    flat(s_list, lv_color_hex(C_LINE));
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
-    if (list_w < w) {                                    /* the preview pane: dark, one big letter for the row that has the focus */
+    if (list_w < w) {                                    /* the preview pane: dark, the picture of the row that has the focus */
         s_prev = lv_obj_create(s_body);
         lv_obj_remove_style_all(s_prev);
         lv_obj_set_size(s_prev, w - list_w, h - HDR_H);
         lv_obj_set_pos(s_prev, list_w, 0);
-        lv_obj_set_style_bg_color(s_prev, lv_color_hex(0x101723), 0);
-        lv_obj_set_style_bg_opa(s_prev, LV_OPA_COVER, 0);
+        grad(s_prev, lv_color_hex(0x1E2B44), lv_color_hex(0x0A0F1A));
+        lv_obj_set_style_border_width(s_prev, 1, 0);
+        lv_obj_set_style_border_color(s_prev, lv_color_hex(0x7F858F), 0);
+        lv_obj_set_style_border_side(s_prev, LV_BORDER_SIDE_LEFT, 0);
         lv_obj_remove_flag(s_prev, LV_OBJ_FLAG_CLICKABLE);
-        s_prev_l = label(s_prev, "", &lv_font_montserrat_40, 0xFFFFFF);
-        lv_obj_center(s_prev_l);
+        lv_obj_clear_flag(s_prev, LV_OBJ_FLAG_SCROLLABLE);
+        s_prev_c = box(s_prev, 0, 0, w - list_w - 1, h - HDR_H, 0, ink());
+        lv_obj_set_style_bg_opa(s_prev_c, LV_OPA_TRANSP, 0);
     }
 }
 
@@ -187,27 +404,34 @@ static void row_paint(lv_obj_t *row, int focused)
     if (row == s_primary) {
         focused = 1;
     }
-    lv_obj_set_style_bg_color(row, focused ? blue() : lv_color_white(), 0);
+    if (focused) {
+        grad(row, accent_hi(), accent());
+    } else {
+        flat(row, lv_color_white());
+    }
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
-        lv_obj_set_style_text_color(lv_obj_get_child(row, (int32_t)i), focused ? lv_color_white() : (i == 0 ? ink() : lv_color_hex(C_DIM)), 0);
+        lv_obj_t *c = lv_obj_get_child(row, (int32_t)i);
+        lv_obj_set_style_text_color(c, focused ? lv_color_white() : (i == 0 ? ink() : lv_color_hex(C_DIM)), 0);
     }
 }
 
 static void row_focused(lv_event_t *e)
 {
     lv_obj_t *row = lv_event_get_target(e);
-    row_paint(row, lv_event_get_code(e) == LV_EVENT_FOCUSED);
-    if (lv_event_get_code(e) == LV_EVENT_FOCUSED && s_prev_l != NULL) {
-        lv_obj_t *first = lv_obj_get_child(row, 0);
-        const char *t = first != NULL ? lv_label_get_text(first) : "";
-        char one[2] = {t[0], 0};
-        lv_label_set_text(s_prev_l, one);
-        lv_obj_center(s_prev_l);
+    int on = lv_event_get_code(e) == LV_EVENT_FOCUSED;
+    row_paint(row, on);
+    if (on && s_prev_c != NULL) {
+        for (int i = 0; i < s_nrows; i++) {
+            if (s_rows[i] == row) {
+                preview_show(s_rowname[i]);
+                break;
+            }
+        }
     }
 }
 
-/* One row: label on the left, an optional value and a chevron on the right. cb gets the row as its target and arg as user data. */
-static lv_obj_t *add_row(const char *text, const char *value, int chevron, lv_event_cb_t cb, void *arg)
+/* One row: [icon] label on the left, an optional value and a chevron on the right. cb gets the row as its target and arg as user data. icon: a name for tile(), or NULL; "server" draws the rack. */
+static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *value, int chevron, lv_event_cb_t cb, void *arg)
 {
     if (s_nrows >= MAX_ROWS) {
         return NULL;
@@ -217,23 +441,24 @@ static lv_obj_t *add_row(const char *text, const char *value, int chevron, lv_ev
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, w, ROW_H - 1);
     lv_obj_set_pos(row, 0, s_nrows * ROW_H);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *l = label(row, text, &lv_font_montserrat_14, C_INK);
+    int x = 10;
+    lv_obj_t *l = label(row, text, &lv_font_montserrat_14, C_INK);                 /* the label is child 0: row_paint colours it first */
     lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
-    lv_obj_set_width(l, w - 16 - (value != NULL ? 80 : 0));
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
-    if (value != NULL && value[0] != '\0') {
-        lv_obj_t *v = label(row, value, &lv_font_montserrat_12, C_DIM);
-        lv_obj_align(v, LV_ALIGN_RIGHT_MID, chevron ? -20 : -8, 0);
-    } else {
-        lv_obj_t *v = label(row, "", &lv_font_montserrat_12, C_DIM);
-        lv_obj_align(v, LV_ALIGN_RIGHT_MID, -8, 0);
+    if (icon != NULL) {
+        lv_obj_t *ic = strcmp(icon, "server") == 0 ? server_icon(row, 15) : tile(row, 19, icon);
+        lv_obj_align(ic, LV_ALIGN_LEFT_MID, 8, 0);
+        x = 34;
     }
+    int vw = (value != NULL && value[0] != '\0') ? 84 : 0;
+    lv_obj_set_width(l, w - x - 22 - vw);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, x, 0);
+    lv_obj_t *v = label(row, value != NULL ? value : "", &lv_font_montserrat_12, C_DIM);
+    lv_obj_align(v, LV_ALIGN_RIGHT_MID, chevron ? -22 : -10, 0);
     if (chevron) {
         lv_obj_t *c = label(row, LV_SYMBOL_RIGHT, &lv_font_montserrat_12, C_DIM);
-        lv_obj_align(c, LV_ALIGN_RIGHT_MID, -6, 0);
+        lv_obj_align(c, LV_ALIGN_RIGHT_MID, -8, 0);
     }
     row_paint(row, 0);
     lv_obj_add_event_cb(row, row_focused, LV_EVENT_FOCUSED, NULL);
@@ -243,12 +468,18 @@ static lv_obj_t *add_row(const char *text, const char *value, int chevron, lv_ev
         lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, arg);
     }
     lv_group_add_obj(s_group, row);
+    snprintf(s_rowname[s_nrows], ROW_NAME, "%s", text);
     s_rows[s_nrows++] = row;
     return row;
 }
 
-/* A silver strip that names the group of rows below it. Not focusable. */
-static void add_strip(const char *text)
+static lv_obj_t *add_row(const char *text, const char *value, int chevron, lv_event_cb_t cb, void *arg)
+{
+    return add_row_icon(text, NULL, value, chevron, cb, arg);
+}
+
+/* A silver strip that names the group of rows below it, with a word at the right. Not focusable. */
+static void add_strip2(const char *text, const char *right)
 {
     if (s_nrows >= MAX_ROWS) {
         return;
@@ -256,15 +487,24 @@ static void add_strip(const char *text)
     int w = s_list_w;
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, w, ROW_H - 6);
+    lv_obj_set_size(row, w, STRIP_H);
     lv_obj_set_pos(row, 0, s_nrows * ROW_H);
-    lv_obj_set_style_bg_color(row, lv_color_hex(C_SILVER), 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    grad(row, lv_color_hex(0xF6F7F9), lv_color_hex(0xDDE1E8));
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x9AA0AA), 0);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *l = label(row, text, &lv_font_montserrat_12, C_INK);
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
+    if (right != NULL) {
+        lv_obj_t *r = label(row, right, &lv_font_montserrat_12, C_DIM);
+        lv_obj_align(r, LV_ALIGN_RIGHT_MID, -10, 0);
+    }
+    s_rowname[s_nrows][0] = '\0';
     s_rows[s_nrows++] = row;
 }
+
+static void add_strip(const char *text) { add_strip2(text, NULL); }
 
 static void focus_row(int i)
 {
@@ -474,59 +714,71 @@ static lv_obj_t *field(lv_obj_t *parent, const char *placeholder, int password)
     lv_textarea_set_placeholder_text(ta, placeholder);
     lv_textarea_set_password_mode(ta, password);
     lv_textarea_set_max_length(ta, password ? 63 : PURR_USER_NAME_LEN - 1);
-    lv_obj_set_style_radius(ta, 4, 0);
+    lv_obj_set_style_radius(ta, 5, 0);
     lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
     lv_obj_set_style_bg_color(ta, lv_color_hex(0xF3F5F7), 0);
     lv_obj_set_style_bg_opa(ta, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(ta, 2, 0);
     lv_obj_set_style_border_color(ta, lv_color_hex(0x7F858F), 0);
+    lv_obj_set_style_border_color(ta, accent(), LV_STATE_FOCUSED);              /* the focused field takes the accent, as in the drafts */
     lv_obj_set_style_text_color(ta, ink(), 0);
-    lv_obj_set_style_pad_top(ta, 3, 0);
-    lv_obj_set_style_pad_bottom(ta, 3, 0);
+    lv_obj_set_style_text_color(ta, lv_color_hex(0x7F858F), LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_pad_top(ta, 4, 0);
+    lv_obj_set_style_pad_bottom(ta, 4, 0);
+    lv_obj_set_style_pad_left(ta, 9, 0);
     lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_size(ta, disp_w() - 80, 26);
+    lv_obj_set_size(ta, disp_w() * 70 / 100, 28);
     return ta;
 }
 
-/* The three buttons sit under the fields as ordinary rows, so the same focus and tap rules apply to them. */
-static void signin_rows(int y0, lv_event_cb_t sign_cb)
+/* The buttons sit under the fields as ordinary rows (the first one filled), so the same focus and tap rules apply to them. */
+static void signin_rows(int y0, lv_event_cb_t sign_cb, const char *first)
 {
     int w = disp_w();
     lv_obj_t *holder = lv_obj_create(s_body);
     lv_obj_remove_style_all(holder);
     lv_obj_set_size(holder, w, disp_h() - HDR_H - y0);
     lv_obj_set_pos(holder, 0, y0);
+    flat(holder, lv_color_hex(C_LINE));
     s_list = holder;
     s_list_w = w;
     s_nrows = 0;
-    lv_obj_t *r = add_row("Sign in", NULL, 0, sign_cb, NULL);
+    lv_obj_t *r = add_row(first, NULL, 0, sign_cb, NULL);
     if (r != NULL) {
+        lv_obj_t *l = lv_obj_get_child(r, 0);                      /* the draft centres the label of the filled button */
+        lv_obj_set_width(l, w);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
         s_primary = r;
         row_paint(r, 1);
     }
 }
 
+/* The account picture: a disc in the accent with a head and shoulders. */
+static void avatar(lv_obj_t *parent, int size)
+{
+    lv_obj_t *d = box(parent, 0, 0, size, size, size, accent());
+    lv_obj_set_style_clip_corner(d, true, 0);
+    box(d, size * 30 / 100, size * 17 / 100, size * 40 / 100, size * 40 / 100, size, lv_color_white());
+    box(d, size * 13 / 100, size * 64 / 100, size * 74 / 100, size * 60 / 100, size, lv_color_white());
+    lv_obj_align(d, LV_ALIGN_TOP_MID, 0, 6);
+}
+
 static void show_signin(void)
 {
     s_locked = 0;
-    page_begin("Sign in", disp_w());
+    page_begin(s_server ? "Server sign-in" : "Sign in", disp_w());
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_t *av = lv_obj_create(s_body);
-    lv_obj_remove_style_all(av);
-    lv_obj_set_size(av, 36, 36);
-    lv_obj_set_style_radius(av, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(av, blue(), 0);
-    lv_obj_set_style_bg_opa(av, LV_OPA_COVER, 0);
-    lv_obj_align(av, LV_ALIGN_TOP_MID, 0, 6);
+    avatar(s_body, 40);
     s_ta_user = field(s_body, "User name", 0);
-    lv_obj_align(s_ta_user, LV_ALIGN_TOP_MID, 0, 48);
+    lv_obj_align(s_ta_user, LV_ALIGN_TOP_MID, 0, 54);
     s_ta_pass = field(s_body, "Password", 1);
-    lv_obj_align(s_ta_pass, LV_ALIGN_TOP_MID, 0, 78);
+    lv_obj_align(s_ta_pass, LV_ALIGN_TOP_MID, 0, 86);
     s_msg = label(s_body, "", &lv_font_montserrat_12, 0xB05021);
     lv_label_set_long_mode(s_msg, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_msg, disp_w() - 40);
     lv_obj_set_style_text_align(s_msg, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_msg, LV_ALIGN_TOP_MID, 0, 108);
+    lv_obj_align(s_msg, LV_ALIGN_TOP_MID, 0, 117);
     lv_obj_add_event_cb(s_ta_user, user_ready, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(s_ta_pass, pass_ready_signin, LV_EVENT_READY, NULL);
     lv_group_add_obj(s_group, s_ta_user);
@@ -541,13 +793,13 @@ static void show_signin(void)
     } else if (purr_login_default_account(dn, sizeof(dn))) {
         say("Default account: MEOW, password MEOW. Change it in Settings.");
     }
-    signin_rows(132, sign_clicked);
+    signin_rows(disp_h() - HDR_H - 3 * ROW_H, sign_clicked, "Sign in");
     char last[20] = "";
     purr_link_peer_t p[4];
     if (purr_link_present() && purr_link_paired(p, 4) > 0) {
         snprintf(last, sizeof(last), "%.16s", p[0].name);
     }
-    add_row("Connect to a server", last, 1, servers_clicked, NULL);
+    add_row_icon("Connect to a server", "server", last, 1, servers_clicked, NULL);
     add_row("Remote setup", NULL, 1, setup_clicked, NULL);
     lv_group_focus_obj(ul != NULL && ul->count == 1 ? s_ta_pass : s_ta_user);
 }
@@ -860,7 +1112,40 @@ static void peer_clicked(lv_event_t *e)
 
 static purr_link_peer_t s_peers[MAX_ROWS];
 
-/* Fills the list from what the link hears. Setup mode lists the devices that ask to be set up; the server picker lists paired ones first, then what is nearby. */
+/* What a heard device is reached by, for the right-hand word of its row. */
+static const char *via_text(const purr_link_peer_t *p)
+{
+    if (!p->online) {
+        return "not heard";
+    }
+    if (p->via == PURR_LINK_VIA_UDP) {
+        return "Wi-Fi";
+    }
+    return p->close ? "ESP-NOW, close" : "ESP-NOW";
+}
+
+static void notice_here(const char *title, const char *text)
+{
+    snprintf(s_notice.l1, sizeof(s_notice.l1), "%s", title);
+    snprintf(s_notice.l2, sizeof(s_notice.l2), "%s", text);
+    go(show_notice);
+}
+
+static void enter_clicked(lv_event_t *e)
+{
+    (void)e;
+    notice_here("Enter an address", "Connecting by address needs the Wi-Fi server login, which is not built yet.");
+}
+
+static void fill_peers(int setup);
+static void again_clicked(lv_event_t *e)
+{
+    (void)e;
+    fill_peers(s_cur == show_setup);
+    focus_first();
+}
+
+/* Fills the list from what the link hears. Setup mode lists the devices that ask to be set up; the server picker lists paired ones first (Last connected), then what is nearby. */
 static void fill_peers(int setup)
 {
     int keep = 0;
@@ -872,38 +1157,46 @@ static void fill_peers(int setup)
     lv_obj_clean(s_list);
     lv_group_remove_all_objs(s_group);
     s_nrows = 0;
+    s_primary = NULL;
     int np = 0;
     if (!purr_link_present()) {
         add_strip("Starting the link...");
-        return;
-    }
-    purr_link_peer_t all[16], paired[8];
-    int n = purr_link_nearby(all, 16), pn = setup ? 0 : purr_link_paired(paired, 8);
-    if (n > 16) n = 16;
-    if (pn > 8) pn = 8;
-    if (!setup) {
-        add_strip("Last connected");
-        for (int i = 0; i < pn && np < MAX_ROWS - 4; i++) {
-            s_peers[np] = paired[i];
-            add_row(paired[i].name, paired[i].online ? (paired[i].via == 1 ? "Wi-Fi" : "nearby") : "not heard", 1, peer_clicked, &s_peers[np]);
-            np++;
-        }
-        add_strip("Nearby");
     } else {
-        add_strip("Waiting to be set up");
-    }
-    for (int i = 0; i < n && np < MAX_ROWS - 2; i++) {
-        int is_setup = (all[i].roles & ROLE_SETUP) != 0;
-        if (!all[i].online || is_setup != setup) {
-            continue;
+        purr_link_peer_t all[16], paired[8];
+        int n = purr_link_nearby(all, 16), pn = setup ? 0 : purr_link_paired(paired, 8);
+        if (n > 16) n = 16;
+        if (pn > 8) pn = 8;
+        if (!setup) {
+            add_strip("Last connected");
+            for (int i = 0; i < pn && np < MAX_ROWS - 6; i++) {
+                s_peers[np] = paired[i];
+                add_row(paired[i].name, via_text(&paired[i]), 1, peer_clicked, &s_peers[np]);
+                np++;
+            }
+            if (pn == 0) {
+                add_strip("None yet");
+            }
+            add_strip2("Nearby", "searching");
+        } else {
+            add_strip2("Waiting to be set up", "searching");
         }
-        if (!setup && all[i].paired) {
-            continue;                                    /* already above */
+        int found = 0;
+        for (int i = 0; i < n && np < MAX_ROWS - 4; i++) {
+            int is_setup = (all[i].roles & ROLE_SETUP) != 0;
+            if (!all[i].online || is_setup != setup || (!setup && all[i].paired)) {
+                continue;
+            }
+            s_peers[np] = all[i];
+            add_row(all[i].name, via_text(&all[i]), 1, peer_clicked, &s_peers[np]);
+            np++;
+            found++;
         }
-        s_peers[np] = all[i];
-        add_row(all[i].name, setup ? "set up" : "pair", 1, peer_clicked, &s_peers[np]);
-        np++;
+        (void)found;
     }
+    if (!setup) {
+        add_row("Enter an address...", NULL, 1, enter_clicked, NULL);
+    }
+    add_row("Search again", NULL, 0, again_clicked, NULL);
     focus_row(keep);
 }
 
@@ -940,7 +1233,7 @@ static void show_setup(void)
     s_poll = lv_timer_create(poll_cb, 1500, NULL);
 }
 
-/* ---------------------------------------------------------------- home, apps, lock */
+/* ---------------------------------------------------------------- apps: the list the home screen, the preview and the Apps page share */
 
 static void open_task(void *arg)
 {
@@ -955,9 +1248,8 @@ static void open_task(void *arg)
     vTaskDelete(NULL);
 }
 
-static void app_clicked(lv_event_t *e)
+static void open_app(const char *name)
 {
-    const char *name = lv_event_get_user_data(e);
     char *copy = malloc(PURR_APP_NAME_LEN);
     if (copy == NULL) {
         return;
@@ -968,28 +1260,74 @@ static void app_clicked(lv_event_t *e)
     }
 }
 
+static void app_clicked(lv_event_t *e) { open_app(lv_event_get_user_data(e)); }
+
 static char s_app_names[MAX_ROWS][PURR_APP_NAME_LEN];
+static uint8_t s_app_dev[MAX_ROWS];
+static int s_app_n;
+
+static int has_app(const char *name)
+{
+    for (int i = 0; i < s_app_n; i++) {
+        if (strcmp(s_app_names[i], name) == 0 || (strlen(name) == strlen(s_app_names[i]) && (s_app_names[i][0] | 32) == (name[0] | 32) && strcmp(s_app_names[i] + 1, name + 1) == 0)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The installed apps this user may start, without the services (names ending in "svc") that have no screen. */
+static void apps_scan(void)
+{
+    s_app_n = 0;
+    purr_app_registry_t *reg = calloc(1, sizeof(*reg));
+    if (reg == NULL) {
+        return;
+    }
+    if (purr_login_current()->name[0] != '\0') {
+        purr_apps_scan_current_user(reg);
+    }
+    for (int i = 0; i < reg->count && s_app_n < MAX_ROWS; i++) {
+        const purr_app_entry_t *a = &reg->apps[i];
+        size_t nl = strlen(a->name);
+        if (!a->chip_ok || !(a->verified || purr_security_unsigned_apps_allowed()) || strcmp(a->name, "Settings") == 0 || (nl > 3 && strcmp(a->name + nl - 3, "svc") == 0)) {
+            continue;
+        }
+        snprintf(s_app_names[s_app_n], sizeof(s_app_names[0]), "%s", a->name);
+        s_app_dev[s_app_n] = !a->verified;
+        s_app_n++;
+    }
+    free(reg);
+}
+
+static void preview_show(const char *name)
+{
+    if (s_prev_c == NULL || name == NULL || name[0] == '\0') {
+        return;
+    }
+    lv_obj_clean(s_prev_c);
+    int pw = disp_w() - s_list_w - 1, ph = disp_h() - HDR_H;
+    if (strcmp(name, "Apps") == 0 && s_app_n > 0) {          /* the first apps, as a grid of their pictures */
+        int t = 38, g = 10, n = s_app_n < 4 ? s_app_n : 4, cols = n > 1 ? 2 : 1, rows = (n + 1) / 2;
+        int x0 = (pw - (cols * t + (cols - 1) * g)) / 2, y0 = (ph - (rows * t + (rows - 1) * g)) / 2;
+        for (int i = 0; i < n; i++) {
+            lv_obj_t *tl = tile(s_prev_c, t, s_app_names[i]);
+            lv_obj_set_pos(tl, x0 + (i % 2) * (t + g), y0 + (i / 2) * (t + g));
+        }
+    } else {
+        lv_obj_t *tl = tile(s_prev_c, 64, name);
+        lv_obj_set_pos(tl, (pw - 64) / 2, (ph - 64) / 2);
+    }
+}
 
 static void show_apps(void)
 {
     poll_stop();
     page_begin("Apps", disp_w());
-    purr_app_registry_t *reg = calloc(1, sizeof(*reg));
-    if (reg != NULL) {
-        if (purr_login_current()->name[0] != '\0') {
-            purr_apps_scan_current_user(reg);
-        }
-        int n = 0;
-        for (int i = 0; i < reg->count && n < MAX_ROWS; i++) {
-            const purr_app_entry_t *a = &reg->apps[i];
-            if (!a->chip_ok || !(a->verified || purr_security_unsigned_apps_allowed()) || strcmp(a->name, "Settings") == 0) {
-                continue;
-            }
-            snprintf(s_app_names[n], sizeof(s_app_names[n]), "%s", a->name);
-            add_row(a->name, a->verified ? NULL : "DEV", 1, app_clicked, s_app_names[n]);
-            n++;
-        }
-        free(reg);
+    apps_scan();
+    for (int i = 0; i < s_app_n; i++) {
+        char nm[PURR_APP_NAME_LEN];
+        add_row_icon(shown(s_app_names[i], nm, sizeof(nm)), s_app_names[i], s_app_dev[i] ? "DEV" : NULL, 1, app_clicked, s_app_names[i]);
     }
     if (s_nrows == 0) {
         add_strip("No apps installed yet");
@@ -997,18 +1335,146 @@ static void show_apps(void)
     focus_first();
 }
 
-static void settings_clicked(lv_event_t *e) { (void)e; w10m_settings_open(); }
+/* ---------------------------------------------------------------- settings, theme, colours (the drafts Full 5 and Full 8) */
+
+static void sys_settings_clicked(lv_event_t *e) { (void)e; w10m_settings_open(); }
+static void show_theme(void);
+static void show_colours(void);
+static void theme_clicked(lv_event_t *e) { (void)e; go(show_theme); }
+static void colours_clicked(lv_event_t *e) { (void)e; go(show_colours); }
+
+static void show_settings(void)
+{
+    poll_stop();
+    page_begin("Settings", disp_w());
+    add_row("Theme", s_server ? "Server Tools" : "iPod Video", 1, theme_clicked, NULL);
+    add_row("Colours", NULL, 1, colours_clicked, NULL);
+    add_row("System settings", NULL, 1, sys_settings_clicked, NULL);
+    focus_first();
+}
+
+static void settings_clicked(lv_event_t *e) { (void)e; go(show_settings); }
+
+/* Accent swatches: a row of discs, the chosen one ringed. A tap (or Enter) sets the system accent: every screen, Settings and the apps' windows included, follows it. */
+static const char *const k_swatch[] = {"Cobalt", "Teal", "Orange", "Violet", "Magenta", "Steel", "Green", "Crimson"};
+
+static void swatch_clicked(lv_event_t *e)
+{
+    purr_theme_set_accent((int)(intptr_t)lv_event_get_user_data(e));
+    s_cur();                                             /* the page is drawn again in the new accent */
+}
+
+static void add_swatches(void)
+{
+    int w = s_list_w, n = (int)(sizeof(k_swatch) / sizeof(k_swatch[0])), d = 24;
+    lv_obj_t *row = lv_obj_create(s_list);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, w, ROW_H + 8);
+    lv_obj_set_pos(row, 0, s_nrows * ROW_H);
+    flat(row, lv_color_white());
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    int gap = (w - n * d) / (n + 1), x = gap;
+    for (int k = 0; k < n; k++) {
+        for (int i = 0; i < purr_theme_accent_count(); i++) {
+            if (strcmp(purr_theme_accent_at(i)->name, k_swatch[k]) != 0) {
+                continue;
+            }
+            lv_obj_t *s = box(row, x, 7, d, d, d, lv_color_hex(purr_theme_accent_at(i)->color));
+            if (i == purr_theme_accent()) {
+                lv_obj_set_style_border_width(s, 2, 0);
+                lv_obj_set_style_border_color(s, ink(), 0);
+                lv_obj_set_style_outline_width(s, 2, 0);
+                lv_obj_set_style_outline_color(s, lv_color_white(), 0);
+            }
+            lv_obj_add_flag(s, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(s, swatch_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+            lv_obj_add_event_cb(s, key_cb, LV_EVENT_KEY, NULL);
+            lv_group_add_obj(s_group, s);
+            break;
+        }
+        x += d + gap;
+    }
+    s_rows[s_nrows] = row;
+    s_rowname[s_nrows][0] = '\0';
+    s_nrows += 2;                                        /* the row is a little taller than one */
+}
+
+static void other_theme_clicked(lv_event_t *e)
+{
+    (void)e;
+    notice_here("Theme", "Other themes are installed from the Store, one package each, and applied per device.");
+}
+
+static void show_theme(void)
+{
+    poll_stop();
+    page_begin("Theme", disp_w());
+    add_row("iPod Video", LV_SYMBOL_OK, 0, NULL, NULL);
+    add_row("iPod Video Mini", "small screens", 0, other_theme_clicked, NULL);
+    add_row("Server Tools", "server accounts", 0, other_theme_clicked, NULL);
+    add_strip("Accent colour");
+    add_swatches();
+    add_row("Colours", NULL, 1, colours_clicked, NULL);
+    add_row("Get more themes", NULL, 1, other_theme_clicked, NULL);
+    focus_first();
+}
+
+static void reset_colours_clicked(lv_event_t *e)
+{
+    (void)e;
+    for (int i = 0; i < purr_theme_accent_count(); i++) {
+        if (strcmp(purr_theme_accent_at(i)->name, "Cobalt") == 0) {
+            purr_theme_set_accent(i);
+        }
+    }
+    s_cur();
+}
+
+static void app_colour_clicked(lv_event_t *e)
+{
+    (void)e;
+    notice_here("App colours", "An app can take its own colour once it asks for one (a catcall that is not built yet). Until then it follows the system accent.");
+}
+
+static void show_colours(void)
+{
+    poll_stop();
+    page_begin("Colours", disp_w());
+    add_strip("System accent: everything uses it");
+    add_swatches();
+    add_strip("Per app");
+    apps_scan();
+    for (int i = 0; i < s_app_n && i < 6; i++) {
+        char nm[PURR_APP_NAME_LEN];
+        add_row(shown(s_app_names[i], nm, sizeof(nm)), "System accent", 0, app_colour_clicked, NULL);
+    }
+    add_row("Reset all colours", NULL, 0, reset_colours_clicked, NULL);
+    focus_first();
+}
+
+/* ---------------------------------------------------------------- home */
+
 static void apps_clicked(lv_event_t *e) { (void)e; go(show_apps); }
 static void lock_clicked(lv_event_t *e) { (void)e; go(show_lock); }
 static void devportal_clicked(lv_event_t *e) { (void)e; w10m_devportal_open(); }
+static void named_app_clicked(lv_event_t *e) { open_app(lv_event_get_user_data(e)); }
 
 static void show_home(void)
 {
     poll_stop();
     hold_end();
     s_locked = 0;
-    page_begin("PURR OS", disp_w() * 55 / 100);
+    page_begin(s_server ? "Server Tools" : "PURR OS", disp_w() * 52 / 100);
+    apps_scan();
     add_row("Apps", NULL, 1, apps_clicked, NULL);
+    static const char *const k_named[] = {"Messages", "Store"};            /* the apps of the draft's home list, when they are installed */
+    static const char *const k_app[] = {"messages", "store"};
+    for (int i = 0; i < 2; i++) {
+        if (has_app(k_app[i])) {
+            add_row(k_named[i], NULL, 1, named_app_clicked, (void *)k_app[i]);
+        }
+    }
+    add_row("Wi-Fi", NULL, 1, sys_settings_clicked, NULL);
     add_row("Settings", NULL, 1, settings_clicked, NULL);
     if (purr_security_dev_active()) {
         add_row("Developer Portal", NULL, 1, devportal_clicked, NULL);
@@ -1017,22 +1483,23 @@ static void show_home(void)
     focus_first();
 }
 
-static void lock_tick(lv_timer_t *t);
+/* ---------------------------------------------------------------- the lock screen: the analog clock, the time, the date; the unlock page with the padlock */
 
-static void *lock_unlock_cb(void *arg)
+static const int16_t k_sin60[60] = {0, 105, 208, 309, 407, 500, 588, 669, 743, 809, 866, 914, 951, 978, 995, 1000, 995, 978, 951, 914, 866, 809, 743, 669, 588, 500, 407, 309, 208, 105,
+                                    0, -105, -208, -309, -407, -500, -588, -669, -743, -809, -866, -914, -951, -978, -995, -1000, -995, -978, -951, -914, -866, -809, -743, -669, -588, -500, -407, -309, -208, -105};
+#define CLK 100                                          /* the clock face is this many pixels across */
+static lv_obj_t *s_hand[2], *s_lock_time, *s_lock_date;
+static lv_point_precise_t s_hp[2][2], s_tp[12][2];
+
+static void hand_set(int i, int len, int idx)
 {
-    (void)arg;
-    go(show_unlock);
-    return NULL;
+    int c = CLK / 2;
+    s_hp[i][0].x = c;
+    s_hp[i][0].y = c;
+    s_hp[i][1].x = c + len * k_sin60[idx % 60] / 1000;
+    s_hp[i][1].y = c - len * k_sin60[(idx + 15) % 60] / 1000;
+    lv_line_set_points(s_hand[i], s_hp[i], 2);
 }
-
-static void lock_any(lv_event_t *e)
-{
-    (void)e;
-    lock_unlock_cb(NULL);
-}
-
-static lv_obj_t *s_lock_time, *s_lock_date;
 
 static void lock_tick(lv_timer_t *t)
 {
@@ -1046,8 +1513,35 @@ static void lock_tick(lv_timer_t *t)
     localtime_r(&now, &tm);
     strftime(b, sizeof(b), "%H:%M", &tm);
     lv_label_set_text(s_lock_time, b);
-    strftime(b, sizeof(b), "%a %d %b", &tm);
+    strftime(b, sizeof(b), "%A, %d %B", &tm);
     lv_label_set_text(s_lock_date, b);
+    hand_set(0, 24, (tm.tm_hour % 12) * 5 + tm.tm_min / 12);
+    hand_set(1, 38, tm.tm_min);
+}
+
+static void lock_any(lv_event_t *e)
+{
+    (void)e;
+    go(show_unlock);
+}
+
+static void hint_bar(const char *text)
+{
+    lv_obj_t *bar = box(s_body, 0, disp_h() - HDR_H - ROW_H, disp_w(), ROW_H, 0, lv_color_white());
+    lv_obj_set_style_border_width(bar, 1, 0);
+    lv_obj_set_style_border_color(bar, lv_color_hex(C_LINE), 0);
+    lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_t *l = label(bar, text, &lv_font_montserrat_12, C_DIM);
+    lv_obj_center(l);
+}
+
+static lv_obj_t *line_obj(lv_obj_t *parent, int width, lv_color_t c)
+{
+    lv_obj_t *l = lv_line_create(parent);
+    lv_obj_set_style_line_width(l, width, 0);
+    lv_obj_set_style_line_color(l, c, 0);
+    lv_obj_set_style_line_rounded(l, true, 0);
+    return l;
 }
 
 static void show_lock(void)
@@ -1055,17 +1549,32 @@ static void show_lock(void)
     poll_stop();
     s_locked = 1;
     lv_obj_move_foreground(s_body);                      /* above any open sheet (Settings, an app window): they stay behind the lock */
-    page_begin("Locked", disp_w());
+    page_begin("PURR OS", disp_w());
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
-    s_lock_time = label(s_body, "", &lv_font_montserrat_40, C_INK);
-    lv_obj_align(s_lock_time, LV_ALIGN_CENTER, 0, -20);
-    s_lock_date = label(s_body, "", &lv_font_montserrat_16, C_DIM);
-    lv_obj_align(s_lock_date, LV_ALIGN_CENTER, 0, 24);
-    lv_obj_t *hint = label(s_body, "Press Enter or tap to unlock", &lv_font_montserrat_12, C_DIM);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -8);
-    lv_obj_t *catch_all = lv_obj_create(s_body);                 /* the whole page unlocks on a tap or Enter */
-    lv_obj_remove_style_all(catch_all);
-    lv_obj_set_size(catch_all, disp_w(), disp_h() - HDR_H);
+    lv_obj_t *clk = box(s_body, (disp_w() - CLK) / 2, 8, CLK, CLK, 0, lv_color_white());
+    lv_obj_set_style_bg_opa(clk, LV_OPA_TRANSP, 0);
+    lv_obj_t *face = box(clk, 0, 0, CLK, CLK, CLK, lv_color_hex(0xF3F5F7));
+    lv_obj_set_style_border_width(face, 2, 0);
+    lv_obj_set_style_border_color(face, lv_color_hex(0x7F858F), 0);
+    for (int k = 0; k < 12; k++) {                       /* the twelve ticks; 12, 3, 6 and 9 are longer and thicker */
+        int idx = k * 5, major = (k % 3) == 0, c = CLK / 2, r1 = 46, r0 = major ? 37 : 41;
+        s_tp[k][0].x = c + r0 * k_sin60[idx] / 1000;
+        s_tp[k][0].y = c - r0 * k_sin60[(idx + 15) % 60] / 1000;
+        s_tp[k][1].x = c + r1 * k_sin60[idx] / 1000;
+        s_tp[k][1].y = c - r1 * k_sin60[(idx + 15) % 60] / 1000;
+        lv_obj_t *t = line_obj(clk, major ? 3 : 1, ink());
+        lv_line_set_points(t, s_tp[k], 2);
+    }
+    s_hand[0] = line_obj(clk, 4, ink());
+    s_hand[1] = line_obj(clk, 3, ink());
+    box(clk, CLK / 2 - 3, CLK / 2 - 3, 6, 6, 3, accent());
+    s_lock_time = label(s_body, "", &lv_font_montserrat_28, C_INK);
+    lv_obj_align(s_lock_time, LV_ALIGN_TOP_MID, 0, 114);
+    s_lock_date = label(s_body, "", &lv_font_montserrat_14, C_DIM);
+    lv_obj_align(s_lock_date, LV_ALIGN_TOP_MID, 0, 150);
+    hint_bar("Click the trackball or press Enter to unlock");
+    lv_obj_t *catch_all = box(s_body, 0, 0, disp_w(), disp_h() - HDR_H, 0, lv_color_white());   /* the whole page unlocks on a tap or Enter */
+    lv_obj_set_style_bg_opa(catch_all, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(catch_all, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(catch_all, lock_any, LV_EVENT_CLICKED, NULL);
     lv_group_add_obj(s_group, catch_all);
@@ -1078,23 +1587,23 @@ static void show_unlock(void)
 {
     poll_stop();
     lv_obj_move_foreground(s_body);
-    page_begin("Unlock", disp_w());
+    page_begin("Screen Lock", disp_w());
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_t *p = label(s_body, "Enter password", &lv_font_montserrat_16, C_INK);
-    lv_obj_align(p, LV_ALIGN_TOP_MID, 0, 22);
+    lv_obj_t *pl = padlock(s_body, 54, 62, accent(), 0, NULL, NULL);
+    lv_obj_set_pos(pl, 22, 26);
     s_ta_user = NULL;
     s_ta_pass = field(s_body, "Password", 1);
-    lv_obj_align(s_ta_pass, LV_ALIGN_TOP_MID, 0, 58);
-    s_msg = label(s_body, "", &lv_font_montserrat_12, 0xB05021);
-    lv_obj_align(s_msg, LV_ALIGN_TOP_MID, 0, 92);
+    lv_obj_set_size(s_ta_pass, disp_w() - 22 - 54 - 22 - 16, 38);
+    lv_obj_set_pos(s_ta_pass, 22 + 54 + 22, 38);
     lv_obj_add_event_cb(s_ta_pass, pass_ready_unlock, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(s_ta_pass, key_cb, LV_EVENT_KEY, NULL);
     lv_group_add_obj(s_group, s_ta_pass);
     lv_group_focus_obj(s_ta_pass);
-    signin_rows(116, unlock_clicked);
-    lv_obj_t *r = s_rows[0];
-    (void)r;
-    lv_obj_t *lbl = lv_obj_get_child(s_rows[0], 0);
-    lv_label_set_text(lbl, "Unlock");
+    lv_obj_t *p = label(s_body, "Enter password", &lv_font_montserrat_16, C_INK);
+    lv_obj_align(p, LV_ALIGN_TOP_MID, 0, 110);
+    s_msg = label(s_body, "", &lv_font_montserrat_12, 0xB05021);
+    lv_obj_align(s_msg, LV_ALIGN_TOP_MID, 0, 136);
+    hint_bar("Press Enter to unlock");
 }
 
 /* Locks from anywhere (a key, the screen going off): the page stack is dropped, so nothing leads back out of the lock screen but the password. */
@@ -1119,6 +1628,14 @@ esp_err_t purr_ipod_lock(void)
 static void *build_cb(void *arg)
 {
     (void)arg;
+    purr_theme_set_wheel_look(1);                       /* the shared screens (Settings, the portal, the task manager, every app window) in white, silver and the accent: the iPod's look */
+    purr_theme_set_status_h(22);                        /* the strip of the drafts is 22 px: sheets start below it */
+    for (int i = 0; i < purr_theme_accent_count(); i++) {
+        if (strcmp(purr_theme_accent_at(i)->name, "Cobalt") == 0) {
+            purr_theme_set_accent(i);                   /* the default blue; a saved choice (purr_theme_init) overrides it */
+            break;
+        }
+    }
     purr_theme_init();
     int saved_b = purr_settings_kv_int("display.brightness", 255);
     ipod_set_brightness(saved_b < 1 ? 255 : saved_b);
@@ -1143,29 +1660,8 @@ static void *build_cb(void *arg)
     lv_obj_set_style_bg_opa(s_body, LV_OPA_COVER, 0);
     lv_obj_clear_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_hdr = lv_obj_create(lv_layer_top());                    /* the strip stays above sheets and apps */
-    lv_obj_remove_style_all(s_hdr);
-    lv_obj_set_pos(s_hdr, 0, 0);
-    lv_obj_set_style_bg_color(s_hdr, lv_color_hex(0xB9BEC7), 0);
-    lv_obj_set_style_bg_opa(s_hdr, LV_OPA_COVER, 0);
-    lv_obj_clear_flag(s_hdr, LV_OBJ_FLAG_SCROLLABLE);
-    s_back = lv_obj_create(s_hdr);                            /* the corner: tap it to go back */
-    lv_obj_remove_style_all(s_back);
-    lv_obj_set_size(s_back, 28, HDR_H);
-    lv_obj_set_pos(s_back, 0, 0);
-    lv_obj_set_style_bg_color(s_back, lv_color_hex(0x9AA0AA), 0);
-    lv_obj_set_style_bg_opa(s_back, LV_OPA_50, 0);
-    lv_obj_add_flag(s_back, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(s_back, 6);
-    lv_obj_add_event_cb(s_back, back_clicked, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *arrow = label(s_back, LV_SYMBOL_LEFT, &lv_font_montserrat_12, C_INK);
-    lv_obj_center(arrow);
-    s_title = label(s_hdr, "", &lv_font_montserrat_14, C_INK);
-    s_clock = label(s_hdr, "", &lv_font_montserrat_12, C_INK);
-    lv_obj_align(s_clock, LV_ALIGN_RIGHT_MID, -44, 0);
-    s_batt = label(s_hdr, "", &lv_font_montserrat_12, C_INK);
-    lv_obj_align(s_batt, LV_ALIGN_RIGHT_MID, -6, 0);
-    lv_timer_create(clock_tick, 10000, NULL);
+    build_strip();
+    lv_timer_create(clock_tick, 5000, NULL);
 
     s_toast = label(lv_layer_top(), "", &lv_font_montserrat_12, 0xFFFFFF);
     lv_obj_set_style_bg_opa(s_toast, LV_OPA_COVER, 0);
@@ -1250,8 +1746,8 @@ esp_err_t purr_ipod_set_orientation(int degrees)
 
 void ipod_apps_changed(void)
 {
-    if (s_cur == show_apps) {
-        show_apps();
+    if (s_cur == show_apps || s_cur == show_home) {      /* the list of apps changed: the page that shows it is drawn again */
+        s_cur();
     }
 }
 

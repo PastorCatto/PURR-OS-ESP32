@@ -87,6 +87,8 @@ int purr_theme_transparency(void);              /* 1 = see-through sheets, 0 = s
 int purr_theme_tile_opacity(void);              /* 0..255 */
 
 lv_color_t purr_theme_accent_color(void);
+int purr_theme_status_h(void);                  /* the height the shell reserves at the top (the status strip): 18, 19 in the Android skin, or what the shell set */
+void purr_theme_set_status_h(int px);
 int purr_theme_wheel_look(void);               /* 1 in the Click Wheel shell (type_look is 1 there too) */
 int purr_theme_type_look(void);                 /* 1 in the Type shell: the shared primitives lay themselves out the Type way */
 void purr_theme_row_divider(lv_obj_t *obj);     /* the hairline under a list row (Type look only; no effect in the other looks) */

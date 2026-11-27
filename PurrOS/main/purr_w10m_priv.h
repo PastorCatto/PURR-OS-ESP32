@@ -11,7 +11,7 @@
 
 /* What the shell reserves at the top (the status strip) and the bottom (the Android shell's key strip: Menu, Home, Back). Every sheet and
  * window sizes itself between them. */
-#define W10M_STATUS_H (purr_theme_skin() == PURR_SKIN_ANDROID ? 19 : 18)
+#define W10M_STATUS_H purr_theme_status_h()
 #define W10M_NAV_H    (purr_theme_skin() == PURR_SKIN_ANDROID ? 28 : 0)
 
 const lv_image_dsc_t *w10m_img(const char *name);   /* NULL when the asset is missing */
