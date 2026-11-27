@@ -74,8 +74,11 @@ static void op_done(void *ctx)
 
 static const purr_pxs_ops_t k_ops = {op_has_account, op_set_name, op_set_account, op_set_wifi, op_install, op_done};
 
+void purr_node_status_tick(void);                                  /* purr_node_logo.c */
+
 void purr_node_setup_poll(void)
 {
+    purr_node_status_tick();
     if (!s_inited) {
         purr_pxs_node_init(&s_node, &k_ops, NULL);
         s_inited = 1;

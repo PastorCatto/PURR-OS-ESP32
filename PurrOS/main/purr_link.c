@@ -219,6 +219,8 @@ void purr_link_setup_mode(int on)
 
 int purr_link_setup_active(void) { return s_setup_want; }
 
+extern int purr_node_console_on;                                  /* purr_node_logo.c */
+
 static void say(const char *line)
 {
     static int con_on;
@@ -227,6 +229,7 @@ static void say(const char *line)
         if (d != NULL) {
             purr_console_init(d);
             con_on = 1;
+            purr_node_console_on = 1;
         }
     }
     for (const char *c = line; *c; c++) {

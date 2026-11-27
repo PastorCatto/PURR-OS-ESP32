@@ -59,14 +59,31 @@ void mini_touch_read_raw(bool *down, int *x, int *y)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+/* A glitch filter in front of the touch (owner, 2026-11-26: the panel of one CYD starts to report touches at random places): a touch is only reported once two reads in a row agree on
+ * about the same place, a single dropout while a finger is down is bridged, and a jump of more than 80 pixels between two reads while it is down is taken for noise and the last place
+ * is kept. A real tap costs one more read (about 30 ms). */
+static int s_cnt, s_lx, s_ly, s_miss;
+static bool s_reported;
+
+static int absi(int v) { return v < 0 ? -v : v; }
+
 void mini_touch_read(mini_touch_t *t)
 {
     bool d;
     int x, y;
     mini_touch_read_raw(&d, &x, &y);
-    t->down = d;
+    t->down = false;
     t->x = t->y = 0;
     if (!d) {
+        s_cnt = 0;
+        if (s_reported && s_miss < 1) {                                  /* one read with nothing while a finger was down: a dropout, not a lift */
+            s_miss++;
+            t->down = true;
+            t->x = s_lx;
+            t->y = s_ly;
+            return;
+        }
+        s_reported = false;
         return;
     }
     if (s_cal.valid) {
@@ -86,8 +103,31 @@ void mini_touch_read(mini_touch_t *t)
             y = MINI_H - 1 - y;
         }
     }
-    t->x = clampi(x, 0, MINI_W - 1);
-    t->y = clampi(y, 0, MINI_H - 1);
+    x = clampi(x, 0, MINI_W - 1);
+    y = clampi(y, 0, MINI_H - 1);
+    s_miss = 0;
+    if (!s_reported) {
+        if (s_cnt > 0 && absi(x - s_lx) <= 24 && absi(y - s_ly) <= 24) {
+            s_cnt++;
+        } else {
+            s_cnt = 1;
+        }
+        s_lx = x;
+        s_ly = y;
+        if (s_cnt < 2) {
+            return;                                                      /* not confirmed yet */
+        }
+        s_reported = true;
+    } else if (absi(x - s_lx) > 80 || absi(y - s_ly) > 80) {
+        x = s_lx;                                                        /* a jump: noise, keep the last place */
+        y = s_ly;
+    } else {
+        s_lx = x;
+        s_ly = y;
+    }
+    t->down = true;
+    t->x = x;
+    t->y = y;
 }
 
 bool mini_touch_cal_load(void)
