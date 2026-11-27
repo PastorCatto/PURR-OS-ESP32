@@ -30,7 +30,10 @@
 #include "purr_kbdlight.h"
 #include "login.h"
 #include "purr_link.h"
-void purr_heap_step(const char *where);                 /* commands.c: bench aid, says whether the heap is whole (2026-11-26) */
+void purr_heap_step(const char *where);
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+void purr_node_logo(int progress, const char *line);
+#endif                 /* commands.c: bench aid, says whether the heap is whole (2026-11-26) */
 #include "purr_catrt.h"
 #include "purr_settings.h"
 #include "purr_power_plat.h"
@@ -217,9 +220,11 @@ void app_main(void)
     if (d != NULL && d->set_brightness) {
         d->set_brightness(255);
     }
+#if CONFIG_PURR_BOARD_COLOR_LCD
     if (d != NULL) {
         purr_console_init(d);
     }
+#endif                                     /* a node keeps its boot logo on the screen: the console goes there only when something needs it (the pairing question) */
     purr_console_flush();   /* paint whatever's already buffered (the "starting"/fs-mount
                               * lines) immediately instead of waiting for the next flush. */
     /* The boot menu's hand-off screen carries on while the kernel starts: the same frame, a stage line and a bar,
@@ -400,6 +405,7 @@ void app_main(void)
     /* A board with no colour screen (the Heltec V3 mesh node) has no shell to sign in to: with automatic sign-in set (developer mode only, as everywhere) the session starts
      * here, which loads the drivers and starts the carried apps (the Meshtastic app answers its administrator), and the text shell on the serial port stays available. */
     if (purr_login_autologin()) {
+        purr_node_logo(100, strcmp(purr_login_current()->name, "setup") == 0 ? "SETUP MODE" : "READY");
         purr_heap_step("before session start");
         purr_session_started();
         purr_heap_step("after session start");

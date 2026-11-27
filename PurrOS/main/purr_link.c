@@ -22,6 +22,8 @@
 #include "esp_wifi.h"
 #include "purr_board.h"
 #include "purr_console.h"
+#include "purr_display.h"
+#include "purr_kernel.h"
 #endif
 
 static const char *TAG = "link";
@@ -219,6 +221,14 @@ int purr_link_setup_active(void) { return s_setup_want; }
 
 static void say(const char *line)
 {
+    static int con_on;
+    if (!con_on) {                                              /* the console takes the screen over from the boot logo, the first time something is said */
+        const purr_display_v2_t *d = purr_kernel_display();
+        if (d != NULL) {
+            purr_console_init(d);
+            con_on = 1;
+        }
+    }
     for (const char *c = line; *c; c++) {
         purr_console_put(NULL, *c);
     }

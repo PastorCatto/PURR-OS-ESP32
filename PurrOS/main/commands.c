@@ -6747,6 +6747,23 @@ int purr_driver_load_file(const char *path)
     return 0;
 }
 
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+void purr_node_logo(int progress, const char *line);             /* purr_node_logo.c */
+static int s_boot_display_done;
+
+/* A board with a small screen: its display driver first, before anything else is loaded, so the boot logo is up in about two seconds (the other drivers and the modules take ten more). */
+static void boot_display_first(void)
+{
+    const purr_driver_t *drv = NULL;
+    if (load_one_driver_file(PURR_DRIVERS_DIR "/ssd1306.cat", &drv) == 0) {
+        note_driver_file(drv->name, PURR_DRIVERS_DIR "/ssd1306.cat");
+        purr_driver_register(purr_board(), drv);
+        s_boot_display_done = 1;
+        purr_node_logo(8, "starting");
+    }
+}
+#endif
+
 static void load_drivers_from(purr_cli_t *cli, const char *dir)
 {
     int main_dir = strcmp(dir, PURR_DRIVERS_DIR) == 0;
@@ -6769,6 +6786,11 @@ static void load_drivers_from(purr_cli_t *cli, const char *dir)
         if (main_dir && s_drv_mode != 0 && core_driver_file(l.names[i]) != (s_drv_mode == 1)) {
             continue;                                   /* the other phase's */
         }
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+        if (main_dir && s_boot_display_done && strcmp(l.names[i], "ssd1306.cat") == 0) {
+            continue;                                   /* already loaded first */
+        }
+#endif
         char path[80];
         snprintf(path, sizeof(path), "%s/%s", dir, l.names[i]);
 #if CONFIG_PURR_VERBOSE_BOOT
@@ -7073,8 +7095,12 @@ void purr_modules_setup(purr_cli_t *cli)
      * (cmd_plantmodules, manual) keeps its own always-overwrite behavior for explicit local
      * testing. */
     plant_temp_modules_ex(cli, 1);
+#if CONFIG_PURR_BOARD_COLOR_LCD
     load_modules_from(cli, PURR_MODULES_DIR);
     load_kernelmods_from(cli, PURR_KERNELMODS_DIR);
+#else
+    boot_display_first();                   /* the boot logo; and no command modules: a node has no shell to use them in, and each takes a second to check */
+#endif
     /* Neither keyboard nor touch is read anywhere until well after this point (main.c's own
      * call order -- the space-bar shell-escape poll, every login prompt, and LVGL's input
      * polling all happen later), so both are safe to load here, after the filesystem mounts.
@@ -7086,6 +7112,9 @@ void purr_modules_setup(purr_cli_t *cli)
 #endif
     load_drivers_from(cli, PURR_DRIVERS_DIR);
     s_drv_mode = 0;
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+    purr_node_logo(60, "drivers");
+#endif
 #if CONFIG_PURR_PROFILE_FULL
     purr_hwsetup_boot(cli);                 /* the discovered profile (/etc/board.conf): bind its devices to the drivers just loaded */
 #endif
