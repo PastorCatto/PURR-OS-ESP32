@@ -1,11 +1,10 @@
-/* purr_node_logo.c - the boot logo of a board with a small screen (the Heltec node's 128 x 64 OLED), "PURR OS" and a paw print, like the big screens' boot logo on a smaller scale (plan9.md).
+/* purr_node_logo.c - the boot logo of a board with a small screen (the Heltec node's 128 x 64 OLED), "PURR OS", like the big screens' boot logo on a smaller scale (plan9.md).
  * The display driver is loaded first thing at start (commands.c, boot_display_first) so the logo is up in about two seconds instead of the screen staying dark until every driver is in;
  * a progress bar and one line of text say what the start is doing. The console is not put on the screen until something needs it (the pairing question), so the logo stays. */
 #include "sdkconfig.h"
 
 #if CONFIG_PURR_PROFILE_FULL && !CONFIG_PURR_BOARD_COLOR_LCD
 
-#include <math.h>
 #include <string.h>
 
 #include "purr_display.h"
@@ -15,15 +14,6 @@
 #define ON 0xFFFF
 #define OFF 0x0000
 
-static void ellipse(const purr_display_v2_t *d, int cx, int cy, int rx, int ry)
-{
-    for (int dy = -ry; dy <= ry; dy++) {
-        float f = 1.0f - ((float)(dy * dy)) / (float)(ry * ry);
-        int half = (int)((float)rx * sqrtf(f < 0 ? 0 : f) + 0.5f);
-        d->fill(cx - half, cy + dy, 2 * half + 1, 1, ON);
-    }
-}
-
 void purr_node_logo(int progress, const char *line)
 {
     const purr_display_v2_t *d = purr_kernel_display();
@@ -31,14 +21,10 @@ void purr_node_logo(int progress, const char *line)
         return;
     }
     d->fill(0, 0, 128, 64, OFF);
-    ellipse(d, 20, 42, 12, 9);                                   /* the paw: one pad and four toes */
-    ellipse(d, 6, 30, 4, 5);
-    ellipse(d, 14, 21, 4, 5);
-    ellipse(d, 26, 21, 4, 5);
-    ellipse(d, 34, 30, 4, 5);
-    purr_gfx_text(d, 42, 10, "PURR OS", ON, OFF, 2);
+    purr_gfx_text(d, 22, 12, "PURR OS", ON, OFF, 2);              /* the name, centred (84 px wide) */
     if (line != NULL) {
-        purr_gfx_text(d, 42, 32, line, ON, OFF, 1);
+        int w = (int)strlen(line) * 6;
+        purr_gfx_text(d, (128 - w) / 2, 36, line, ON, OFF, 1);
     }
     if (progress < 0) {
         progress = 0;
