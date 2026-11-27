@@ -15,7 +15,9 @@
 #include "esp_timer.h"
 #include "sdkconfig.h"
 
+#include "esp_heap_caps.h"
 #include "purr_catcalls.h"
+#include "purr_surface.h"
 #include "purr_catrt.h"
 #include "purr_display.h"
 #include "purr_driver.h"
@@ -35,6 +37,15 @@ static int s_owner = -1;                        /* the slot that owns the screen
 static int s_raw;                               /* the keyboard is in raw mode */
 static int s_menu_ms;
 static esp_timer_handle_t s_watch;
+static purr_surface_t s_surf;                   /* the game's frame buffer (PSRAM), px == NULL when it has none */
+static purr_surface_view_t s_view;
+static uint16_t *s_scratch;                     /* blocks of the picture on their way to the panel */
+#define SCRATCH_PX (320 * 12)
+static int (*s_remote)(const uint16_t *px, int w, int h);
+static int s_remote_on;
+static int s_surf_slot = -1;                    /* the game the buffer belongs to: it lives as long as that game does, not while it is in front */
+static int s_letterboxed;                       /* the bars around a picture smaller than the panel were blacked out for this turn in front */
+static int s_pw, s_ph;                          /* the panel, read once at init */
 
 /* The T-Deck and the T-Deck Plus: which bit of the keyboard controller's raw bitmap is which button (from sdk/boards/tdeck_plus.toml [game.keys]; Retro-Go's target
  * uses the same numbers). A board without a table has no buttons yet. TODO: generate this table from the board file with the rest of the board. */
@@ -105,6 +116,15 @@ static void take(int slot)
     ESP_LOGI(TAG, "slot %d has the screen", slot);
 }
 
+static void surface_free(void)
+{
+    heap_caps_free(s_surf.px);
+    heap_caps_free(s_scratch);
+    s_surf.px = NULL;
+    s_scratch = NULL;
+    s_surf_slot = -1;
+}
+
 static void release(void)
 {
     if (s_owner < 0) {
@@ -119,6 +139,7 @@ static void release(void)
     }
     int was = s_owner;
     s_owner = -1;
+    s_letterboxed = 0;
     purr_power_sys_release(was, PURR_WAKE_SCREEN);
     purr_ui_service_pause(0);
     ESP_LOGI(TAG, "slot %d gave the screen back", was);
@@ -131,6 +152,9 @@ static void lifecycle(int slot, int ev)
         take(slot);
     } else if (s_owner == slot) {
         release();
+    }
+    if (ev == PURR_RT_EV_DESTROY && s_surf_slot == slot) {
+        surface_free();                                  /* the game is gone: its buffer goes (a pause keeps it) */
     }
 }
 
@@ -164,6 +188,74 @@ static uint32_t cc_buttons(void)
     return mask;
 }
 
+static int panel_blit(void *ctx, int x, int y, int w, int h, const uint16_t *px)
+{
+    (void)ctx;
+    const purr_display_v2_t *d = purr_kernel_display();
+    return d != NULL && d->blit(x, y, w, h, px) == ESP_OK ? 0 : -1;
+}
+
+static uint16_t *cc_surface(int w, int h)
+{
+    int me = purr_catrt_caller(NULL, 0);
+    if (me < 0 || w <= 0 || h <= 0 || w > 800 || h > 600) {
+        return NULL;
+    }
+    if (s_surf.px != NULL) {
+        if (s_surf_slot != me) {
+            return NULL;                                              /* another game has it */
+        }
+        return s_surf.w == w && s_surf.h == h ? s_surf.px : NULL;     /* one buffer per game */
+    }
+    s_surf.px = heap_caps_calloc((size_t)w * (size_t)h, sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_scratch = heap_caps_malloc(SCRATCH_PX * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_surf.px == NULL || s_scratch == NULL) {
+        surface_free();
+        ESP_LOGW(TAG, "no memory for a %dx%d surface", w, h);
+        return NULL;
+    }
+    s_surf.w = w;
+    s_surf.h = h;
+    s_surf_slot = me;
+    purr_surface_view(&s_view, w, h, s_pw, s_ph);
+    ESP_LOGI(TAG, "surface %dx%d, shown %s on a %dx%d panel", w, h, s_view.scale_down == 2 ? "halved" : "one to one", s_pw, s_ph);
+    return s_surf.px;
+}
+
+static int cc_present(int x, int y, int w, int h)
+{
+    if (purr_catrt_caller(NULL, 0) != s_owner || s_owner < 0 || s_surf.px == NULL) {
+        return -1;
+    }
+    if (s_remote != NULL && s_remote_on) {
+        return s_remote(s_surf.px, s_surf.w, s_surf.h) == 0 ? 0 : -1;  /* a second display always gets the whole buffer */
+    }
+    if (!s_letterboxed) {                                              /* the game owns the whole panel: what the shell left around its picture goes black */
+        memset(s_scratch, 0, SCRATCH_PX * sizeof(uint16_t));
+        for (int y = 0; y < s_ph; y += 12) {
+            int h = s_ph - y < 12 ? s_ph - y : 12;
+            panel_blit(NULL, 0, y, s_pw < 320 ? s_pw : 320, h, s_scratch);
+        }
+        s_letterboxed = 1;
+        x = 0;
+        y = 0;
+        w = s_surf.w;
+        h = s_surf.h;                                                  /* and the first frame goes whole */
+    }
+    return purr_surface_present(&s_surf, &s_view, x, y, w, h, s_scratch, SCRATCH_PX, panel_blit, NULL) >= 0 ? 0 : -1;
+}
+
+static int cc_display(void)
+{
+    return s_remote != NULL && s_remote_on ? 1 : 0;
+}
+
+void purr_catrt_game_set_remote(int (*sink)(const uint16_t *px, int w, int h))
+{
+    s_remote = sink;
+    s_remote_on = sink != NULL;
+}
+
 static uint64_t cc_ticks_us(void)
 {
     return (uint64_t)esp_timer_get_time();
@@ -178,7 +270,8 @@ static void cc_quit(void)
 }
 
 static purr_cc_game_t s_cc_game = {
-    .version = 1, .lcd_write = cc_lcd_write, .buttons = cc_buttons, .ticks_us = cc_ticks_us, .quit = cc_quit,
+    .version = 2, .lcd_write = cc_lcd_write, .buttons = cc_buttons, .ticks_us = cc_ticks_us, .quit = cc_quit,
+    .surface = cc_surface, .present = cc_present, .display = cc_display,
 };
 
 void purr_catrt_game_init(void)
@@ -188,6 +281,8 @@ void purr_catrt_game_init(void)
     if (d != NULL && d->get_info(&info) == ESP_OK) {
         s_cc_game.width = info.width;
         s_cc_game.height = info.height;
+        s_pw = info.width;
+        s_ph = info.height;
     }
     purr_catrt_set_game(&s_cc_game, lifecycle);
 }

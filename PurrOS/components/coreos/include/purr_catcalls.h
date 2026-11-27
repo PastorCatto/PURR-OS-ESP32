@@ -416,6 +416,13 @@ typedef struct {
     uint32_t (*buttons)(void);                          /* the PURR_GBTN_* bits held right now; 0 when the controls are not available */
     uint64_t (*ticks_us)(void);                         /* microseconds since boot */
     void     (*quit)(void);                             /* close this game */
+
+    /* ---- version 2 (appended: a version 1 game never reads past quit). The full-screen surface of plan6.md, "Full-screen apps and games": instead of writing rectangles to the panel the
+     * game asks for a frame buffer, draws into it with whatever engine it brings (Doom, an emulator) and presents what changed. Where it goes is the OS's business: this panel (centred,
+     * or averaged down by two when the buffer is up to twice the panel), or a second display, which gets the WHOLE buffer so the game does not notice it moved. */
+    uint16_t *(*surface)(int w, int h);                 /* the frame buffer, w * h RGB565 pixels in PSRAM, one per game (a second call with the same size gives the same one); NULL if it does not fit or the game is not in front */
+    int      (*present)(int x, int y, int w, int h);    /* shows the rectangle (surface pixels) that changed; 0, or < 0 when the game is not in front */
+    int      (*display)(void);                          /* where the picture goes now: 0 this panel, 1 a second display */
 } purr_cc_game_t;
 
 

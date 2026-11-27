@@ -1,0 +1,22 @@
+name = "surfdemo"
+version = "0.1.0"
+description = "Draws a full frame into the OS-owned surface every tick, the way Doom does: the model for full-screen games"
+class = "unprivileged"
+kind = "game"
+sdk_version = "0.1.0"
+entry = "surfdemo_entry"
+
+[catcalls]
+game = "2.0"
+sched = "1.0"
+
+[runtime]
+stack_bytes = 4096
+heap_bytes = 4096
+threads = 1
+background = false
+saves_state = false
+
+[display]
+name = "Surface demo"
+icon = ""
