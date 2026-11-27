@@ -17,6 +17,8 @@
 #if CONFIG_PURR_BOARD_COLOR_LCD
 #include "purr_shell.h"
 #include "purr_ui_service.h"
+#include "purr_w10m_priv.h"
+#include "purr_w10m_theme.h"
 #else
 #include "driver/gpio.h"
 #include "esp_wifi.h"
@@ -134,28 +136,59 @@ static void answer_cb(lv_event_t *e)
     s_dlg_shown = 0;
 }
 
+/* One of the two rows of the pairing question: Pair in the accent gradient, Cancel plain (the "Pair" board of the iPod Video drafts). */
+static lv_obj_t *dlg_row(lv_obj_t *parent, const char *text, int primary, int y, int w, int h, int answer)
+{
+    lv_obj_t *r = lv_obj_create(parent);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, w, h);
+    lv_obj_set_pos(r, 0, y);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+    if (primary) {
+        lv_color_t a = purr_theme_accent_color();
+        lv_obj_set_style_bg_color(r, lv_color_lighten(a, 90), 0);
+        lv_obj_set_style_bg_grad_color(r, a, 0);
+        lv_obj_set_style_bg_grad_dir(r, LV_GRAD_DIR_VER, 0);
+    } else {
+        lv_obj_set_style_bg_color(r, lv_color_white(), 0);
+        lv_obj_set_style_border_width(r, 1, 0);
+        lv_obj_set_style_border_color(r, lv_color_hex(0xE3E6EA), 0);
+        lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM, 0);
+    }
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(r, answer_cb, LV_EVENT_CLICKED, (void *)(intptr_t)answer);
+    lv_obj_t *l = lv_label_create(r);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(l, primary ? lv_color_white() : lv_color_hex(0x15171C), 0);
+    lv_obj_center(l);
+    return r;
+}
+
 static void *show_cb(void *arg)
 {
     const purr_link_prompt_t *p = arg;
     if (s_dlg != NULL) {
         lv_obj_del(s_dlg);
     }
-    s_dlg = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(s_dlg, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_dlg, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s_dlg, LV_OPA_90, 0);
-    lv_obj_set_style_border_width(s_dlg, 0, 0);
-    lv_obj_set_style_radius(s_dlg, 0, 0);
-    lv_obj_set_flex_flow(s_dlg, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_dlg, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(s_dlg, 8, 0);
+    int sw = (int)lv_display_get_horizontal_resolution(NULL), sh = (int)lv_display_get_vertical_resolution(NULL), top = W10M_STATUS_H;
+    s_dlg = lv_obj_create(lv_layer_top());                           /* white, under the shell's strip, as the iPod Video drafts show it */
+    lv_obj_remove_style_all(s_dlg);
+    lv_obj_set_size(s_dlg, sw, sh - top);
+    lv_obj_set_pos(s_dlg, 0, top);
+    lv_obj_set_style_bg_color(s_dlg, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(s_dlg, LV_OPA_COVER, 0);
     lv_obj_clear_flag(s_dlg, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_dlg, LV_OBJ_FLAG_CLICKABLE);                   /* nothing under it can be touched while the question is open */
 
     char line[64];
     snprintf(line, sizeof(line), "Pair with %s?", p->name);
     lv_obj_t *t = lv_label_create(s_dlg);
     lv_label_set_text(t, line);
-    lv_obj_set_style_text_color(t, lv_color_white(), 0);
+    lv_obj_set_style_text_font(t, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(0x15171C), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 22);
 
     char code[16];
     if (p->code >= 0) {
@@ -165,28 +198,23 @@ static void *show_cb(void *arg)
     }
     lv_obj_t *c = lv_label_create(s_dlg);
     lv_label_set_text(c, code);
-    lv_obj_set_style_text_color(c, lv_color_white(), 0);
-    lv_obj_set_style_text_letter_space(c, 4, 0);
-    lv_obj_set_style_transform_zoom(c, 384, 0);                      /* a larger rendering of the same font: the digits are what the person compares */
-    lv_obj_set_style_pad_all(c, 10, 0);
+    lv_obj_set_style_text_font(c, &lv_font_montserrat_40, 0);
+    lv_obj_set_style_text_color(c, lv_color_hex(0x15171C), 0);
+    lv_obj_set_style_text_letter_space(c, 3, 0);                     /* the digits are what the person compares */
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, 62);
 
     lv_obj_t *n = lv_label_create(s_dlg);
     lv_label_set_text(n, p->code >= 0 ? "The same six digits must show on the other device." : "Waiting for the other device...");
-    lv_obj_set_style_text_color(n, lv_color_make(0xB0, 0xB0, 0xB0), 0);
+    lv_obj_set_style_text_font(n, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(n, lv_color_hex(0x4A515D), 0);
+    lv_obj_align(n, LV_ALIGN_TOP_MID, 0, 122);
 
-    lv_obj_t *row = lv_obj_create(s_dlg);
-    lv_obj_set_size(row, LV_PCT(90), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    for (int i = p->code >= 0 ? 0 : 1; i < 2; i++) {               /* before the digits are known there is only Cancel */
-        lv_obj_t *b = lv_btn_create(row);
-        lv_obj_set_size(b, 110, 44);
-        lv_obj_add_event_cb(b, answer_cb, LV_EVENT_CLICKED, (void *)(intptr_t)(i == 0));
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, i == 0 ? "Pair" : "Cancel");
-        lv_obj_center(l);
+    int rh = 27, hh = sh - top;
+    if (p->code >= 0) {                                              /* before the digits are known there is only Cancel */
+        dlg_row(s_dlg, "Pair", 1, hh - 2 * rh, sw, rh, 1);
+        dlg_row(s_dlg, "Cancel", 0, hh - rh, sw, rh, 0);
+    } else {
+        dlg_row(s_dlg, "Cancel", 0, hh - rh, sw, rh, 0);
     }
     memcpy(s_dlg_id, p->id, 8);
     s_dlg_code = p->code;

@@ -37,6 +37,9 @@
 
 typedef void (*show_fn)(void);
 static void show_lock(void);
+static void show_home(void);
+static void show_srv_home(void);
+static int s_srv_in;
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);
 
 static lv_obj_t *s_hdr, *s_back, *s_title, *s_clock, *s_wifi, *s_body, *s_list, *s_prev, *s_prev_c, *s_toast;
@@ -114,6 +117,22 @@ static void back_clicked(lv_event_t *e)
 {
     (void)e;
     back();
+}
+
+/* Hold the corner: home (the draft's "Hold for home"). Not out of the lock screen, and nothing before the first sign-in. */
+static void home_held(lv_event_t *e)
+{
+    (void)e;
+    if (!s_signed_in || s_locked || s_busy || s_cur == show_lock) {
+        return;
+    }
+    s_depth = 0;
+    s_cur = NULL;
+    if (s_server && s_srv_in) {
+        go(show_srv_home);
+    } else {
+        go(show_home);
+    }
 }
 
 static void key_cb(lv_event_t *e)
@@ -355,6 +374,7 @@ static void build_strip(void)
     lv_obj_add_flag(s_back, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(s_back, 6);
     lv_obj_add_event_cb(s_back, back_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_back, home_held, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_t *arrow = label(s_back, LV_SYMBOL_LEFT, &lv_font_montserrat_14, C_INK);
     lv_obj_center(arrow);
     s_title = label(s_hdr, "", &lv_font_montserrat_14, C_INK);
@@ -1739,7 +1759,7 @@ esp_err_t purr_ipod_lock(void)
 static uint8_t s_srv_id[8];
 static char s_srv_name[20];
 static uint8_t s_srv_via;
-static int s_srv_in;                                     /* signed in to the node */
+                                                         /* s_srv_in (declared at the top): signed in to the node */
 static purr_rdc_t s_rdc;
 static char s_srv_out[900];                              /* the output of the last command, a line to a row */
 static volatile int s_srv_busy;
