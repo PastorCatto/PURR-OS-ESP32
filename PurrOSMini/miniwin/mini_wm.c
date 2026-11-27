@@ -47,6 +47,7 @@ static const char *TAG = "mini-wm";
 #define CTRL_FLAGS (MW_CONTROL_FLAG_IS_VISIBLE | MW_CONTROL_FLAG_IS_ENABLED)
 
 static volatile int s_leave;
+static volatile int s_action = -1;                 /* an app or panel item chosen, done in the main loop (never inside a message handler): 0..3 apps, 10..14 control panel, 100 back to the home screen */
 
 /* ---------------------------------------------------------------- the assert hook */
 
@@ -533,15 +534,111 @@ static void open_pref(void)
     mw_paint_all();
 }
 
+/* ================================================================ Control Panel and Remote login */
+
+static mw_handle_t s_win_panel, s_panel_list, s_win_login, s_login_in, s_login_out;
+static mw_ui_list_box_data_t s_panel_d;
+static const mw_ui_list_box_entry s_panel_entries[4] = {{"Remote login to a server", NULL}, {"Wi-Fi network", NULL}, {"Touch calibration", NULL}, {"Paired devices and system", NULL}};
+static mw_ui_button_data_t s_login_in_d, s_login_out_d;
+
+static void panel_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
+{
+    (void)window_handle;
+    fill_client(di, W95_GREY);
+    put_text(di, MW_GL_FONT_9, 6, WIN_H - 62, "Advanced settings. Tap an item.", MW_HAL_LCD_BLACK);
+}
+
+static void panel_message(const mw_message_t *m)
+{
+    if (m->message_id == MW_LIST_BOX_ITEM_PRESSED_MESSAGE) {
+        s_action = 10 + (int)m->message_data;
+    } else if (m->message_id == MW_WINDOW_REMOVED_MESSAGE) {
+        s_win_panel = MW_INVALID_HANDLE;
+    }
+}
+
+static void open_panel(void)
+{
+    if (mw_is_window_handle_valid(s_win_panel)) {
+        mw_set_window_minimised(s_win_panel, false);
+        mw_bring_window_to_front(s_win_panel);
+        mw_paint_all();
+        return;
+    }
+    mw_util_rect_t r;
+    mw_util_set_rect(&r, WIN_X, WIN_Y, WIN_W, WIN_H);
+    s_win_panel = mw_add_window(&r, "Control Panel", panel_paint, panel_message, NULL, 0, WIN_FLAGS, NULL);
+    s_panel_d.number_of_lines = 6;
+    s_panel_d.number_of_items = 4;
+    s_panel_d.list_box_entries = s_panel_entries;
+    s_panel_d.line_enables = 0x3F;
+    s_panel_list = mw_ui_list_box_add_new(4, 4, 290, s_win_panel, CTRL_FLAGS, &s_panel_d);
+    mw_paint_all();
+}
+
+static void login_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
+{
+    (void)window_handle;
+    fill_client(di, W95_GREY);
+    purr_link_peer_t p;
+    char line[64];
+    put_text(di, MW_GL_FONT_12, 6, 6, "Remote login to a server", MW_HAL_LCD_BLACK);
+    if (mini_px_paired_host(&p)) {
+        snprintf(line, sizeof(line), "Server: %.20s (%s)", p.name, p.ip != 0 ? "in range" : "not in range");
+    } else {
+        snprintf(line, sizeof(line), "No server is paired. Pair one first.");
+    }
+    put_text(di, MW_GL_FONT_9, 6, 26, line, MW_HAL_LCD_BLACK);
+    put_text(di, MW_GL_FONT_9, 6, 40, s_io != NULL ? "Status: logged in. Commands run in the Terminal." : "Status: not logged in.", MW_HAL_LCD_BLACK);
+    put_text(di, MW_GL_FONT_9, 6, 58, "Log in asks for the account and password of the user", MW_HAL_LCD_BLACK);
+    put_text(di, MW_GL_FONT_9, 6, 70, "signed in on the server. The server must have", MW_HAL_LCD_BLACK);
+    put_text(di, MW_GL_FONT_9, 6, 82, "remote.shell turned on, and its screen unlocked.", MW_HAL_LCD_BLACK);
+}
+
+static void login_message(const mw_message_t *m)
+{
+    if (m->message_id == MW_BUTTON_PRESSED_MESSAGE) {
+        if (m->sender_handle == s_login_in) {
+            if (s_io != NULL) {
+                term_say("already connected\n");
+            } else if (!mini_px_have_paired()) {
+                term_say("no server is paired: pair one first\n");
+            } else {
+                s_action = 20;                                       /* the main loop opens the Terminal and asks for the account */
+            }
+        } else if (m->sender_handle == s_login_out) {
+            s_io = NULL;                                             /* the session loop sees it and closes */
+            mw_paint_window_client(s_win_login);
+        }
+    } else if (m->message_id == MW_WINDOW_REMOVED_MESSAGE) {
+        s_win_login = MW_INVALID_HANDLE;
+    }
+}
+
+static void open_login(void)
+{
+    if (mw_is_window_handle_valid(s_win_login)) {
+        mw_set_window_minimised(s_win_login, false);
+        mw_bring_window_to_front(s_win_login);
+        mw_paint_all();
+        return;
+    }
+    mw_util_rect_t r;
+    mw_util_set_rect(&r, WIN_X, WIN_Y, WIN_W, WIN_H);
+    s_win_login = mw_add_window(&r, "Remote login", login_paint, login_message, NULL, 0, WIN_FLAGS, NULL);
+    new_button(&s_login_in, &s_login_in_d, 4, WIN_H - 40, s_win_login, "Log in");
+    new_button(&s_login_out, &s_login_out_d, 60, WIN_H - 40, s_win_login, "Log out");
+    mw_paint_all();
+}
+
 /* ================================================================ the desktop: icons on the desktop, the "Meow!" taskbar of the old WCE Classic shell */
 
 #define ICON_COUNT 4
 #define ICON_X 14
 #define ICON_Y0 6
 #define ICON_PITCH 51
-static const char *const k_icon_label[ICON_COUNT] = {"Terminal", "Wi-Fi", "Setup", "Prefs"};
+static const char *const k_icon_label[ICON_COUNT] = {"Terminal", "Wi-Fi", "Setup", "Panel"};
 static int s_icon_sel = -1;
-static volatile int s_action = -1;                 /* an app chosen, done in the main loop (never inside a message handler); 100: back to the home screen */
 
 static void icon_art(const mw_gl_draw_info_t *di, int i, int16_t x, int16_t y)
 {
@@ -626,8 +723,8 @@ void mw_user_root_paint_function(const mw_gl_draw_info_t *draw_info)
 #define SUB_W 96
 #define SMENU_IH 18
 #define SMENU_SEP_H 8
-#define TOP_H (2 * SMENU_IH + SMENU_SEP_H + 4)
-#define SUB_H (4 * SMENU_IH + 4)
+#define TOP_H (3 * SMENU_IH + SMENU_SEP_H + 4)
+#define SUB_H (3 * SMENU_IH + 4)
 #define MENU_MBKG 0xD4D0C8
 
 static mw_handle_t s_tb;
@@ -685,13 +782,13 @@ static void tb_layout(void)
     mw_paint_all();
 }
 
-static const struct { const char *name; mw_handle_t *win; } k_apps[4] = {{"Terminal", &s_win_term}, {"Wi-Fi", &s_win_wifi}, {"Setup", &s_win_setup}, {"Prefs", &s_win_pref}};
-#define TB_MAX_BUTTONS 4
+static const struct { const char *name; mw_handle_t *win; } k_apps[6] = {{"Term", &s_win_term}, {"Wi-Fi", &s_win_wifi}, {"Setup", &s_win_setup}, {"Panel", &s_win_panel}, {"Login", &s_win_login}, {"Prefs", &s_win_pref}};
+#define TB_MAX_BUTTONS 6
 
 static void tb_buttons_geometry(int *n, int idx[TB_MAX_BUTTONS], int16_t *pitch, int16_t *area_x)
 {
     *n = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
         if (mw_is_window_handle_valid(*k_apps[i].win)) {
             idx[(*n)++] = i;
         }
@@ -759,20 +856,21 @@ static void tb_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *d)
         mw_gl_hline(d, 0, (int16_t)(SMENU_W - 1), ty);
         mw_gl_vline(d, 0, ty, (int16_t)(ty + TOP_H - 1));
         mw_gl_vline(d, (int16_t)(SMENU_W - 1), ty, (int16_t)(ty + TOP_H - 1));
+        put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 7), "Control Panel", MW_HAL_LCD_BLACK);
         if (s_sub_open) {
             mw_gl_set_solid_fill_colour(W95_NAVY);
-            mw_gl_rectangle(d, 2, (int16_t)(ty + 2), (int16_t)(SMENU_W - 4), SMENU_IH);
-            put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 7), "Programs", W95_WHITE);
-            put_text(d, MW_GL_FONT_9, (int16_t)(SMENU_W - 14), (int16_t)(ty + 7), ">", W95_WHITE);
+            mw_gl_rectangle(d, 2, (int16_t)(ty + 2 + SMENU_IH), (int16_t)(SMENU_W - 4), SMENU_IH);
+            put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 7 + SMENU_IH), "Programs", W95_WHITE);
+            put_text(d, MW_GL_FONT_9, (int16_t)(SMENU_W - 14), (int16_t)(ty + 7 + SMENU_IH), ">", W95_WHITE);
         } else {
-            put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 7), "Programs", MW_HAL_LCD_BLACK);
-            put_text(d, MW_GL_FONT_9, (int16_t)(SMENU_W - 14), (int16_t)(ty + 7), ">", MW_HAL_LCD_BLACK);
+            put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 7 + SMENU_IH), "Programs", MW_HAL_LCD_BLACK);
+            put_text(d, MW_GL_FONT_9, (int16_t)(SMENU_W - 14), (int16_t)(ty + 7 + SMENU_IH), ">", MW_HAL_LCD_BLACK);
         }
         mw_gl_set_fg_colour(W95_SHADOW);
-        mw_gl_hline(d, 4, (int16_t)(SMENU_W - 5), (int16_t)(ty + 2 + SMENU_IH + 3));
+        mw_gl_hline(d, 4, (int16_t)(SMENU_W - 5), (int16_t)(ty + 2 + 2 * SMENU_IH + 3));
         mw_gl_set_fg_colour(W95_WHITE);
-        mw_gl_hline(d, 4, (int16_t)(SMENU_W - 5), (int16_t)(ty + 2 + SMENU_IH + 4));
-        put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 2 + SMENU_IH + SMENU_SEP_H + 5), "Back to home screen", MW_HAL_LCD_BLACK);
+        mw_gl_hline(d, 4, (int16_t)(SMENU_W - 5), (int16_t)(ty + 2 + 2 * SMENU_IH + 4));
+        put_text(d, MW_GL_FONT_9, 8, (int16_t)(ty + 2 + 2 * SMENU_IH + SMENU_SEP_H + 5), "Back to home screen", MW_HAL_LCD_BLACK);
         if (s_sub_open) {                                            /* the second box: the apps, its bottom on the taskbar */
             int16_t sy2 = (int16_t)(mh - SUB_H);
             mw_gl_set_fill(MW_GL_FILL);
@@ -782,8 +880,8 @@ static void tb_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *d)
             mw_gl_set_fg_colour(W95_DARK);
             mw_gl_hline(d, SMENU_W, (int16_t)(SMENU_W + SUB_W - 1), sy2);
             mw_gl_vline(d, (int16_t)(SMENU_W + SUB_W - 1), sy2, (int16_t)(sy2 + SUB_H - 1));
-            static const char *const prog[4] = {"Terminal", "Wi-Fi", "Remote setup", "Preferences"};
-            for (int i = 0; i < 4; i++) {
+            static const char *const prog[3] = {"Terminal", "Wi-Fi", "Remote setup"};
+            for (int i = 0; i < 3; i++) {
                 put_text(d, MW_GL_FONT_9, (int16_t)(SMENU_W + 8), (int16_t)(sy2 + 2 + i * SMENU_IH + 5), prog[i], MW_HAL_LCD_BLACK);
             }
         }
@@ -834,19 +932,22 @@ static void tb_message(const mw_message_t *m)
     }
     int top_y = mh - TOP_H;
     if (tx < SMENU_W && ty >= top_y) {                               /* the first box */
-        if (ty < top_y + 2 + SMENU_IH + SMENU_SEP_H / 2) {
+        int rel = ty - top_y - 2;
+        if (rel < SMENU_IH) {
+            s_action = 14;                                           /* Control Panel */
+            s_menu_open = s_sub_open = 0;
+        } else if (rel < 2 * SMENU_IH) {
             s_sub_open = !s_sub_open;                                /* Programs */
-            tb_layout();
         } else {
             s_action = 100;                                          /* Back to home screen */
             s_menu_open = s_sub_open = 0;
-            tb_layout();
         }
+        tb_layout();
         return;
     }
     if (s_sub_open && tx >= SMENU_W && tx < SMENU_W + SUB_W && ty >= mh - SUB_H) {
         int i = (ty - (mh - SUB_H) - 2) / SMENU_IH;
-        if (i >= 0 && i < 4) {
+        if (i >= 0 && i < 3) {
             s_action = i;
         }
     }
@@ -881,7 +982,12 @@ static void open_by_index(int i)
     case 0: open_terminal(); break;
     case 1: open_wifi(); break;
     case 2: open_setup(); break;
-    case 3: open_pref(); break;
+    case 3: open_panel(); break;
+    case 10: open_login(); break;
+    case 11: open_wifi(); break;
+    case 12: mini_ui_calibrate(); mw_paint_all(); break;       /* the four crosses, on the full screen */
+    case 13: open_pref(); break;
+    case 14: open_panel(); break;
     default: break;
     }
 }
@@ -903,7 +1009,7 @@ void mini_wm_run(void)
     s_icon_sel = -1;
     s_action = -1;
     s_menu_open = s_sub_open = 0;
-    s_win_term = s_win_wifi = s_win_setup = s_win_pref = s_tb = MW_INVALID_HANDLE;
+    s_win_term = s_win_wifi = s_win_setup = s_win_pref = s_win_panel = s_win_login = s_tb = MW_INVALID_HANDLE;
     {   /* The Mini hands MiniWin touches that are already screen pixels (its own four-cross calibration, Prefs, Touch). MiniWin's own three-point calibration would put a second,
          * rougher correction on top (found on the CYD: a touch at the bottom edge came out 17 pixels away, so the Start button never answered). So MiniWin is told it is calibrated,
          * with the identity: what it reads is what it gets. */
@@ -922,12 +1028,12 @@ void mini_wm_run(void)
             s_action = -1;
             if (a == 100) {
                 s_leave = 1;
+            } else if (a == 20) {                                    /* Remote login: the Terminal shows the session, and asks for the account first */
+                open_terminal();
+                s_dlg = DLG_USER;
+                text_dialog("Account", "", s_win_term);
             } else {
                 open_by_index(a);
-                if (mw_is_window_handle_valid(s_tb)) {
-                    mw_bring_window_to_front(s_tb);                  /* the taskbar stays in front of the app windows */
-                    mw_paint_all();
-                }
             }
         }
         if (s_connect_request) {

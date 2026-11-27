@@ -10,13 +10,13 @@ extern "C" {
 #endif
 
 // ── Window manager limits ────────────────────────────────────────────────────
-#define MW_MAX_WINDOW_COUNT         8U
+#define MW_MAX_WINDOW_COUNT         12U
 // Settings alone now builds ~30 controls (Theme, Display, Keyboard Backlight,
 // WiFi list+buttons, Bluetooth list+buttons, Wallpaper list, Storage, System,
 // About) — bumped from 40 with real headroom for that plus other apps'
 // per-buddy/dialog windows (MeshChat, File Manager) accumulating over a
 // session. Each control is a small fixed struct — negligible memory cost.
-#define MW_MAX_CONTROL_COUNT        40U
+#define MW_MAX_CONTROL_COUNT        48U
 #define MW_MAX_TIMER_COUNT          4U
 // Widget creation posts more than one message per widget (create + paint/
 // invalidate, at least) — Settings' ~30 controls, built in one synchronous
