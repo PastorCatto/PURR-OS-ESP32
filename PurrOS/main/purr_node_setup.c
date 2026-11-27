@@ -21,6 +21,8 @@
 
 static const char *TAG = "node-setup";
 
+void purr_node_term_handle(const uint8_t id[8], const uint8_t *msg, int len);
+
 static purr_pxs_node_t s_node;
 static int s_inited;
 static uint8_t s_peer[8];
@@ -123,6 +125,11 @@ void purr_node_setup_poll(void)
             int m = purr_link_recv(pr[i].id, &ch, buf, sizeof(buf));
             if (m <= 0) {
                 break;
+            }
+            if (ch == PURR_PX_CH_TERMINAL) {
+                purr_node_term_handle(pr[i].id, buf, m);                              /* the shell of the node (purr_node_term.c) */
+                memset(buf, 0, sizeof(buf));
+                continue;
             }
             if (ch == PURR_PX_CH_SETUP) {
                 int len = purr_pxs_node_rx(&s_node, buf, (size_t)m, out, sizeof(out));

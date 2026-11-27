@@ -33,4 +33,6 @@ typedef struct mini_shell_io {
     int sock;
 } mini_shell_io_t;
 int mini_link_shell(void (*run)(mini_shell_io_t *io, void *ctx), void *ctx);
+/* The same, to a node that has no network: over the encrypted session of the radio link (the terminal channel), id the paired device. 0 if run was called, -1 if the session did not come up. */
+int mini_link_node_shell(const uint8_t id[8], void (*run)(mini_shell_io_t *io, void *ctx), void *ctx);
 #endif

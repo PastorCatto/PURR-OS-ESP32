@@ -23,6 +23,7 @@
 #include "mini_px.h"
 #include "purr_rdisp.h"
 #include "purr_rdterm.h"
+#include "purr_px_pair.h"
 
 static const char *TAG = "mini-link";
 #define MAX_PX 4096
@@ -420,6 +421,85 @@ int mini_link_shell(void (*run)(mini_shell_io_t *io, void *ctx), void *ctx)
     int ran = 0;
     session(&host, &ran, &req);
     return ran ? 0 : -1;
+}
+
+/* ---------------------------------------------------------------- the shell of a node, over the radio link's session */
+
+static uint8_t s_node_id[8];
+
+static int node_wait(uint8_t *buf, int cap, int ms)
+{
+    int64_t t0 = esp_timer_get_time();
+    while ((esp_timer_get_time() - t0) / 1000 < ms) {
+        uint8_t ch;
+        int n = mini_px_recv(s_node_id, &ch, buf, (size_t)cap);
+        if (n > 0 && ch == PURR_PX_CH_TERMINAL) {
+            return n;
+        }
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    return -1;
+}
+
+static int node_login(mini_shell_io_t *io, const char *user, const char *pass, char *msg, int cap)
+{
+    (void)io;
+    uint8_t b[PURR_RDT_MAX_NAME + 80], rx[PURR_RDT_MAX_TEXT + 8];
+    snprintf(msg, (size_t)cap, "no answer");
+    int n = purr_rdt_login_put(user, pass, b, sizeof(b));
+    if (n < 0 || mini_px_send(s_node_id, PURR_PX_CH_TERMINAL, b, (size_t)n) != 0) {
+        return -1;
+    }
+    memset(b, 0, sizeof(b));
+    int len = node_wait(rx, sizeof(rx), 8000);
+    int ok = 0;
+    if (len > 0 && purr_rdt_result_get(rx, len, &ok, msg, cap) == 0) {
+        return ok ? 0 : -1;
+    }
+    return -1;
+}
+
+static int node_line(mini_shell_io_t *io, const char *line, void (*out)(void *ctx, const char *text), void *ctx)
+{
+    (void)io;
+    uint8_t b[PURR_RDT_MAX_TEXT + 2], rx[PURR_RDT_MAX_TEXT + 8];
+    int n = purr_rdt_text_put(PURR_RDT_LINE, line, b, sizeof(b));
+    if (n < 0 || mini_px_send(s_node_id, PURR_PX_CH_TERMINAL, b, (size_t)n) != 0) {
+        return -1;
+    }
+    for (;;) {                                                    /* each piece resets the wait; a node that goes quiet for 20 s is given up */
+        int len = node_wait(rx, sizeof(rx), 20000);
+        if (len < 1) {
+            return -1;
+        }
+        char text[PURR_RDT_MAX_TEXT + 1];
+        int rc = 0;
+        if (rx[0] == PURR_RDT_OUT && purr_rdt_text_get(PURR_RDT_OUT, rx, len, text, sizeof(text)) == 0) {
+            out(ctx, text);
+        } else if (rx[0] == PURR_RDT_DONE && purr_rdt_done_get(rx, len, &rc) == 0) {
+            return rc;
+        } else if (rx[0] == PURR_RDT_RESULT) {
+            return -1;                                            /* "not signed in" */
+        }
+    }
+}
+
+int mini_link_node_shell(const uint8_t id[8], void (*run)(mini_shell_io_t *io, void *ctx), void *ctx)
+{
+    memcpy(s_node_id, id, 8);
+    mini_px_connect(id);
+    int64_t t0 = esp_timer_get_time();
+    while (!mini_px_session_up(id) && (esp_timer_get_time() - t0) / 1000 < 8000) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    if (!mini_px_session_up(id)) {
+        return -1;
+    }
+    mini_shell_io_t io = {node_login, node_line, -1};
+    run(&io, ctx);
+    uint8_t c = PURR_RDT_CLOSE;
+    mini_px_send(id, PURR_PX_CH_TERMINAL, &c, 1);
+    return 0;
 }
 
 int mini_link_reconnect(int timeout_ms)

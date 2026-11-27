@@ -4920,7 +4920,30 @@ static int cmd_purrctl(purr_cli_t *cli, int argc, char **argv)
     return purrctl_run(cli, 1, line, 1);
 }
 
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+/* node: what a node says about itself (the Server Tools of a Mini, and the serial console): version, how long it has been up, memory, whether it is set up, whether Meshtastic is on. */
+static int cmd_node(purr_cli_t *cli, int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    char v[16] = "off";
+    purr_settings_kv_get("node.meshtastic", v, sizeof(v));
+    char nm[32] = "";
+    purr_settings_kv_get("device.name", nm, sizeof(nm));
+    long up = (long)(esp_timer_get_time() / 1000000);
+    purr_cli_printf(cli, "%s node %s\n", purr_system_name(), nm[0] != '\0' ? nm : "(no name yet)");
+    purr_cli_printf(cli, "up %ld:%02ld:%02ld\n", up / 3600, (up / 60) % 60, up % 60);
+    purr_cli_printf(cli, "memory: %u KB free, largest block %u KB\n", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                    (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+    purr_cli_printf(cli, "set up: %s\n", purr_login_node_is_set_up() ? "yes" : "no (setup mode)");
+    purr_cli_printf(cli, "meshtastic: %s\n", v[0] == '1' ? "on" : "off");
+    return 0;
+}
+#endif
+
 static const purr_cmd_t s_cmds[] = {
+#if !CONFIG_PURR_BOARD_COLOR_LCD
+    {"node", "this node: name, uptime, memory, setup, meshtastic", cmd_node},
+#endif
     {"help",    "list the commands",             purr_cli_cmd_help},
     {"plantmodules", "temporary: plant the real modules for testing", cmd_plantmodules},
     {"planthelloapp", "temporary: stage the hello test app for appinstall", cmd_planthelloapp},

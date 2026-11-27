@@ -56,6 +56,48 @@ static int run_lines(mini_shell_io_t *io, const char *const *lines, int n)
 static const char *const k_tool_name[7] = {"Terminal", "System", "Memory and storage", "Apps", "Network", "Accounts", "Log out"};
 static const char *const k_tool_sub[7] = {"type a command on the server", "version, board, uptime", "memory and the file system", "the installed apps", "Wi-Fi and the connection", "who is signed in, the roles", "end the session"};
 
+static int s_node_mode;                                          /* 1: the server is a node (no network, a shell over the radio link) */
+static const char *const k_node_name[5] = {"Terminal", "Node status", "Radio", "Settings", "Log out"};
+static const char *const k_node_sub[5] = {"type a command on the node", "name, uptime, memory, setup", "the LoRa radio", "the node's settings", "end the session"};
+
+/* the tools of a node: a few commands of the node's own shell */
+static void node_session_menu(mini_shell_io_t *io)
+{
+    for (;;) {
+        int pick = mini_ui_menu("Node Tools", k_node_name, k_node_sub, 5);
+        if (pick < 0 || pick == 4) {
+            return;
+        }
+        int rc = 0;
+        if (pick == 0) {
+            for (;;) {
+                char cmd[101] = "";
+                if (!mini_ui_text("Node command", "type a command (help lists them)", cmd, sizeof(cmd), false) || cmd[0] == '\0') {
+                    break;
+                }
+                const char *l[1] = {cmd};
+                if (run_lines(io, l, 1) != 0) {
+                    rc = -1;
+                    break;
+                }
+                mini_ui_view("Node", s_out);
+            }
+        } else {
+            static const char *const line[3] = {"node", "radio status", "settings list"};
+            const char *l[1] = {line[pick - 1]};
+            rc = run_lines(io, l, 1);
+            if (rc == 0) {
+                mini_ui_view(k_node_name[pick], s_out);
+            }
+        }
+        if (rc != 0) {
+            mini_ui_status("Node Tools", "The link to the node was lost", "log in again");
+            vTaskDelay(pdMS_TO_TICKS(2200));
+            return;
+        }
+    }
+}
+
 static void session(mini_shell_io_t *io, void *ctx)
 {
     (void)ctx;
@@ -64,6 +106,10 @@ static void session(mini_shell_io_t *io, void *ctx)
         return;
     }
     memset(s_pass, 0, sizeof(s_pass));
+    if (s_node_mode) {
+        node_session_menu(io);
+        return;
+    }
     for (;;) {
         int pick = mini_ui_menu("Server Tools", k_tool_name, k_tool_sub, 7);
         if (pick < 0 || pick == 6) {
@@ -125,32 +171,35 @@ static void session(mini_shell_io_t *io, void *ctx)
 
 void mini_srv_run(void)
 {
-    if (!mini_px_have_paired()) {
+    purr_link_peer_t p;
+    if (!mini_px_have_paired() || !mini_px_paired_host(&p)) {
         mini_ui_status("Server Tools", "No server is paired", "pair one with VirtualGPU first");
         vTaskDelay(pdMS_TO_TICKS(2200));
         return;
     }
-    if (!mini_wifi_up()) {
+    s_node_mode = p.ip == 0;                                     /* heard only over the radio: a node, with no network of its own */
+    if (!s_node_mode && !mini_wifi_up()) {
         mini_ui_status("Server Tools", "Join your Wi-Fi network first", "Settings, then Wi-Fi");
         vTaskDelay(pdMS_TO_TICKS(2400));
         return;
     }
-    if (!mini_ui_text("Server Tools", "account on the server", s_user, sizeof(s_user), false) || s_user[0] == '\0') {
+    if (!mini_ui_text(s_node_mode ? "Node Tools" : "Server Tools", "account on the server", s_user, sizeof(s_user), false) || s_user[0] == '\0') {
         return;
     }
-    if (!mini_ui_text("Server Tools", "its password", s_pass, sizeof(s_pass), true) || s_pass[0] == '\0') {
+    if (!mini_ui_text(s_node_mode ? "Node Tools" : "Server Tools", "its password", s_pass, sizeof(s_pass), true) || s_pass[0] == '\0') {
         return;
     }
-    mini_ui_status("Server Tools", "Connecting", "and signing in");
+    mini_ui_status(s_node_mode ? "Node Tools" : "Server Tools", "Connecting", "and signing in");
     s_login_failed = 0;
-    if (mini_link_shell(session, NULL) != 0) {
-        mini_ui_status("Server Tools", "Could not reach the server", "is it in range, and is its shell on?");
+    int r = s_node_mode ? mini_link_node_shell(p.id, session, NULL) : mini_link_shell(session, NULL);
+    if (r != 0) {
+        mini_ui_status("Server Tools", "Could not reach it", s_node_mode ? "is it in range and set up?" : "is it in range, and is its shell on?");
         vTaskDelay(pdMS_TO_TICKS(2600));
         memset(s_pass, 0, sizeof(s_pass));
         return;
     }
     if (s_login_failed) {
-        mini_ui_status("Server Tools", "The server said:", s_why);
+        mini_ui_status("Server Tools", "It said:", s_why);
         vTaskDelay(pdMS_TO_TICKS(2800));
     }
     memset(s_pass, 0, sizeof(s_pass));
