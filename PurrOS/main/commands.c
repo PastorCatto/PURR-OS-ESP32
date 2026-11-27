@@ -4724,7 +4724,7 @@ static int plant_temp_modules_ex(purr_cli_t *cli, int only_if_missing)
         }
     }
 #endif
-#ifdef PURR_EMBED_MESHTASTIC
+#if defined(PURR_EMBED_MESHTASTIC) && CONFIG_PURR_BOARD_COLOR_LCD
     plant_carried_app(cli, "meshtastic", _binary_meshtastic_cat_start, (uint32_t)(_binary_meshtastic_cat_end - _binary_meshtastic_cat_start), only_if_missing);
 #endif
 #ifdef PURR_EMBED_MESSAGES
@@ -7027,10 +7027,7 @@ static void late_drivers_task(void *arg)
     s_drv_mode = 0;
     purr_hwsetup_boot(&cli);                            /* bind the devices whose drivers have just arrived */
     HEAP_STEP("after the hardware setup");
-#ifdef PURR_EMBED_MESHTASTIC
-#if !CONFIG_PURR_BOARD_COLOR_LCD
-    if (strcmp(purr_login_current()->name, "setup") != 0)       /* a node that is still being set up only pairs: the app (54 KB of code) would take the memory the pairing driver needs */
-#endif
+#if defined(PURR_EMBED_MESHTASTIC) && CONFIG_PURR_BOARD_COLOR_LCD     /* a node does not install it: the loadable app (54 KB of code, a 60 KB install buffer) does not fit its memory; it is built into the node's firmware (plan9.md) */
     install_carried_app("meshtastic", _binary_meshtastic_cat_start, (uint32_t)(_binary_meshtastic_cat_end - _binary_meshtastic_cat_start));
 #endif
 #if defined(PURR_EMBED_MESSAGES) && CONFIG_PURR_BOARD_COLOR_LCD          /* Messages is a screen app: a node with no colour screen does not take it */

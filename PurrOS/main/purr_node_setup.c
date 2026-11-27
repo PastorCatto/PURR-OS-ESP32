@@ -51,11 +51,16 @@ static int op_set_wifi(void *ctx, const char *ssid, const char *pass)
     return purr_net_save(ssid, pass != NULL ? pass : "") == ESP_OK ? 0 : -1;
 }
 
+/* "Install" on a node is "enable": Meshtastic is built into the node's firmware (it is too big to load as an app into this memory), and the step sets the setting that turns it on. */
 static int op_install(void *ctx, const char *app)
 {
     (void)ctx;
-    ESP_LOGI(TAG, "install %s: not possible on a node that has no network yet", app);
-    return -1;                                       /* the node installs nothing while it is still being set up; the answer says so */
+    if (strcmp(app, "meshtastic") == 0) {
+        ESP_LOGI(TAG, "meshtastic enabled");
+        return purr_settings_kv_set("node.meshtastic", "1") == 0 ? 0 : -1;
+    }
+    ESP_LOGI(TAG, "%s: not a service this node has", app);
+    return -1;
 }
 
 static void op_done(void *ctx)
