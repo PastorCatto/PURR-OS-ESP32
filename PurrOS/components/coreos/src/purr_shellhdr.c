@@ -11,6 +11,11 @@ static uint32_t rd32(const uint8_t *p)
 
 purr_shellhdr_result_t purr_shellhdr_parse(const uint8_t *code, uint32_t code_size, uint32_t abi_version, purr_shellhdr_t *out)
 {
+    return purr_shellhdr_parse_range(code, code_size, abi_version, abi_version, out);
+}
+
+purr_shellhdr_result_t purr_shellhdr_parse_range(const uint8_t *code, uint32_t code_size, uint32_t abi_min, uint32_t abi_max, purr_shellhdr_t *out)
+{
     if (code_size < PURR_SHELLHDR_FIXED) {
         return PURR_SHELLHDR_TOO_SHORT;
     }
@@ -19,7 +24,7 @@ purr_shellhdr_result_t purr_shellhdr_parse(const uint8_t *code, uint32_t code_si
     }
     uint32_t abi = rd32(code + 4), bss = rd32(code + 8), imports = rd32(code + 12), layouts = rd32(code + 16), names = rd32(code + 20);
     uint32_t lcap = rd32(code + 24), icap = rd32(code + 28), ncap = rd32(code + 32);
-    if (abi != abi_version) {
+    if (abi < abi_min || abi > abi_max) {
         return PURR_SHELLHDR_BAD_ABI;
     }
     if (imports > icap || layouts > lcap || names > ncap || lcap > 4096 || icap > 4096 || ncap > 65536) {

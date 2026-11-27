@@ -16,7 +16,8 @@ import struct
 # the Xtensa windowed `callx8` keeps those bits in the return address, and the linker refuses a call that crosses a region ("windowed longcall crosses 1GB
 # boundary"). At run time the module and the kernel are both in the instruction region, so the real calls never cross.
 IMPORT_BASE = 0x0F000000
-ABI_VERSION = 1                 # PURR_SHELL_ABI_VERSION in purr_shell_abi.h
+ABI_VERSION = 2                 # PURR_SHELL_ABI_VERSION in purr_shell_abi.h
+ABI_MIN = 1                     # PURR_SHELL_ABI_MIN: older shells run in compatibility mode
 
 _LINE = re.compile(r"^\s*SHELL_(FN|DATA)\(\s*(?:([A-Za-z_][A-Za-z0-9_ ]*?)\s*,\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$")
 

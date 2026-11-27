@@ -4,8 +4,9 @@
  * A shell that is not compiled in is a signed module (a `shell.cat`, built by purrstrap from the same C sources a built-in shell uses). It is linked
  * against the placeholder addresses of purr_shell_exports.def and relocated at load time; this header is what both sides agree on besides that list:
  *
- *   - PURR_SHELL_ABI_VERSION: bumped when a name leaves the list, or the ops table below changes in a way an older shell cannot live with (a field is removed or moves).
- *     A shell whose number differs is not loaded. Adding names or ops fields keeps the number: a shell lists the names it uses and the loader finds them BY NAME, and the
+ *   - PURR_SHELL_ABI_VERSION: bumped when the UI level moves up (a name leaves the list, the ops table changes in a way an older shell cannot live with, or the
+ *     shared code starts to offer something a shell has to know about). A shell between PURR_SHELL_ABI_MIN and PURR_SHELL_ABI_VERSION is loaded; one below
+ *     PURR_SHELL_ABI_VERSION runs in compatibility mode (the new features stay off under it). A shell outside that range is not loaded. Adding names or ops fields keeps the number: a shell lists the names it uses and the loader finds them BY NAME, and the
  *     ops table carries its own size.
  *   - the layout fingerprint (purr_shell_layout.def): a shell is loaded only if every fact it carries matches the kernel's.
  *   - the module's entry point, purr_shell_module_main(): the loader calls it once, the module returns its ops table;
@@ -28,7 +29,8 @@
 extern "C" {
 #endif
 
-#define PURR_SHELL_ABI_VERSION   1
+#define PURR_SHELL_ABI_VERSION   2          /* the UI ABI level of this kernel (1.2: apps bring their own UIs, more catcalls and permissions, games; plan6.md and plan7.md) */
+#define PURR_SHELL_ABI_MIN       1          /* the oldest level still loaded; a shell below PURR_SHELL_ABI_VERSION runs in compatibility mode (purr_shell_compat_mode()) */
 #define PURR_SHELL_IMPORT_BASE   0x0F000000u        /* the placeholder address of export 0; export i is at BASE + 4 * i. Nothing is mapped there on the chip; it is in the region of the module's link addresses, see purrstrap/lib/shellabi.py. */
 #define PURR_SHELL_MODULE_ENTRY  "purr_shell_module_main"
 

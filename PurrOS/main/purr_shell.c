@@ -313,6 +313,8 @@ esp_err_t purr_shell_set_orientation(int degrees) { return s_mod != NULL ? s_mod
 esp_err_t purr_shell_lock(void) { return s_mod != NULL ? s_mod->lock() : purr_android_lock(); }
 esp_err_t purr_shell_notify(const char *title, const char *text) { return s_mod != NULL ? s_mod->notify(title, text) : purr_android_notify(title, text); }
 esp_err_t purr_shell_refresh_apps(void) { return s_mod != NULL ? s_mod->refresh_apps() : purr_android_refresh_apps(); }
+int purr_shell_abi_level(void) { return s_mod != NULL ? (int)s_mod->abi_version : PURR_SHELL_ABI_VERSION; }
+int purr_shell_compat_mode(void) { return purr_shell_abi_level() < PURR_SHELL_ABI_VERSION; }
 const char *purr_shell_name(void) { return s_mod != NULL ? s_mod->id : "android"; }
 
 /* ---------------------------------------------------------------- the shared interface (purr_w10m_priv.h, purr_notify.h) */

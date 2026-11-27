@@ -62,6 +62,8 @@ typedef struct {
 } purr_shellhdr_t;
 
 purr_shellhdr_result_t purr_shellhdr_parse(const uint8_t *code, uint32_t code_size, uint32_t abi_version, purr_shellhdr_t *out);
+/* The same, for a kernel that still runs shells of older ABI levels (compatibility mode): abi_min <= the shell's level <= abi_max, otherwise BAD_ABI. */
+purr_shellhdr_result_t purr_shellhdr_parse_range(const uint8_t *code, uint32_t code_size, uint32_t abi_min, uint32_t abi_max, purr_shellhdr_t *out);
 
 /* On NEEDS_NEWER, *problem is the first missing name (it points into the code); on LAYOUT_MISMATCH it is NULL. */
 purr_shellhdr_result_t purr_shellhdr_check(const uint8_t *code, uint32_t code_size, const purr_shellhdr_t *h, const char *const *kernel_names, uint32_t kernel_name_count,

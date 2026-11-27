@@ -5641,7 +5641,7 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     purr_shellhdr_t sh = {0};
     if (expected_subtype == PURR_MOD_SHELL) {
         const char *problem = NULL;
-        purr_shellhdr_result_t hr = purr_shellhdr_parse(payload + layout.code_offset, layout.code_size, PURR_SHELL_ABI_VERSION, &sh);
+        purr_shellhdr_result_t hr = purr_shellhdr_parse_range(payload + layout.code_offset, layout.code_size, PURR_SHELL_ABI_MIN, PURR_SHELL_ABI_VERSION, &sh);
         if (hr == PURR_SHELLHDR_OK) {
             hr = purr_shellhdr_check(payload + layout.code_offset, layout.code_size, &sh, purr_shell_export_names, (uint32_t)purr_shell_export_count,
                                      (const purr_shellhdr_pair_t *)purr_shell_layout, (uint32_t)purr_shell_layout_count, &problem);
@@ -5929,7 +5929,7 @@ int purr_shell_module_check(const char *id, char *built_for, size_t cap)
             const uint8_t *code = rb + hdr.payload_offset + layout.code_offset;
             purr_shellhdr_t sh;
             const char *problem = NULL;
-            purr_shellhdr_result_t hr = purr_shellhdr_parse(code, layout.code_size, PURR_SHELL_ABI_VERSION, &sh);
+            purr_shellhdr_result_t hr = purr_shellhdr_parse_range(code, layout.code_size, PURR_SHELL_ABI_MIN, PURR_SHELL_ABI_VERSION, &sh);
             if (hr == PURR_SHELLHDR_OK) {
                 if (built_for != NULL) {
                     snprintf(built_for, cap, "%s", sh.built_for);
@@ -5977,7 +5977,7 @@ const purr_shell_ops_t *purr_shell_module_load(const char *id)
     }
     purr_shell_module_main_t entry = (purr_shell_module_main_t)((uint8_t *)exec_ptr + entry_offset);
     const purr_shell_ops_t *ops = entry();
-    if (ops == NULL || ops->size < sizeof(purr_shell_ops_t) || ops->abi_version != PURR_SHELL_ABI_VERSION || ops->start == NULL || ops->id == NULL) {
+    if (ops == NULL || ops->size < sizeof(purr_shell_ops_t) || ops->abi_version < PURR_SHELL_ABI_MIN || ops->abi_version > PURR_SHELL_ABI_VERSION || ops->start == NULL || ops->id == NULL) {
         ESP_LOGW("shell", "%s: the entry point gave no usable ops table", path);
         module_unmap(exec_ptr);
         free(databuf);

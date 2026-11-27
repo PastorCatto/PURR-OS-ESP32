@@ -112,6 +112,11 @@ static void test_another_abi_or_not_a_shell_or_a_short_file_is_refused(void)
 {
     purr_shellhdr_t h;
     CHECK_EQ(purr_shellhdr_parse(shell_fixture, sizeof(shell_fixture), FIXTURE_ABI + 1, &h), PURR_SHELLHDR_BAD_ABI);
+    /* a kernel one level up still takes the older shell (compatibility mode); two levels up, or a shell from the future, it does not */
+    CHECK_EQ(purr_shellhdr_parse_range(shell_fixture, sizeof(shell_fixture), FIXTURE_ABI, FIXTURE_ABI + 1, &h), PURR_SHELLHDR_OK);
+    CHECK_EQ(h.abi_version, (uint32_t)FIXTURE_ABI);
+    CHECK_EQ(purr_shellhdr_parse_range(shell_fixture, sizeof(shell_fixture), FIXTURE_ABI + 1, FIXTURE_ABI + 2, &h), PURR_SHELLHDR_BAD_ABI);
+    CHECK_EQ(purr_shellhdr_parse_range(shell_fixture, sizeof(shell_fixture), FIXTURE_ABI - 1, FIXTURE_ABI - 1, &h), PURR_SHELLHDR_BAD_ABI);
     uint8_t bad[sizeof(shell_fixture)];
     memcpy(bad, shell_fixture, sizeof(bad));
     bad[0] ^= 0xFF;

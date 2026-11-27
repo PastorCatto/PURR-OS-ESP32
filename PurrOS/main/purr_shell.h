@@ -37,6 +37,10 @@ esp_err_t purr_shell_refresh_apps(void);
 
 /* The running shell's id: "android" for the built-in one, the module's id otherwise. */
 const char *purr_shell_name(void);
+/* The UI ABI level the running shell was built for (the built-in one: the kernel's own), and whether it is below the kernel's: compatibility mode, in which
+ * the features of the newer level (apps with their own UI, the new catcalls) stay off. */
+int purr_shell_abi_level(void);
+int purr_shell_compat_mode(void);
 
 /* Reads /ui/active-shell.conf and, if it names an installed shell, loads it (verifying its signature) and makes its skin the theme's. Call once at start-up,
  * after the file system is up and before the theme and the pictures are set up. If the shell cannot be loaded, or the last starts did not get as far as showing
