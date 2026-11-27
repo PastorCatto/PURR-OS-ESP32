@@ -19,6 +19,7 @@
 #include "purr_ui_service.h"
 #else
 #include "driver/gpio.h"
+#include "esp_wifi.h"
 #include "purr_board.h"
 #include "purr_console.h"
 #endif
@@ -293,6 +294,7 @@ static void link_task(void *arg)
 #if !CONFIG_PURR_BOARD_COLOR_LCD
         if (s_setup_want && !s_setup_applied) {
             s_ops->option(s_h, PURR_LINK_OPT_SETUP, 1);
+            esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);     /* the channel setup is found on: a node and the device that sets it up meet on channel 1, not on a router's */
             s_setup_applied = 1;
         }
 #endif

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -146,6 +147,9 @@ static void wizard(const uint8_t id[8], const char *device)
 
 void mini_setup_run(void)
 {
+    /* A node waiting for setup is on channel 1 (it has no router): this Mini joins it there. Joined to a router, its radio would sit on the router's channel and never hear it. */
+    mini_wifi_disconnect();
+    esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
     for (;;) {
         purr_link_peer_t nodes[7];
         int n = mini_px_setup_nodes(nodes, 7);

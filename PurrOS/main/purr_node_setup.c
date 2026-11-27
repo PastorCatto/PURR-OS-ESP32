@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 
 #include "login.h"
 #include "purr_link.h"
@@ -76,6 +77,16 @@ void purr_node_setup_poll(void)
         esp_restart();
     }
     s_node.open = purr_link_setup_active() && !purr_login_node_is_set_up();
+    static int64_t last_diag;
+    if (esp_timer_get_time() - last_diag > 10000000) {                  /* every ten seconds: the radio channel and who is heard (found on the bench: a setup beacon nobody sees) */
+        last_diag = esp_timer_get_time();
+        uint8_t pc = 0;
+        wifi_second_chan_t sc;
+        esp_wifi_get_channel(&pc, &sc);
+        purr_link_peer_t all[8];
+        int heard = purr_link_nearby(all, 8);
+        ESP_LOGI(TAG, "channel %u, %d device(s) heard, setup mode %d", (unsigned)pc, heard, purr_link_setup_active());
+    }
     purr_link_peer_t pr[4];
     int n = purr_link_paired(pr, 4);
     int up = 0;
