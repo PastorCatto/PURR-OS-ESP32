@@ -1,4 +1,4 @@
-# The look every UI falls back to: a list of threads, a thread, a place to write.
+# The look every UI falls back to: the threads, a thread, one message, the people to write to, a place to write.
 
 [screen.home]
 kind = "list"
@@ -10,16 +10,30 @@ row_badge = "{unread}"
 row_value = "{when}"
 row_icon = "{avatar}"
 tap = "open:thread?thread={id}"
-actions = ["mark_read"]
+links = ["New message|open:people"]
 
 [screen.thread]
 kind = "list"
 title = "Conversation"
 source = "messages"
-row_title = "{from}"
-row_sub = "{text}"
+row_title = "{from}: {text}"
 row_value = "{when}"
+tap = "open:msg?thread={thread}&id={id}"
+links = ["Write|open:compose?thread={thread}"]
 back = "Messages"
+
+[screen.msg]
+kind = "detail"
+title = "Message"
+source = "message"
+
+[screen.people]
+kind = "list"
+title = "New message"
+source = "people"
+row_title = "{name}"
+row_value = "{svcname}"
+tap = "open:compose?svc={svc}&peer={addr}&name={name}"
 
 [screen.compose]
 kind = "compose"

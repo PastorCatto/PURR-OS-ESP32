@@ -2,8 +2,8 @@
  * one per UI profile ("default", "ipod", "ipod-mini", ...), and the shell that runs paints the screens in its own look. The description is compiled at build time by purrstrap (scripts/uidesc.py)
  * into the small binary below and compiled into the app; this file is the reader (bounds-checked: a damaged blob is refused, never trusted) and the template expander. Plain C, no libc beyond string.h.
  *
- * Layout (little endian): header {magic 'PUID', version u16, screens u16, strings offset u32, strings size u32}, then one 28 byte record per screen:
- *   id u16, kind u8, flags u8, then twelve string offsets (u16, 0xFFFF = none): title source row_title row_sub row_badge row_icon row_value tap actions send hint back
+ * Layout (little endian): header {magic 'PUID', version u16, screens u16, strings offset u32, strings size u32}, then one 30 byte record per screen:
+ *   id u16, kind u8, flags u8, then thirteen string offsets (u16, 0xFFFF = none): title source row_title row_sub row_badge row_icon row_value tap actions send hint back links
  * and the string table (NUL terminated strings). A template is text with {field} marks that the shell fills from a record the app's view gave. */
 #ifndef PURR_UIDESC_H
 #define PURR_UIDESC_H
@@ -18,7 +18,7 @@ extern "C" {
 #define PURR_UID_MAGIC    0x44495550u        /* "PUID" */
 #define PURR_UID_VERSION  1
 #define PURR_UID_HDR      16
-#define PURR_UID_REC      28
+#define PURR_UID_REC      30
 #define PURR_UID_NONE     0xFFFF
 #define PURR_UID_MAX_SCREENS 32
 
@@ -43,7 +43,7 @@ typedef struct {
 typedef struct {
     const char *id;
     uint8_t kind, flags;
-    const char *title, *source, *row_title, *row_sub, *row_badge, *row_icon, *row_value, *tap, *actions, *send, *hint, *back;   /* NULL when the description has none */
+    const char *title, *source, *row_title, *row_sub, *row_badge, *row_icon, *row_value, *tap, *actions, *send, *hint, *back, *links;   /* NULL when the description has none; links is "Label|tap;Label|tap": rows after the list */
 } purr_uid_screen_t;
 
 int purr_uid_open(purr_uid_t *d, const uint8_t *blob, uint32_t n);

@@ -15,12 +15,12 @@ import tomllib
 MAGIC = 0x44495550
 VERSION = 1
 HDR = 16
-REC = 28
+REC = 30
 NONE = 0xFFFF
 MAX_SCREENS = 32
 KINDS = {"list": 1, "detail": 2, "compose": 3}
 # the twelve string fields of a screen record, in the order the reader expects them
-FIELDS = ("title", "source", "row_title", "row_sub", "row_badge", "row_icon", "row_value", "tap", "actions", "send", "hint", "back")
+FIELDS = ("title", "source", "row_title", "row_sub", "row_badge", "row_icon", "row_value", "tap", "actions", "send", "hint", "back", "links")
 TEMPLATE_FIELDS = ("title", "row_title", "row_sub", "row_badge", "row_icon", "row_value", "hint", "back")
 
 
@@ -124,6 +124,16 @@ def check_profile(views, actions, doc, profile):
         for a in s.get("actions", []):
             if a not in actions:
                 errs.append("%s: actions names %r, which is not a declared action" % (where, a))
+        for link in s.get("links", []):
+            label, _, ltap = str(link).partition("|")
+            lk, _, lrest = ltap.partition(":")
+            lt = lrest.split("?")[0]
+            if not label or lk not in ("open", "action"):
+                errs.append("%s: link %r must be \"Label|open:screen\" or \"Label|action:id\"" % (where, link))
+            elif lk == "open" and lt not in screens:
+                errs.append("%s: link %r opens %r, which is not a screen" % (where, label, lt))
+            elif lk == "action" and lt not in actions:
+                errs.append("%s: link %r runs %r, which is not a declared action" % (where, label, lt))
         if kind == "compose":
             if s.get("send") not in actions:
                 errs.append("%s: a compose screen needs send = a declared action" % where)
@@ -156,8 +166,10 @@ def compile_profile(views, actions, doc, profile):
             v = s.get(f)
             if f == "actions" and v is not None:
                 v = ",".join(v)
+            if f == "links" and v is not None:
+                v = ";".join(v)
             vals.append(intern(None if v is None else str(v)))
-        recs += struct.pack("<HBB12H", intern(sid), KINDS[s.get("kind", "list")], 0, *vals)
+        recs += struct.pack("<HBB13H", intern(sid), KINDS[s.get("kind", "list")], 0, *vals)
     if len(table) >= NONE:
         raise UiDescError("%s: the strings are too long (%d bytes)" % (profile, len(table)))
     soff = HDR + len(recs)

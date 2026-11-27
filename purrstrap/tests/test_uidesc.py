@@ -25,9 +25,14 @@ class CompileTests(unittest.TestCase):
         blobs = uidesc.compile_project(VIEWS, {"default": DEFAULT, "ipod": IPOD})
         self.assertEqual(sorted(blobs), ["default", "ipod"])
         magic, ver, n, soff, ssize = struct.unpack_from("<IHHII", blobs["default"], 0)
-        self.assertEqual((magic, ver, n), (uidesc.MAGIC, 1, 3))
+        self.assertEqual((magic, ver, n), (uidesc.MAGIC, 1, 5))
         self.assertEqual(len(blobs["default"]), soff + ssize)
         self.assertEqual(soff, uidesc.HDR + n * uidesc.REC)
+
+    def test_a_link_must_open_a_real_screen_or_run_a_real_action(self):
+        self.assertIn("not a screen", problems(DEFAULT.replace("New message|open:people", "New message|open:nowhere")))
+        self.assertIn("not a declared action", problems(DEFAULT.replace("New message|open:people", "Boom|action:explode")))
+        self.assertIn("must be", problems(DEFAULT.replace("New message|open:people", "no bar here")))
 
     def test_home_is_the_first_screen(self):
         blob = uidesc.compile_project(VIEWS, {"p": DEFAULT.replace("[screen.home]", "[screen.zero]\nkind = \"compose\"\nsend = \"send\"\n\n[screen.home]")})["p"]

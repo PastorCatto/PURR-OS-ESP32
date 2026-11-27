@@ -60,8 +60,8 @@ int purr_uid_screen(const purr_uid_t *d, int i, purr_uid_screen_t *out)
     out->id = str_at(d, rd16(r), &bad);
     out->kind = r[2];
     out->flags = r[3];
-    const char **dst[12] = {&out->title, &out->source, &out->row_title, &out->row_sub, &out->row_badge, &out->row_icon, &out->row_value, &out->tap, &out->actions, &out->send, &out->hint, &out->back};
-    for (int k = 0; k < 12; k++) {
+    const char **dst[13] = {&out->title, &out->source, &out->row_title, &out->row_sub, &out->row_badge, &out->row_icon, &out->row_value, &out->tap, &out->actions, &out->send, &out->hint, &out->back, &out->links};
+    for (int k = 0; k < 13; k++) {
         *dst[k] = str_at(d, rd16(r + 4 + 2 * k), &bad);
     }
     if (bad == 0 && out->id == NULL) {

@@ -5,13 +5,17 @@ fields = ["id", "name", "last", "unread", "when", "avatar"]
 
 [view.messages]
 args = ["thread"]
-fields = ["id", "from", "text", "when", "mine"]
+fields = ["id", "from", "text", "when", "mine", "state"]
 
-[view.channels]
-fields = ["id", "name", "members"]
+[view.message]
+args = ["thread", "id"]
+fields = ["from", "text", "when", "status"]
+
+[view.people]
+fields = ["svc", "addr", "name", "svcname"]
 
 [action.send]
-args = ["thread", "text"]
+args = ["thread", "svc", "peer", "name", "text"]
 
 [action.mark_read]
 args = ["thread"]

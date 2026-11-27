@@ -1,4 +1,4 @@
-# The iPod Video look (full PURR OS): names only on the rows, the time at the right, the unread count as a badge; a compose screen with the keyboard's Enter to send.
+# The iPod Video look: names on the rows, the time and the unread count at the right; "New message" and "Write" are rows at the top.
 
 [screen.home]
 kind = "list"
@@ -9,18 +9,33 @@ row_badge = "{unread}"
 row_value = "{when}"
 row_icon = "{avatar}"
 tap = "open:thread?thread={id}"
+links = ["New message|open:people"]
 
 [screen.thread]
 kind = "list"
-title = "{thread}"
+title = "Conversation"
 source = "messages"
-row_title = "{from}"
-row_sub = "{text}"
+row_title = "{from}: {text}"
 row_value = "{when}"
+tap = "open:msg?thread={thread}&id={id}"
+links = ["Write|open:compose?thread={thread}"]
 back = "Messages"
+
+[screen.msg]
+kind = "detail"
+title = "Message"
+source = "message"
+
+[screen.people]
+kind = "list"
+title = "New message"
+source = "people"
+row_title = "{name}"
+row_value = "{svcname}"
+tap = "open:compose?svc={svc}&peer={addr}&name={name}"
 
 [screen.compose]
 kind = "compose"
-title = "New message"
+title = "Write"
 hint = "Message"
 send = "send"

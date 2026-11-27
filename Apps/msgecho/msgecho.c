@@ -57,6 +57,9 @@ NO_OPT static void try_register(void)
     if (id > 0) {
         s_registered = 1;
         mq->service_online(1);
+        if (mq->version >= 2 && mq->peers_set != NULL) {
+            mq->peers_set("echo-bot", "Echo bot");           /* a person to write to: "New message" lists it */
+        }
         say("Running. Send it a message from Messages.");
         mq->incoming("echo-bot", "Echo bot", "Hello. Send me anything and I will say it back.", NULL);
     } else if (id == PURR_MSGCC_ASK) {

@@ -520,6 +520,10 @@ static void page_begin(const char *title, int list_w)
     lv_obj_set_size(s_body, w, h - HDR_H);
     lv_obj_set_pos(s_body, 0, HDR_H);
     lv_group_remove_all_objs(s_group);
+    lv_indev_t *kb = purr_lvgl_keypad();
+    if (kb != NULL && s_depth >= 0) {
+        lv_indev_set_group(kb, s_group);                 /* the keys are the shell's again (an app brought to the front for a permission question takes them) */
+    }
     lv_obj_clean(s_body);
     s_list = NULL;
     s_prev = s_prev_c = NULL;
@@ -1496,6 +1500,8 @@ static void open_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(100));                /* a v3 app is up a moment after the open */
         }
         if (purr_catrt_serves_views(name)) {                /* it draws nothing: the shell paints its description */
+            snprintf(line, sizeof(line), "focus %s", name);
+            purr_catrt_dispatch(line, out, sizeof(out));    /* in front, so that it may ask the user for a permission (a background app cannot) */
             snprintf(s_ap_app, sizeof(s_ap_app), "%s", name);
             purr_ui_service_run(ap_open_cb, NULL, NULL);
         }
@@ -1958,6 +1964,7 @@ static char s_ap_rec[AP_MAX][AP_REC];
 static int s_ap_n, s_ap_gen;
 static volatile int s_ap_dirty;                          /* the app said a view changed: the screen asks again at the next tick */
 static lv_obj_t *s_ap_ta;
+static char s_ap_link[4][100];                            /* the taps of the link rows of the screen on show */
 
 static int line_get(const char *text, char sep, const char *name, char *out, size_t cap)
 {
@@ -2031,6 +2038,7 @@ static void ap_act_task(void *arg)
     ap_act_t *a = arg;
     char out[48];
     int rc = purr_catrt_view_action(s_ap_app, a->action, a->args, out, sizeof(out));
+    ESP_LOGI(TAG, "app action %s -> %d '%s'", a->action, rc, out);
     snprintf(s_srv_out, sizeof(s_srv_out), "%s", out[0] ? out : (rc == 0 ? "done" : "the app did not do it"));
     purr_ui_service_run(ap_act_done, a, NULL);
     vTaskDelete(NULL);
@@ -2038,6 +2046,7 @@ static void ap_act_task(void *arg)
 
 static void ap_run_action(const char *action, const char *args, int back_after)
 {
+    ESP_LOGI(TAG, "app action %s (%s) busy=%d", action, args, s_busy);
     if (s_busy) {
         return;
     }
@@ -2076,6 +2085,23 @@ static void ap_row_clicked(lv_event_t *e)
     }
 }
 
+static void ap_link_clicked(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    ap_ctx_t c = {NULL};
+    char tap[120], target[24], args[96];
+    if (i < 0 || i >= 4) {
+        return;
+    }
+    purr_uid_expand(s_ap_link[i], ap_field, &c, tap, sizeof(tap));
+    int k = purr_uid_tap(tap, target, sizeof(target), args, sizeof(args));
+    if (k == PURR_UID_TAP_OPEN) {
+        ap_open_screen(target, args);
+    } else if (k == PURR_UID_TAP_ACTION) {
+        ap_run_action(target, args, 0);
+    }
+}
+
 static void *ap_render_cb(void *arg)
 {
     int gen = (int)(intptr_t)arg;
@@ -2087,6 +2113,25 @@ static void *ap_render_cb(void *arg)
     lv_obj_clean(s_list);
     lv_group_remove_all_objs(s_group);
     s_nrows = 0;
+    if (s.links != NULL) {                                /* "Label|tap;Label|tap": rows above the list (New message, Write) */
+        const char *p = s.links;
+        for (int k = 0; k < 4 && *p; k++) {
+            const char *semi = strchr(p, ';');
+            size_t ll = semi != NULL ? (size_t)(semi - p) : strlen(p);
+            const char *bar = memchr(p, '|', ll);
+            if (bar != NULL) {
+                char label[32];
+                snprintf(label, sizeof(label), "%.*s", (int)((size_t)(bar - p) < sizeof(label) - 1 ? (size_t)(bar - p) : sizeof(label) - 1), p);
+                snprintf(s_ap_link[k], sizeof(s_ap_link[k]), "%.*s", (int)((ll - (size_t)(bar - p) - 1) < sizeof(s_ap_link[k]) - 1 ? (ll - (size_t)(bar - p) - 1) : sizeof(s_ap_link[k]) - 1), bar + 1);
+                add_row(label, NULL, 1, ap_link_clicked, (void *)(intptr_t)k);
+            }
+            if (semi == NULL) {
+                break;
+            }
+            p = semi + 1;
+        }
+    }
+    int links = s_nrows;
     for (int i = 0; i < s_ap_n; i++) {
         ap_ctx_t c = {s_ap_rec[i]};
         char title[64], value[40], badge[12], icon[32];
@@ -2117,7 +2162,7 @@ static void *ap_render_cb(void *arg)
         lv_obj_t *row = add_row_icon(title, icon[0] != '\0' ? icon : NULL, badge[0] != '\0' && strcmp(badge, "0") != 0 ? badge : value, s.tap != NULL, ap_row_clicked, (void *)(intptr_t)i);
         (void)row;
     }
-    if (s_nrows == 0) {
+    if (s_nrows == links) {
         add_strip("Nothing here yet");
     }
     focus_first();

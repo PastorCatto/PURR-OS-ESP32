@@ -33,6 +33,7 @@ int main(void)
     CHECK(strcmp(s.title, "Messages") == 0 && strcmp(s.source, "threads") == 0);
     CHECK(strcmp(s.row_title, "{name}") == 0 && strcmp(s.row_badge, "{unread}") == 0 && s.back == NULL);
     CHECK(strcmp(s.actions, "mark_read") == 0);
+    CHECK(s.links != NULL && strcmp(s.links, "New message|open:compose") == 0);
 
     CHECK(purr_uid_find(&d, "compose", &s) >= 0 && s.kind == PURR_UID_COMPOSE && strcmp(s.send, "send") == 0 && strcmp(s.hint, "Message") == 0);
     CHECK(purr_uid_find(&d, "thread", &s) >= 0 && strcmp(s.back, "Messages") == 0);
