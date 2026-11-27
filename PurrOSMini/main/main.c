@@ -19,6 +19,7 @@
 #include "mini_setup.h"
 #include "mini_touch.h"
 #include "mini_ui.h"
+#include "nvs.h"
 #include "mini_term.h"
 #include "mini_wm.h"
 #include "mini_wifi.h"
@@ -64,6 +65,33 @@ static void say_and_wait(const char *title, const char *l1, const char *l2)
     mini_ui_tap(&x, &y, 4000);
 }
 
+/* The desktop is a start of its own: MiniWin is started once per power-up (opening it a second time in the same run crashed). The iPod home sets this flag and restarts; the desktop's
+ * "Back to home screen" restarts again, with the flag already cleared, so a crash in the desktop lands on the home screen, never in a loop. */
+static void set_desktop_flag(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("mini", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "desktop", 1);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static bool take_desktop_flag(void)
+{
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open("mini", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_get_u8(h, "desktop", &v);
+        if (v != 0) {
+            nvs_set_u8(h, "desktop", 0);
+            nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    return v != 0;
+}
+
 void app_main(void)
 {
     esp_err_t e = nvs_flash_init();
@@ -104,6 +132,12 @@ void app_main(void)
     if (!mini_px_have_paired()) {
         mini_px_open_window(300);                                    /* nothing paired yet: a device may ask to pair for the first five minutes */
     }                                             /* the link: hosts in range, pairing, the sealed display stream */
+    if (take_desktop_flag()) {                                   /* started for the desktop: straight into MiniWin, and back to the home screen by a restart */
+        mini_mark_healthy();
+        join_saved();
+        mini_wm_run();
+        esp_restart();
+    }
     mini_ui_boot(100, NULL);
     vTaskDelay(pdMS_TO_TICKS(500));
     mini_mark_healthy();                                         /* the panel and Wi-Fi are up: this boot is a good one */
@@ -133,35 +167,55 @@ void app_main(void)
         }
         strip = NULL;
         switch (mini_ui_home(&info)) {
-        case MINI_HOME_DISPLAY: {
+        case MINI_HOME_VGPU: {
+            int mode = mini_ui_vgpu(info.host);
+            if (mode == MINI_GPU_APPS) {
+                say_and_wait("Mirrored apps", "Coming soon", "the apps of your host, drawn on this screen");
+                break;
+            }
+            if (mode != MINI_GPU_SECOND) {
+                break;
+            }
             if (!mini_wifi_up() && !join_saved() && !choose_network()) {
                 strip = "Choose a Wi-Fi network first.";
                 break;
             }
-            int r = mini_link_search();
+            int r = mini_link_search();                              /* the host's screen, here (today the same picture; a separate second display needs the protocol's extend mode) */
             if (r == MINI_LINK_LOST) {
                 strip = "The host went away.";
             }
             break;
         }
-        case MINI_HOME_APPS:
-            say_and_wait("Apps", "Coming soon", "apps from your host, drawn on this screen");
+        case MINI_HOME_PHOTOS:
+            say_and_wait("Photos", "Coming soon", "pictures from the SD card");
             break;
-        case MINI_HOME_PDA:
-            mini_wm_run();                                  /* straight into the MiniWin desktop; its Start menu has "Back to home screen" */
+        case MINI_HOME_MUSIC:
+            say_and_wait("Music", "Coming soon", "a placeholder for now");
             break;
-        case MINI_HOME_WIFI:
-            mini_wifi_disconnect();
-            choose_network();
+        case MINI_HOME_VIDEO:
+            say_and_wait("Video", "Coming soon", "a placeholder for now");
+            break;
+        case MINI_HOME_DESKTOP:
+            mini_ui_status("Desktop", "Restarting into the desktop", "Start > Back to home screen returns");
+            vTaskDelay(pdMS_TO_TICKS(900));
+            set_desktop_flag();                                      /* the desktop is a start of its own: the window manager is not started twice in one run */
+            esp_restart();
             break;
         case MINI_HOME_SETTINGS:
             switch (mini_ui_settings(mini_px_have_paired())) {
+            case MINI_SET_WIFI:
+                mini_wifi_disconnect();
+                choose_network();
+                break;
             case MINI_SET_FORGET:
                 mini_px_forget_all();
                 strip = "Paired devices forgotten.";
                 break;
             case MINI_SET_CAL:
                 mini_ui_calibrate();
+                break;
+            case MINI_SET_TOUCHTEST:
+                mini_ui_touch_test();
                 break;
             case MINI_SET_ABOUT: {
                 char mem[40];

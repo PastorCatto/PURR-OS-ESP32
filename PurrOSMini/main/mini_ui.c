@@ -357,7 +357,7 @@ void mini_ui_calibrate(void)
 
 /* ---------------------------------------------------------------- the main menu and the searching screen */
 
-#define HOME_ROW_H 38
+#define HOME_ROW_H 32
 #define HOME_STRIP_H 18
 
 /* three bars of rising height, filled when the network is up */
@@ -376,7 +376,7 @@ static void menu_bar(const mini_home_t *info)
     mini_fill(0, BAR_H - 1, MINI_W, 1, MINI_HAIR);
     uint16_t bg = mini_mix(MINI_SILVER0, MINI_SILVER1, 100);
     wifi_bars(8, 3, info->wifi != NULL);
-    mini_draw_text_in(70, 2, MINI_W - 140, 1, &mini_font_row, "PURR OS", MINI_INK, bg);
+    mini_draw_text_in(70, 2, MINI_W - 140, 1, &mini_font_row, "PURR OS Mini", MINI_INK, bg);
     if (info->host != NULL) {
         char t[24];
         snprintf(t, sizeof(t), "%.14s", info->host);
@@ -386,29 +386,32 @@ static void menu_bar(const mini_home_t *info)
     }
 }
 
-static const char *k_home_name[5] = {"Virtual display", "Apps", "Mini PDA", "Wi-Fi", "Settings"};
+static const char *k_home_name[6] = {"VirtualGPU", "Photos", "Music", "Video", "Settings", "Reboot to desktop"};
 
 static void home_sub(int i, const mini_home_t *info, char *out, size_t cap)
 {
     switch (i) {
     case 0:
         if (info->host != NULL) {
-            snprintf(out, cap, "mirror the screen of %.18s", info->host);
+            snprintf(out, cap, "%.20s: second display or mirrored apps", info->host);
         } else {
             snprintf(out, cap, "find a host and pair with it");
         }
         break;
     case 1:
-        snprintf(out, cap, info->host != NULL ? "apps from %.18s, drawn here" : "pair a host first", info->host);
+        snprintf(out, cap, "pictures");
         break;
     case 2:
-        snprintf(out, cap, "a desktop with remote setup for other devices");
+        snprintf(out, cap, "coming soon");
         break;
     case 3:
-        snprintf(out, cap, info->wifi != NULL ? "%.24s, connected" : "choose a network", info->wifi);
+        snprintf(out, cap, "coming soon");
+        break;
+    case 4:
+        snprintf(out, cap, info->wifi != NULL ? "Wi-Fi: %.20s, paired devices, touch" : "Wi-Fi, paired devices, touch", info->wifi);
         break;
     default:
-        snprintf(out, cap, "paired devices, touch panel, about");
+        snprintf(out, cap, "the desktop: windows, remote setup, server tools");
         break;
     }
 }
@@ -416,7 +419,7 @@ static void home_sub(int i, const mini_home_t *info, char *out, size_t cap)
 static void home_row(int top, int i, const mini_home_t *info, int selected)
 {
     int y = top + i * HOME_ROW_H;
-    bool grey = (i == 1 && info->host == NULL);
+    bool grey = false;
     char sub[64];
     home_sub(i, info, sub, sizeof(sub));
     uint16_t bg = MINI_WHITE;
@@ -429,9 +432,9 @@ static void home_row(int top, int i, const mini_home_t *info, int selected)
     mini_fill(0, y + HOME_ROW_H - 1, MINI_W, 1, selected ? MINI_ACCENT_DARK : MINI_HAIR);
     uint16_t fg = selected ? MINI_WHITE : (grey ? MINI_EDGE : MINI_INK);
     uint16_t dim = selected ? MINI_WHITE : (grey ? MINI_EDGE : MINI_DIM);
-    mini_draw_text_in(12, y + 3, MINI_W - 40, 0, &mini_font_row, k_home_name[i], fg, bg);
-    mini_draw_text_in(12, y + 21, MINI_W - 40, 0, &mini_font_small, sub, dim, bg);
-    mini_draw_text_in(MINI_W - 24, y + 9, 16, 0, &mini_font_row, ">", dim, bg);
+    mini_draw_text_in(12, y + 1, MINI_W - 40, 0, &mini_font_row, k_home_name[i], fg, bg);
+    mini_draw_text_in(12, y + 18, MINI_W - 40, 0, &mini_font_small, sub, dim, bg);
+    mini_draw_text_in(MINI_W - 24, y + 7, 16, 0, &mini_font_row, ">", dim, bg);
 }
 
 int mini_ui_home(const mini_home_t *info)
@@ -445,7 +448,7 @@ int mini_ui_home(const mini_home_t *info)
         mini_draw_text_in(10, top + 2, MINI_W - 20, 0, &mini_font_small, info->strip, MINI_INK, sb);
         top += HOME_STRIP_H;
     }
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         home_row(top, i, info, 0);
     }
     for (;;) {
@@ -455,13 +458,7 @@ int mini_ui_home(const mini_home_t *info)
             return MINI_HOME_NONE;
         }
         int i = (y - top) / HOME_ROW_H;
-        if (y < top || i < 0 || i > 4) {
-            continue;
-        }
-        if (i == 1 && info->host == NULL) {                      /* a greyed row: a short flash, and the menu stays */
-            home_row(top, 1, info, 1);
-            vTaskDelay(pdMS_TO_TICKS(120));
-            home_row(top, 1, info, 0);
+        if (y < top || i < 0 || i > 5) {
             continue;
         }
         home_row(top, i, info, 1);
@@ -472,17 +469,17 @@ int mini_ui_home(const mini_home_t *info)
 
 int mini_ui_settings(bool have_paired)
 {
-    static const char *name[3] = {"Forget paired devices", "Touch calibration", "About PURR OS Mini"};
-    static const char *sub[3] = {"this Mini will pair again from scratch", "map the touch panel again", "version and memory"};
+    static const char *name[5] = {"Wi-Fi", "Forget paired devices", "Touch calibration", "Touch test", "About PURR OS Mini"};
+    static const char *sub[5] = {"choose a network", "this Mini will pair again from scratch", "map the touch panel again", "see where each touch lands", "version and memory"};
     mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
     bar("Settings");
-    for (int i = 0; i < 3; i++) {
-        int y = BAR_H + i * HOME_ROW_H;
-        bool grey = i == 0 && !have_paired;
-        mini_fill(0, y + HOME_ROW_H - 1, MINI_W, 1, MINI_HAIR);
-        mini_draw_text_in(12, y + 3, MINI_W - 40, 0, &mini_font_row, name[i], grey ? MINI_EDGE : MINI_INK, MINI_WHITE);
-        mini_draw_text_in(12, y + 21, MINI_W - 40, 0, &mini_font_small, sub[i], grey ? MINI_EDGE : MINI_DIM, MINI_WHITE);
-        mini_draw_text_in(MINI_W - 24, y + 9, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
+    for (int i = 0; i < 5; i++) {
+        int y = BAR_H + i * 34;
+        bool grey = i == 1 && !have_paired;
+        mini_fill(0, y + 33, MINI_W, 1, MINI_HAIR);
+        mini_draw_text_in(12, y + 1, MINI_W - 40, 0, &mini_font_row, name[i], grey ? MINI_EDGE : MINI_INK, MINI_WHITE);
+        mini_draw_text_in(12, y + 18, MINI_W - 40, 0, &mini_font_small, sub[i], grey ? MINI_EDGE : MINI_DIM, MINI_WHITE);
+        mini_draw_text_in(MINI_W - 24, y + 7, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
     }
     button(MINI_W / 2 - 60, 120, "Back");
     for (;;) {
@@ -491,16 +488,81 @@ int mini_ui_settings(bool have_paired)
         if (y >= BTN_Y || y < BAR_H) {
             return MINI_SET_BACK;
         }
-        int i = (y - BAR_H) / HOME_ROW_H;
-        if (i >= 0 && i < 3 && !(i == 0 && !have_paired)) {
+        int i = (y - BAR_H) / 34;
+        if (i >= 0 && i < 5 && !(i == 1 && !have_paired)) {
             return i;
         }
     }
 }
 
+/* The two ways to use the virtual GPU: a second display of its own, or the apps of the host mirrored here. Returns MINI_GPU_* or MINI_GPU_BACK. */
+int mini_ui_vgpu(const char *host)
+{
+    static const char *name[2] = {"Second display", "Mirrored apps"};
+    char sub0[48];
+    snprintf(sub0, sizeof(sub0), "%.20s as a standalone display", host != NULL ? host : "a host");
+    const char *sub[2] = {sub0, "pick an app of the host, drawn here"};
+    mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
+    bar("VirtualGPU");
+    for (int i = 0; i < 2; i++) {
+        int y = BAR_H + i * 40;
+        mini_fill(0, y + 39, MINI_W, 1, MINI_HAIR);
+        mini_draw_text_in(12, y + 4, MINI_W - 40, 0, &mini_font_row, name[i], MINI_INK, MINI_WHITE);
+        mini_draw_text_in(12, y + 22, MINI_W - 40, 0, &mini_font_small, sub[i], MINI_DIM, MINI_WHITE);
+        mini_draw_text_in(MINI_W - 24, y + 10, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
+    }
+    button(MINI_W / 2 - 60, 120, "Back");
+    for (;;) {
+        int x, y;
+        tap_irq(&x, &y, 0);
+        if (y >= BTN_Y || y < BAR_H) {
+            return MINI_GPU_BACK;
+        }
+        int i = (y - BAR_H) / 40;
+        if (i >= 0 && i < 2) {
+            return i;
+        }
+    }
+}
+
+/* Where each touch lands: a dot at the calibrated point and the numbers, for finding a part of the panel that answers wrongly. Done leaves. */
+void mini_ui_touch_test(void)
+{
+    mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
+    for (int gx = 40; gx < MINI_W; gx += 40) {
+        mini_fill(gx, 0, 1, MINI_H, MINI_HAIR);
+    }
+    for (int gy = 40; gy < MINI_H; gy += 40) {
+        mini_fill(0, gy, MINI_W, 1, MINI_HAIR);
+    }
+    bar("Touch test");
+    button(MINI_W - 90, 80, "Done");
+    bool was_down = false;
+    for (;;) {
+        mini_touch_t t;
+        mini_touch_read(&t);
+        if (t.down) {
+            if (t.x >= MINI_W - 90 && t.y >= BTN_Y) {
+                return;
+            }
+            bool raw_down;
+            int rx, ry;
+            mini_touch_read_raw(&raw_down, &rx, &ry);
+            char line[64];
+            snprintf(line, sizeof(line), "touch %3d,%3d   raw %3d,%3d", t.x, t.y, rx, ry);
+            mini_draw_text_in(8, 26, 250, 0, &mini_font_small, line, MINI_INK, MINI_WHITE);
+            mini_fill(t.x - 3, t.y - 3, 7, 7, MINI_ACCENT);
+            was_down = true;
+        } else if (was_down) {
+            was_down = false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(15));
+    }
+}
+
 void mini_ui_search(const char *line1, const char *line2)
 {
-    mini_ui_status("Virtual display", line1, line2);
+    mini_ui_status("VirtualGPU", line1, line2);
     mini_fill_gradient(100, 190, 120, 32, MINI_KEY0, MINI_KEY1);
     mini_frame(100, 190, 120, 32, MINI_EDGE);
     mini_draw_text_in(101, 197, 118, 1, &mini_font_row, "Cancel", MINI_INK, mini_mix(MINI_KEY0, MINI_KEY1, 128));

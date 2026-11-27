@@ -24,11 +24,12 @@ bool mini_ui_tap(int *x, int *y, int timeout_ms);
 /* The main menu (plan1.md, "Mini main menu"): a status bar (Wi-Fi bars, the title, the paired host), an optional one-line strip, and the iPod list. Apps is greyed until a host is paired.
  * Returns the row tapped (a greyed row is refused with a short flash and the menu stays). */
 #define MINI_HOME_NONE -1               /* something took over the screen: draw the menu again */
-#define MINI_HOME_DISPLAY 0
-#define MINI_HOME_APPS 1
-#define MINI_HOME_PDA 2
-#define MINI_HOME_WIFI 3
+#define MINI_HOME_VGPU 0
+#define MINI_HOME_PHOTOS 1
+#define MINI_HOME_MUSIC 2
+#define MINI_HOME_VIDEO 3
 #define MINI_HOME_SETTINGS 4
+#define MINI_HOME_DESKTOP 5            /* reboots into the desktop (MiniWin) */
 typedef struct {
     const char *strip;              /* one line under the bar ("Reconnecting to PURR-3F2A..."), NULL for none */
     const char *host;               /* the paired host's name for the bar and the rows, NULL if none is paired */
@@ -38,10 +39,18 @@ typedef struct {
 int mini_ui_home(const mini_home_t *info);
 
 /* Settings: Forget paired devices, Touch calibration, About. Returns MINI_SET_*, or MINI_SET_BACK. */
-#define MINI_SET_FORGET 0
-#define MINI_SET_CAL 1
-#define MINI_SET_ABOUT 2
+#define MINI_SET_WIFI 0
+#define MINI_SET_FORGET 1
+#define MINI_SET_CAL 2
+#define MINI_SET_TOUCHTEST 3
+#define MINI_SET_ABOUT 4
 #define MINI_SET_BACK -1
+/* The VirtualGPU's two modes (an extra screen between the home and the link). */
+#define MINI_GPU_SECOND 0
+#define MINI_GPU_APPS 1
+#define MINI_GPU_BACK -1
+int mini_ui_vgpu(const char *host);
+void mini_ui_touch_test(void);
 int mini_ui_settings(bool have_paired);
 
 /* While the main menu, the host list or Settings wait for a tap, this is asked about every 200 ms; if it returns 1 it has taken over the screen (the pairing question), and the menu is drawn again. */
