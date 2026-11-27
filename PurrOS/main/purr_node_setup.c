@@ -76,7 +76,13 @@ void purr_node_setup_poll(void)
     if (s_restart_at != 0 && esp_timer_get_time() > s_restart_at) {
         esp_restart();
     }
-    s_node.open = purr_link_setup_active() && !purr_login_node_is_set_up();
+    /* Open while the node is not set up, and for the rest of this setup once it has started: the account step makes the node "set up", and the steps after it (the Wi-Fi network, the
+     * install, done) must still be taken (found on the bench: the node refused every command after the account). It closes for good at the restart. */
+    static int latched;
+    if (purr_link_setup_active() && !purr_login_node_is_set_up()) {
+        latched = 1;
+    }
+    s_node.open = purr_link_setup_active() && latched;
     static int64_t last_diag;
     if (esp_timer_get_time() - last_diag > 10000000) {                  /* every ten seconds: the radio channel and who is heard (found on the bench: a setup beacon nobody sees) */
         last_diag = esp_timer_get_time();
