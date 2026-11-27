@@ -633,6 +633,51 @@ typedef struct {
     int      (*count)(void);
 } purr_cc_contacts_t;
 
+
+/* -------------------------------------------------------------------- link */
+/* The proximity link (Modules/proximity, plan1.md "Pivot"): nearby devices, pairing, and messages on the channels of an encrypted session. What the system Settings used to hold now lives in an
+ * app (Nodes). A dangerous permission like `radio` ("link", Permissions/SPEC.md): the first call answers PURR_LINK_ASK until the user decides, then the app gets PURR_APPEV_PERM and calls again.
+ * The pairing question itself (the six digits both devices show) stays in the system. */
+#define PURR_LINK_OK      0
+#define PURR_LINK_BAD    -1
+#define PURR_LINK_DENIED -2
+#define PURR_LINK_ASK    -3
+#define PURR_LINK_NONE   -4     /* there is no proximity driver on this device */
+
+#define PURR_CC_LINK_ROLE_SETUP 0x20    /* the device asks to be set up (it has no account yet) */
+#define PURR_CC_LINK_CH_CONTROL  0
+#define PURR_CC_LINK_CH_TERMINAL 2      /* the shell frames of the remote shell (Modules/vdisplay/purr_rdterm.h) */
+#define PURR_CC_LINK_CH_SETUP    3      /* the remote setup messages (Modules/proximity/purr_px_setup.h) */
+#define PURR_CC_LINK_OPT_PAIR_WINDOW 3  /* seconds a stranger may be asked to pair (the user opened "pair a new device"); 0 closes it */
+
+typedef struct {
+    uint8_t id[8];
+    char name[17];
+    uint8_t roles;              /* PURR_CC_LINK_ROLE_* and the others of purr_prox.h */
+    uint8_t klass;
+    int8_t rssi;                /* dBm, smoothed; -127 when unknown */
+    uint8_t paired;
+    uint8_t close;              /* brought close, strong for a moment */
+    uint8_t online;             /* heard within the last few seconds */
+    uint8_t session;            /* a secure session is up */
+    uint8_t via;                /* 1 radio link, 2 network */
+    uint32_t ip;                /* 0 for a device heard only over the radio (a node) */
+} purr_cc_link_peer_t;
+
+typedef struct {
+    uint32_t version;                                                           /* 1 */
+    int  (*present)(void);                                                      /* 1 when the proximity driver is loaded */
+    int  (*self)(uint8_t id[8], char name[17]);                                 /* this device's id and name */
+    int  (*nearby)(purr_cc_link_peer_t *out, int max);                          /* devices heard lately, paired or not: how many (may be more than max), or < 0 */
+    int  (*paired)(purr_cc_link_peer_t *out, int max);                          /* the paired devices, heard or not */
+    int  (*pair)(const uint8_t id[8]);                                          /* starts pairing: the system shows the six digits; the device shows up as paired when it is done */
+    int  (*forget)(const uint8_t id[8]);                                        /* 1 if it was paired */
+    int  (*connect)(const uint8_t id[8]);                                       /* opens a secure session to a paired device; the peer's `session` flag says when it is up */
+    int  (*send)(const uint8_t id[8], int channel, const uint8_t *data, size_t len);   /* one message on a channel of a session that is up */
+    int  (*recv)(const uint8_t id[8], int *channel, uint8_t *buf, size_t cap);         /* one message (its length), 0 if none waits, < 0 on error */
+    int  (*option)(int opt, int value);
+} purr_cc_link_t;
+
 #ifdef __cplusplus
 }
 #endif

@@ -29,7 +29,8 @@ extern "C" {
 #define PURR_PERM_CONTACTS  7       /* "contacts": read and change the address book (Messaging/SPEC.md) */
 #define PURR_PERM_RADIO     8       /* "radio": ask for the LoRa radio lease (Messaging/SPEC.md section 4) */
 #define PURR_PERM_AUDIO     9       /* "audio": play sound and be the "now playing" source: the lock screen, the shell's playing screen and the buttons control it (the `media` catcall) */
-#define PURR_PERM_COUNT      10
+#define PURR_PERM_LINK      10      /* "link": find, pair with and talk to nearby devices over the proximity link (nodes, hosts, displays; a privacy choice: an app that does not ask cannot) */
+#define PURR_PERM_COUNT      11
 
 /* What the user has said about one permission of one app. */
 #define PURR_PERM_ASK    0          /* not decided: ask at first use */

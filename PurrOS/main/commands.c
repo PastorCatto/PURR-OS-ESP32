@@ -76,6 +76,9 @@
 #include "purr_catrt_power.h"
 #include "purr_catrt_media.h"
 #include "purr_catrt_radio.h"
+#if CONFIG_PURR_BOARD_COLOR_LCD
+#include "purr_catrt_link.h"
+#endif
 #include "purr_runtime.h"
 #include "purr_fs.h"
 #include "purr_kernel.h"
@@ -6238,6 +6241,9 @@ void purr_catrt_setup(purr_cli_t *cli)
     purr_catrt_power_init();
     purr_catrt_media_init();
     purr_catrt_radio_init();
+#if CONFIG_PURR_BOARD_COLOR_LCD
+    purr_catrt_link_init();                 /* the `link` catcall: the Nodes app (plan1.md "Pivot") */
+#endif
     esp_err_t e = purr_catrt_start(&plat);
     purr_cli_printf(cli, "apps: runtime %s\n", e == ESP_OK ? "up" : "did not start");
 }

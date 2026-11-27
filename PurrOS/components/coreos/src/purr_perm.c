@@ -17,6 +17,7 @@ static const struct {
     {"contacts", "read and change your contacts"},
     {"radio", "use the LoRa radio"},
     {"audio", "play sound and show what is playing on the lock screen"},
+    {"link", "find, pair with and talk to nearby devices"},
 };
 
 const char *purr_perm_name(int perm)
