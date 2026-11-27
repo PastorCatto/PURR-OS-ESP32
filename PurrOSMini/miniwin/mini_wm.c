@@ -73,13 +73,15 @@ static void new_button(mw_handle_t *h, mw_ui_button_data_t *d, int16_t x, int16_
     *h = mw_ui_button_add_new(x, y, parent, CTRL_FLAGS, d);
 }
 
+static void kb_open(const char *title, mw_handle_t owner, int secret);
+static void raised(const mw_gl_draw_info_t *d, int16_t x, int16_t y, int16_t w, int16_t h);
+static void sunken(const mw_gl_draw_info_t *d, int16_t x, int16_t y, int16_t w, int16_t h);
+
+/* text asked for with the on-screen keyboard (the bottom of the screen); a password is shown as stars */
 static void text_dialog(const char *title, const char *initial, mw_handle_t owner)
 {
-    static char t[24];
-    static char i[8];
-    snprintf(t, sizeof(t), "%s", title);
-    snprintf(i, sizeof(i), "%s", initial);
-    mw_create_window_dialog_text_entry(20, 14, t, i, false, owner);
+    (void)initial;
+    kb_open(title, owner, strcmp(title, "Password") == 0);
 }
 
 /* a bevelled rectangle's edges: raised (white top and left, dark bottom and right) or sunken (the other way round) */
@@ -110,6 +112,158 @@ static void put_text(const mw_gl_draw_info_t *di, mw_gl_font_t font, int16_t x, 
     mw_gl_set_fg_colour(fg);
     mw_gl_set_bg_transparency(MW_GL_BG_TRANSPARENT);
     mw_gl_string(di, x, y, s);
+}
+
+/* ================================================================ the on-screen keyboard: the lower part of the screen, big keys */
+
+#define KB_Y 100
+#define KB_H 140
+#define KB_FIELD_H 20
+#define KB_KEY_H 24
+#define KB_KEY_W 32
+#define KB_MAX 100
+#define KEY_BS '\b'
+#define KEY_SHIFT '\x01'
+
+static mw_handle_t s_kb_win, s_kb_owner;
+static char s_kb_buf[KB_MAX + 1], s_kb_title[24];
+static int s_kb_len, s_kb_shift, s_kb_sym, s_kb_secret;
+static volatile int s_kb_done;                      /* 1 OK, 2 Cancel: done in the main loop (the message goes to the owner, the window goes away) */
+static const char *const k_kb_lo[4] = {"1234567890", "qwertyuiop", "asdfghjkl\b", "\x01zxcvbnm,."};
+static const char *const k_kb_up[4] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL\b", "\x01ZXCVBNM,."};
+static const char *const k_kb_sy[4] = {"!@#$%^&*()", "-_=+[]{}\\|", ";:'\"<>/?~\b", "\x01`.,@#$-+*"};
+
+static void kb_key(const mw_gl_draw_info_t *d, int16_t x, int16_t y, int16_t w, const char *label, int pressed_look)
+{
+    raised(d, x, y, w, KB_KEY_H);
+    (void)pressed_look;
+    put_text(d, MW_GL_FONT_12, (int16_t)(x + w / 2 - (int16_t)strlen(label) * 3), (int16_t)(y + 6), label, MW_HAL_LCD_BLACK);
+}
+
+static void kb_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *d)
+{
+    (void)window_handle;
+    mw_gl_set_fill(MW_GL_FILL);
+    mw_gl_set_border(MW_GL_BORDER_OFF);
+    mw_gl_set_solid_fill_colour(W95_GREY);
+    mw_gl_rectangle(d, 0, 0, 320, KB_H);
+    mw_gl_set_fg_colour(W95_WHITE);
+    mw_gl_hline(d, 0, 319, 0);
+    mw_gl_set_solid_fill_colour(MW_HAL_LCD_WHITE);                /* the field: the title and what has been typed, the end of it */
+    mw_gl_rectangle(d, 2, 2, 316, KB_FIELD_H - 4);
+    sunken(d, 2, 2, 316, KB_FIELD_H - 4);
+    char shown[KB_MAX + 40];
+    int n = s_kb_len;
+    int first = n > 36 ? n - 36 : 0;
+    int k = snprintf(shown, sizeof(shown), "%s: ", s_kb_title);
+    for (int i = first; i < n && k < (int)sizeof(shown) - 2; i++) {
+        shown[k++] = s_kb_secret ? '*' : s_kb_buf[i];
+    }
+    shown[k++] = '_';
+    shown[k] = '\0';
+    put_text(d, MW_GL_FONT_9, 6, 7, shown, MW_HAL_LCD_BLACK);
+    const char *const *rows = s_kb_sym ? k_kb_sy : (s_kb_shift ? k_kb_up : k_kb_lo);
+    for (int r = 0; r < 4; r++) {
+        for (int c = 0; c < 10; c++) {
+            char ch = rows[r][c];
+            char lab[4] = {ch, 0, 0, 0};
+            if (ch == KEY_BS) {
+                snprintf(lab, sizeof(lab), "<-");
+            } else if (ch == KEY_SHIFT) {
+                snprintf(lab, sizeof(lab), s_kb_shift ? "ABC" : "abc");
+            }
+            kb_key(d, (int16_t)(c * KB_KEY_W), (int16_t)(KB_FIELD_H + r * KB_KEY_H), KB_KEY_W, lab, 0);
+        }
+    }
+    int16_t y4 = (int16_t)(KB_FIELD_H + 4 * KB_KEY_H);
+    kb_key(d, 0, y4, 2 * KB_KEY_W, s_kb_sym ? "abc" : "?123", 0);
+    kb_key(d, 2 * KB_KEY_W, y4, 4 * KB_KEY_W, "space", 0);
+    kb_key(d, 6 * KB_KEY_W, y4, 2 * KB_KEY_W, "Cancel", 0);
+    kb_key(d, 8 * KB_KEY_W, y4, 2 * KB_KEY_W, "OK", 0);
+}
+
+static void kb_message(const mw_message_t *m)
+{
+    if (m->message_id != MW_TOUCH_DOWN_MESSAGE) {
+        return;
+    }
+    int cx = (int)(m->message_data >> 16), cy = (int)(m->message_data & 0xFFFFu);
+    if (cy < KB_FIELD_H) {
+        return;
+    }
+    int row = (cy - KB_FIELD_H) / KB_KEY_H, col = cx / KB_KEY_W;
+    if (col > 9) {
+        col = 9;
+    }
+    if (row < 4) {
+        const char *const *rows = s_kb_sym ? k_kb_sy : (s_kb_shift ? k_kb_up : k_kb_lo);
+        char ch = rows[row][col];
+        if (ch == KEY_BS) {
+            if (s_kb_len > 0) {
+                s_kb_buf[--s_kb_len] = '\0';
+            }
+        } else if (ch == KEY_SHIFT) {
+            s_kb_shift = !s_kb_shift;
+        } else if (s_kb_len < KB_MAX) {
+            s_kb_buf[s_kb_len++] = ch;
+            s_kb_buf[s_kb_len] = '\0';
+            if (s_kb_shift && !s_kb_sym) {
+                s_kb_shift = 0;                               /* one capital, then back to lower case */
+            }
+        }
+    } else if (col < 2) {
+        s_kb_sym = !s_kb_sym;
+    } else if (col < 6) {
+        if (s_kb_len < KB_MAX) {
+            s_kb_buf[s_kb_len++] = ' ';
+            s_kb_buf[s_kb_len] = '\0';
+        }
+    } else if (col < 8) {
+        s_kb_done = 2;
+        return;
+    } else {
+        s_kb_done = 1;
+        return;
+    }
+    mw_paint_window_client(s_kb_win);
+}
+
+static void kb_open(const char *title, mw_handle_t owner, int secret)
+{
+    if (mw_is_window_handle_valid(s_kb_win)) {
+        return;
+    }
+    memset(s_kb_buf, 0, sizeof(s_kb_buf));
+    snprintf(s_kb_title, sizeof(s_kb_title), "%s", title);
+    s_kb_len = 0;
+    s_kb_shift = s_kb_sym = 0;
+    s_kb_secret = secret;
+    s_kb_owner = owner;
+    s_kb_done = 0;
+    mw_util_rect_t r;
+    mw_util_set_rect(&r, 0, KB_Y, 320, KB_H);
+    s_kb_win = mw_add_window(&r, "", kb_paint, kb_message, NULL, 0, MW_WINDOW_FLAG_IS_VISIBLE | MW_WINDOW_FLAG_TOUCH_FOCUS_AND_EVENT, NULL);
+    if (s_kb_win != MW_INVALID_HANDLE) {
+        mw_set_window_modal(s_kb_win, true);
+    }
+    mw_paint_all();
+}
+
+/* the main loop's half of it: the answer goes to the window that asked, and the keyboard goes away */
+static void kb_finish(void)
+{
+    int d = s_kb_done;
+    s_kb_done = 0;
+    if (mw_is_window_handle_valid(s_kb_owner)) {
+        mw_post_message(d == 1 ? MW_DIALOG_TEXT_ENTRY_OK_MESSAGE : MW_DIALOG_TEXT_ENTRY_CANCEL_MESSAGE, MW_UNUSED_MESSAGE_PARAMETER, s_kb_owner, 0,
+                        d == 1 ? (void *)s_kb_buf : NULL, MW_WINDOW_MESSAGE);
+    }
+    if (mw_is_window_handle_valid(s_kb_win)) {
+        mw_set_window_modal(s_kb_win, false);
+        mw_remove_window(s_kb_win);
+    }
+    s_kb_win = MW_INVALID_HANDLE;
+    mw_paint_all();
 }
 
 /* ================================================================ Terminal */
@@ -536,22 +690,112 @@ static void open_pref(void)
 
 /* ================================================================ Control Panel and Remote login */
 
-static mw_handle_t s_win_panel, s_panel_list, s_win_login, s_login_in, s_login_out;
-static mw_ui_list_box_data_t s_panel_d;
-static const mw_ui_list_box_entry s_panel_entries[4] = {{"Remote login to a server", NULL}, {"Wi-Fi network", NULL}, {"Touch calibration", NULL}, {"Paired devices and system", NULL}};
+static mw_handle_t s_win_panel, s_win_login, s_login_in, s_login_out, s_win_info;
 static mw_ui_button_data_t s_login_in_d, s_login_out_d;
+static const char *s_info_title = "";
+static const char *s_info_lines[6];
+
+/* The Control Panel's items: big icons in a grid (four across, three down), a label under each, a touch opens it. Actions are the numbers the main loop knows (10 and up). */
+#define PANEL_COLS 4
+#define PANEL_CELL_W 74
+#define PANEL_CELL_H 56
+#define PANEL_COUNT 9
+static const char *const k_panel_label[PANEL_COUNT] = {"Login", "Setup", "Wi-Fi", "Touch", "System", "Updates", "Drivers", "Packages", "About"};
+static const int k_panel_action[PANEL_COUNT] = {10, 15, 11, 12, 13, 16, 17, 18, 19};
+
+static void icon_art(const mw_gl_draw_info_t *di, int i, int16_t x, int16_t y);
+
+static void panel_art(const mw_gl_draw_info_t *di, int i, int16_t x, int16_t y)
+{
+    mw_gl_set_border(MW_GL_BORDER_OFF);
+    mw_gl_set_fill(MW_GL_FILL);
+    switch (i) {
+    case 0:                                                        /* Login: a terminal with a key */
+        icon_art(di, 0, x, y);
+        mw_gl_set_solid_fill_colour(MW_HAL_LCD_YELLOW);
+        mw_gl_rectangle(di, (int16_t)(x + 20), (int16_t)(y + 20), 12, 6);
+        mw_gl_rectangle(di, (int16_t)(x + 14), (int16_t)(y + 22), 7, 2);
+        break;
+    case 1:                                                        /* Setup: two devices and a link */
+        icon_art(di, 2, x, y);
+        break;
+    case 2:                                                        /* Wi-Fi */
+        icon_art(di, 1, x, y);
+        break;
+    case 3:                                                        /* Touch: a card with a crosshair */
+        mw_gl_set_solid_fill_colour(W95_GREY);
+        mw_gl_rectangle(di, x, y, 32, 30);
+        bevel(di, x, y, 32, 30, 1);
+        mw_gl_set_fg_colour(W95_NAVY);
+        mw_gl_hline(di, (int16_t)(x + 6), (int16_t)(x + 25), (int16_t)(y + 15));
+        mw_gl_vline(di, (int16_t)(x + 16), (int16_t)(y + 5), (int16_t)(y + 24));
+        mw_gl_set_solid_fill_colour(MW_HAL_LCD_RED);
+        mw_gl_rectangle(di, (int16_t)(x + 14), (int16_t)(y + 13), 5, 5);
+        break;
+    case 4:                                                        /* System: three sliders */
+        icon_art(di, 3, x, y);
+        break;
+    case 5:                                                        /* Updates: a green arrow down onto a tray */
+        mw_gl_set_solid_fill_colour(W95_GREY);
+        mw_gl_rectangle(di, x, y, 32, 30);
+        bevel(di, x, y, 32, 30, 1);
+        mw_gl_set_solid_fill_colour(MW_HAL_LCD_GREEN);
+        mw_gl_rectangle(di, (int16_t)(x + 13), (int16_t)(y + 4), 6, 12);
+        mw_gl_rectangle(di, (int16_t)(x + 9), (int16_t)(y + 14), 14, 3);
+        mw_gl_rectangle(di, (int16_t)(x + 11), (int16_t)(y + 17), 10, 3);
+        mw_gl_rectangle(di, (int16_t)(x + 13), (int16_t)(y + 20), 6, 2);
+        mw_gl_set_solid_fill_colour(W95_DARK);
+        mw_gl_rectangle(di, (int16_t)(x + 5), (int16_t)(y + 25), 22, 3);
+        break;
+    case 6:                                                        /* Drivers: a chip with pins */
+        mw_gl_set_solid_fill_colour(W95_DARK);
+        mw_gl_rectangle(di, (int16_t)(x + 7), (int16_t)(y + 5), 18, 20);
+        mw_gl_set_solid_fill_colour(W95_SHADOW);
+        for (int p = 0; p < 4; p++) {
+            mw_gl_rectangle(di, (int16_t)(x + 3), (int16_t)(y + 7 + p * 5), 4, 2);
+            mw_gl_rectangle(di, (int16_t)(x + 25), (int16_t)(y + 7 + p * 5), 4, 2);
+        }
+        mw_gl_set_solid_fill_colour(W95_WHITE);
+        mw_gl_rectangle(di, (int16_t)(x + 10), (int16_t)(y + 8), 3, 3);
+        break;
+    case 7:                                                        /* Packages: a box with a tape stripe */
+        mw_gl_set_solid_fill_colour(0xA06020);
+        mw_gl_rectangle(di, (int16_t)(x + 3), (int16_t)(y + 8), 26, 20);
+        mw_gl_set_solid_fill_colour(0xD0A060);
+        mw_gl_rectangle(di, (int16_t)(x + 13), (int16_t)(y + 8), 6, 20);
+        mw_gl_rectangle(di, (int16_t)(x + 3), (int16_t)(y + 8), 26, 4);
+        break;
+    default:                                                       /* About: a card with an i */
+        mw_gl_set_solid_fill_colour(W95_NAVY);
+        mw_gl_rectangle(di, x, y, 32, 30);
+        mw_gl_set_solid_fill_colour(W95_WHITE);
+        mw_gl_rectangle(di, (int16_t)(x + 14), (int16_t)(y + 12), 4, 12);
+        mw_gl_rectangle(di, (int16_t)(x + 14), (int16_t)(y + 6), 4, 4);
+        break;
+    }
+}
 
 static void panel_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
 {
     (void)window_handle;
     fill_client(di, W95_GREY);
-    put_text(di, MW_GL_FONT_9, 6, WIN_H - 62, "Advanced settings. Tap an item.", MW_HAL_LCD_BLACK);
+    for (int i = 0; i < PANEL_COUNT; i++) {
+        int16_t cx = (int16_t)((i % PANEL_COLS) * PANEL_CELL_W + 8), cy = (int16_t)((i / PANEL_COLS) * PANEL_CELL_H + 4);
+        panel_art(di, i, (int16_t)(cx + 10), cy);
+        int16_t tw = (int16_t)(strlen(k_panel_label[i]) * 6);
+        put_text(di, MW_GL_FONT_9, (int16_t)(cx + 26 - tw / 2), (int16_t)(cy + 36), k_panel_label[i], MW_HAL_LCD_BLACK);
+    }
 }
 
 static void panel_message(const mw_message_t *m)
 {
-    if (m->message_id == MW_LIST_BOX_ITEM_PRESSED_MESSAGE) {
-        s_action = 10 + (int)m->message_data;
+    if (m->message_id == MW_TOUCH_DOWN_MESSAGE) {
+        int tx = (int)(m->message_data >> 16), ty = (int)(m->message_data & 0xFFFFu);
+        int col = tx / PANEL_CELL_W, row = ty / PANEL_CELL_H;
+        int i = row * PANEL_COLS + col;
+        if (col < PANEL_COLS && row >= 0 && i >= 0 && i < PANEL_COUNT) {
+            s_action = k_panel_action[i];
+        }
     } else if (m->message_id == MW_WINDOW_REMOVED_MESSAGE) {
         s_win_panel = MW_INVALID_HANDLE;
     }
@@ -567,12 +811,43 @@ static void open_panel(void)
     }
     mw_util_rect_t r;
     mw_util_set_rect(&r, WIN_X, WIN_Y, WIN_W, WIN_H);
-    s_win_panel = mw_add_window(&r, "Control Panel", panel_paint, panel_message, NULL, 0, WIN_FLAGS, NULL);
-    s_panel_d.number_of_lines = 6;
-    s_panel_d.number_of_items = 4;
-    s_panel_d.list_box_entries = s_panel_entries;
-    s_panel_d.line_enables = 0x3F;
-    s_panel_list = mw_ui_list_box_add_new(4, 4, 290, s_win_panel, CTRL_FLAGS, &s_panel_d);
+    s_win_panel = mw_add_window(&r, "Control Panel", panel_paint, panel_message, NULL, 0, WIN_FLAGS | MW_WINDOW_FLAG_TOUCH_FOCUS_AND_EVENT, NULL);
+    mw_paint_all();
+}
+
+/* a window with a few lines of text: for the items that are not built yet (they say so) and for About */
+static void info_paint(mw_handle_t window_handle, const mw_gl_draw_info_t *di)
+{
+    (void)window_handle;
+    fill_client(di, W95_GREY);
+    put_text(di, MW_GL_FONT_12, 6, 6, s_info_title, MW_HAL_LCD_BLACK);
+    for (int i = 0; i < 6 && s_info_lines[i] != NULL; i++) {
+        put_text(di, MW_GL_FONT_9, 6, (int16_t)(26 + i * 12), s_info_lines[i], MW_HAL_LCD_BLACK);
+    }
+}
+
+static void info_message(const mw_message_t *m)
+{
+    if (m->message_id == MW_WINDOW_REMOVED_MESSAGE) {
+        s_win_info = MW_INVALID_HANDLE;
+    }
+}
+
+static void open_info(const char *title, const char *l0, const char *l1, const char *l2, const char *l3, const char *l4)
+{
+    if (mw_is_window_handle_valid(s_win_info)) {
+        mw_remove_window(s_win_info);
+    }
+    s_info_title = title;
+    s_info_lines[0] = l0;
+    s_info_lines[1] = l1;
+    s_info_lines[2] = l2;
+    s_info_lines[3] = l3;
+    s_info_lines[4] = l4;
+    s_info_lines[5] = NULL;
+    mw_util_rect_t r;
+    mw_util_set_rect(&r, WIN_X + 6, WIN_Y + 6, WIN_W - 12, WIN_H - 12);
+    s_win_info = mw_add_window(&r, title, info_paint, info_message, NULL, 0, WIN_FLAGS, NULL);
     mw_paint_all();
 }
 
@@ -988,6 +1263,11 @@ static void open_by_index(int i)
     case 12: mini_ui_calibrate(); mw_paint_all(); break;       /* the four crosses, on the full screen */
     case 13: open_pref(); break;
     case 14: open_panel(); break;
+    case 15: open_setup(); break;
+    case 16: open_info("System update", "Not built yet.", "This will check the server's system for a newer release,", "show what changes, and update it from here:", "the same update the server's Settings offers.", NULL); break;
+    case 17: open_info("Drivers", "Not built yet.", "This will list the drivers on the server, update one,", "or put one back, from the driver index.", NULL, NULL); break;
+    case 18: open_info("Packages", "Not built yet.", "Hold a package at its version on a server,", "and deploy packages to other systems: pick the", "systems, pick the packages, send them signed.", NULL); break;
+    case 19: open_info("About", "PURR OS Mini 1.2.0 (desktop)", "A client for a PURR OS server: remote login, remote", "setup of new devices, and the server tools to come.", NULL, NULL); break;
     default: break;
     }
 }
@@ -1009,7 +1289,7 @@ void mini_wm_run(void)
     s_icon_sel = -1;
     s_action = -1;
     s_menu_open = s_sub_open = 0;
-    s_win_term = s_win_wifi = s_win_setup = s_win_pref = s_win_panel = s_win_login = s_tb = MW_INVALID_HANDLE;
+    s_win_term = s_win_wifi = s_win_setup = s_win_pref = s_win_panel = s_win_login = s_win_info = s_tb = s_kb_win = MW_INVALID_HANDLE;
     {   /* The Mini hands MiniWin touches that are already screen pixels (its own four-cross calibration, Prefs, Touch). MiniWin's own three-point calibration would put a second,
          * rougher correction on top (found on the CYD: a touch at the bottom edge came out 17 pixels away, so the Start button never answered). So MiniWin is told it is calibrated,
          * with the identity: what it reads is what it gets. */
@@ -1023,6 +1303,9 @@ void mini_wm_run(void)
     int64_t last_tray = 0;
     while (!s_leave) {
         mw_process_message();
+        if (s_kb_done) {
+            kb_finish();
+        }
         if (s_action >= 0) {
             int a = s_action;
             s_action = -1;
