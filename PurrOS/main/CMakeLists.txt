@@ -72,6 +72,11 @@ foreach(carried proximity lora-sx126x meshtastic messages)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE PURR_EMBED_${carried_up}=1)
     endif()
 endforeach()
+# The full T-Deck kernel outgrew its slot (flash map v2: 0x220000) when the proximity link, the link catcall and the shell ABI grew: commands.c, the largest file, is compiled for size here (-Os over
+# the project's -Og). Nothing else changes; the other boards keep their flags.
+if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
+    set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/commands.c" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
+endif()
 # the remote display core lives with the module-side code (Modules/vdisplay); it is compiled into the kernel only until the virtual display driver takes purr_rd_host.c over
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/vdisplay")
 if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
