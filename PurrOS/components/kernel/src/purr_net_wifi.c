@@ -33,6 +33,7 @@ static uint8_t s_no_radio;             /* running in a VM that has no radio (pur
 static uint8_t s_wired;                /* ... and a loaded Ethernet driver (purr_net_link.c) is the network instead */
 static TickType_t s_wire_retry_at;     /* after a failed bring-up of the wire: not again before this tick */
 static volatile uint8_t s_retry_now;    /* it dropped: retry as soon as the task wakes */
+static volatile uint8_t s_hold;         /* purr_net_hold(): the radio is lent to the proximity link (remote setup looks on channel 1), so no reconnecting meanwhile */
 
 /* ---------------------------------------------------------------- the save file */
 
@@ -140,11 +141,30 @@ static esp_err_t do_connect(const char *ssid, const char *pass, uint32_t timeout
     return ESP_OK;
 }
 
+void purr_net_hold(int on)
+{
+    if (s_no_radio) {
+        return;
+    }
+    if (on) {
+        s_hold = 1;
+        esp_wifi_disconnect();
+        esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);      /* the channel a node waiting for setup is on */
+    } else {
+        s_hold = 0;
+        s_retry_now = 1;
+        esp_wifi_connect();                                  /* back onto the saved network; the task takes over if it fails */
+    }
+}
+
 static void reconnect_task(void *arg)
 {
     (void)arg;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(3000));
+        if (s_hold) {
+            continue;
+        }
         wifi_ap_record_t info;
         if (esp_wifi_sta_get_ap_info(&info) == ESP_OK) {
             s_retry_now = 0;

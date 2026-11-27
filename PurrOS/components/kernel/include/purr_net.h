@@ -67,6 +67,10 @@ int purr_net_saved_pass(const char *ssid, char pass[65]);
 /* Saves a network without connecting to it (one a paired device handed over): the reconnect task will use it when it is in range. */
 esp_err_t purr_net_save(const char *ssid, const char *pass);
 
+/* Lends the radio to the proximity link: 1 drops the Wi-Fi connection, parks the radio on channel 1 (where a node waiting for setup is found) and stops the reconnecting; 0 goes back onto
+ * the saved network. Remote setup (purr_ipod.c) holds it while it looks for nodes and releases it when it ends. */
+void purr_net_hold(int on);
+
 /* 1 when this build's backend is wired Ethernet (no SSID, no password, no radio), else 0. */
 int purr_net_wired(void);
 

@@ -1,0 +1,44 @@
+/*
+ * purr_ipod.h - the iPod Video shell for full PURR OS (plan7.md, "iPod Video build"). A loadable shell (id "ipod"): the same five entry points and 18 interface functions as
+ * every shell (purr_shell_abi.h), implemented in purr_ipod.c; the module's entry file is shell_modules/purr_ipod_module.c.
+ */
+#ifndef PURR_IPOD_H
+#define PURR_IPOD_H
+
+#include "esp_err.h"
+#include "lvgl.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+esp_err_t purr_ipod_start(void);
+esp_err_t purr_ipod_set_orientation(int degrees);
+esp_err_t purr_ipod_lock(void);
+esp_err_t purr_ipod_notify(const char *title, const char *text);
+esp_err_t purr_ipod_refresh_apps(void);
+
+void ipod_apply_orientation(int degrees);
+void ipod_apps_changed(void);
+void ipod_apps_changed_post(void);
+void ipod_banner(const char *msg, int bad);
+void ipod_banner_post(const char *msg, int bad);
+void ipod_busy_begin(const char *msg);
+void ipod_busy_end(void);
+void ipod_dev_badge_update(void);
+int ipod_disp_h(void);
+int ipod_disp_w(void);
+int ipod_get_brightness(void);
+const lv_image_dsc_t *ipod_img(const char *name);
+int ipod_is_locked(void);
+void ipod_note_post(const char *title, const char *text);
+void ipod_place_sheet(lv_obj_t *sheet);
+void ipod_save_display(void);
+void ipod_set_brightness(int level);
+void ipod_shell_notified(const char *title, const char *text);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

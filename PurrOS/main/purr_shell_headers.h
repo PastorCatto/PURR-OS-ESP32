@@ -42,5 +42,7 @@
 #include "purr_resetnote_os.h"
 #include "purr_sysupdate.h"
 #include "purr_w10m_theme.h"
+#include "purr_link.h"
+#include "purr_net.h"
 
 #endif /* PURR_SHELL_HEADERS_H */
