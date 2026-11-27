@@ -1741,6 +1741,7 @@ static void show_apps(void)
 /* ---------------------------------------------------------------- settings, theme, colours (the drafts Full 5 and Full 8) */
 
 static void sys_settings_clicked(lv_event_t *e) { (void)e; w10m_settings_open(); }
+static void wifi_settings_clicked(lv_event_t *e) { (void)e; w10m_settings_open_page("wifi"); }       /* the same call an app makes through the settings catcall */
 static void show_theme(void);
 static void show_colours(void);
 static void theme_clicked(lv_event_t *e) { (void)e; go(show_theme); }
@@ -1877,7 +1878,7 @@ static void show_home(void)
             add_row(k_named[i], NULL, 1, named_app_clicked, (void *)k_app[i]);
         }
     }
-    add_row("Wi-Fi", NULL, 1, sys_settings_clicked, NULL);
+    add_row("Wi-Fi", NULL, 1, wifi_settings_clicked, NULL);
     add_row("Settings", NULL, 1, settings_clicked, NULL);
     if (purr_security_dev_active()) {
         add_row("Developer Portal", NULL, 1, devportal_clicked, NULL);

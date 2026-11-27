@@ -2381,18 +2381,54 @@ static void move(int open)
     lv_anim_start(&a);
 }
 
+static int s_direct_page = -1;           /* opened straight onto a page by an app (w10m_settings_open_page): Back from that page leaves Settings and returns to the app */
+
 static void back_clicked(lv_event_t *e)
 {
     (void)e;
-    if (s_page == PAGE_MAIN) {
+    if (s_page == PAGE_MAIN || (int)s_page == s_direct_page) {
+        s_direct_page = -1;
         move(0);
     } else {
         show_page(page_parent(s_page));
     }
 }
 
+/* The pages an app may ask for by name (the settings catcall). An unknown name opens nothing. */
+static int page_of(const char *id, page_t *out)
+{
+    static const struct { const char *id; page_t page; } k[] = {
+        {"wifi", PAGE_NETWORK}, {"network", PAGE_NETWORK}, {"display", PAGE_SYSTEM}, {"system", PAGE_SYSTEM}, {"devices", PAGE_DEVICES}, {"hardware", PAGE_DEVICES},
+        {"battery", PAGE_DEVICES}, {"colours", PAGE_PERSONAL}, {"colors", PAGE_PERSONAL}, {"personalization", PAGE_PERSONAL}, {"apps", PAGE_APPS}, {"accounts", PAGE_ACCOUNTS},
+        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT},
+    };
+    for (size_t i = 0; id != NULL && i < sizeof(k) / sizeof(k[0]); i++) {
+        if (strcmp(k[i].id, id) == 0) {
+            *out = k[i].page;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Opens Settings on one page. Back from that page returns to whoever asked. 0, or -1 for a page this OS does not have (the main page is not opened then). UI task only. */
+int w10m_settings_open_page(const char *id)
+{
+    page_t p;
+    if (s_set == NULL || !page_of(id, &p)) {
+        return -1;
+    }
+    if (!s_open) {
+        move(1);
+    }
+    show_page(p);
+    s_direct_page = (int)p;
+    return 0;
+}
+
 void w10m_settings_open(void)
 {
+    s_direct_page = -1;
     if (s_set != NULL && !s_open) {
         move(1);
     }

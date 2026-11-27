@@ -634,6 +634,19 @@ typedef struct {
 } purr_cc_contacts_t;
 
 
+/* ----------------------------------------------------------------- settings */
+/* Asks the OS to show one page of Settings (plan6.md, 1.2): an app that needs the user to change something (the Wi-Fi network, the colours) gives the page by name and the shell shows it in the
+ * UI that is running, over the app; Back from that page returns to the app. The app changes nothing itself: the user does, in the OS's own screen. No permission (nothing is changed), but
+ * only the app in front may ask: a background app cannot pop a screen over the user. */
+#define PURR_SETTINGS_OK       0
+#define PURR_SETTINGS_BAD     -1     /* no such page */
+#define PURR_SETTINGS_BACKGROUND -2  /* the caller is not in front */
+typedef struct {
+    uint32_t version;                                   /* 1 */
+    /* page: "wifi", "network", "display", "system", "devices", "battery", "colours", "personalization", "apps", "accounts", "time", "security", "developer" or "about". */
+    int (*open)(const char *page);
+} purr_cc_settings_t;
+
 /* -------------------------------------------------------------------- link */
 /* The proximity link (Modules/proximity, plan1.md "Pivot"): nearby devices, pairing, and messages on the channels of an encrypted session. What the system Settings used to hold now lives in an
  * app (Nodes). A dangerous permission like `radio` ("link", Permissions/SPEC.md): the first call answers PURR_LINK_ASK until the user decides, then the app gets PURR_APPEV_PERM and calls again.

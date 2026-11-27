@@ -76,6 +76,7 @@ int w10m_is_locked(void);
 void w10m_settings_build(void);
 void w10m_settings_layout(void);
 void w10m_settings_open(void);
+int w10m_settings_open_page(const char *id);       /* "wifi", "display", "colours", "accounts", ...: straight onto a page; Back leaves Settings. 0, or -1 for an unknown page */
 int w10m_settings_is_open(void);
 lv_obj_t *w10m_settings_root(void);
 void w10m_settings_back(void);                      /* up one page, or closes it from the first page (the Back key) */

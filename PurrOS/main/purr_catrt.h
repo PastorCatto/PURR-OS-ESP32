@@ -136,6 +136,7 @@ void purr_catrt_set_power_frozen(void (*frozen)(int slot));
 /* The `game` catcall (purr_catrt_game.c): its table, and a hook called with PURR_RT_EV_RESUME / PAUSE / DESTROY for an app of kind game. */
 void purr_catrt_set_media(const void *table);           /* purr_catrt_media.c */
 void purr_catrt_set_radio(const void *table);           /* purr_catrt_radio.c */
+void purr_catrt_set_settings(const void *table);        /* purr_catrt_settings.c */
 void purr_catrt_set_link(const void *table);            /* purr_catrt_link.c */
 void purr_catrt_set_game(const void *table, void (*lifecycle)(int slot, int ev));
 
