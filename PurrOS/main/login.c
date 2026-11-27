@@ -565,6 +565,43 @@ void purr_login_autologin_user(char *out, size_t cap)
 
 int purr_login_autologin_used(void) { return s_auto_used; }
 
+#if CONFIG_PURR_NODE_SERVICE_SESSION
+/* 1 once the device has an account of its own (anything but "setup"). */
+int purr_login_node_is_set_up(void)
+{
+    ensure_loaded();
+    for (int i = 0; i < s_users.count; i++) {
+        if (strcmp(s_users.users[i].name, "setup") != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The end of a remote setup (plan9.md "Node sessions"): the administrator's account is made, a service account "node" with a random password nobody is shown, and "setup" is removed.
+ * Only while the device is not set up, and only from the setup code of the node (the setup session has no rights of its own to do this). 0 on success. */
+int purr_login_node_provision(const char *admin, const char *pass)
+{
+    ensure_loaded();
+    if (admin == NULL || pass == NULL || admin[0] == '\0' || pass[0] == '\0' || strlen(admin) >= PURR_USER_NAME_LEN) {
+        return -1;
+    }
+    if (strcmp(admin, "setup") == 0 || strcmp(admin, "node") == 0 || strcmp(admin, "root") == 0 || purr_login_node_is_set_up()) {
+        return -1;
+    }
+    create_account(admin, pass, PURR_ROLE_USER_ADMIN);
+    char rp[33];
+    for (int i = 0; i < 4; i++) {
+        snprintf(rp + i * 8, sizeof(rp) - (size_t)i * 8, "%08x", (unsigned)esp_random());
+    }
+    create_account("node", rp, PURR_ROLE_USER_STANDARD);
+    memset(rp, 0, sizeof(rp));
+    purr_user_list_remove(&s_users, "setup");
+    purr_shadow_list_remove(&s_shadow, "setup");
+    return purr_login_persist();
+}
+#endif
+
 int purr_login_autologin(void)
 {
 #if CONFIG_PURR_NODE_SERVICE_SESSION

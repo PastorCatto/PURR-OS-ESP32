@@ -214,6 +214,8 @@ void purr_link_setup_mode(int on)
     s_setup_applied = 0;
 }
 
+int purr_link_setup_active(void) { return s_setup_want; }
+
 static void say(const char *line)
 {
     for (const char *c = line; *c; c++) {
@@ -320,6 +322,7 @@ static void link_task(void *arg)
         if (has && p.kind == PURR_LINK_PROMPT_PAIR) {
             headless_prompt(&p);
         }
+        purr_node_setup_poll();
 #endif
 #if CONFIG_PURR_BOARD_COLOR_LCD
         if (got_note > 0) {

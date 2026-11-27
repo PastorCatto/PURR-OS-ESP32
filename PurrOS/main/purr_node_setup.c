@@ -1,0 +1,119 @@
+/* purr_node_setup.c - the node side of remote setup (plan1.md "Remote setup", plan9.md "Node sessions"): the Mini or a T-Deck pairs with this device while it waits in setup mode, and sends it a
+ * name, the first account, a Wi-Fi network and "done" on the setup channel of the secure session (Modules/proximity/purr_px_setup.h). The state machine is the plain C one of
+ * purr_px_setup.c (host tested); this file gives it the device's own hands: the settings, the accounts, the network list and the restart. Polled by the link pump (purr_link.c). */
+#include "sdkconfig.h"
+
+#if CONFIG_PURR_PROFILE_FULL && !CONFIG_PURR_BOARD_COLOR_LCD
+
+#include <string.h>
+
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+
+#include "login.h"
+#include "purr_link.h"
+#include "purr_net.h"
+#include "purr_px_pair.h"
+#include "purr_px_setup.h"
+#include "purr_settings.h"
+
+static const char *TAG = "node-setup";
+
+static purr_pxs_node_t s_node;
+static int s_inited;
+static uint8_t s_peer[8];
+static int s_peer_up;
+static int64_t s_restart_at;
+
+static int op_has_account(void *ctx) { (void)ctx; return purr_login_node_is_set_up(); }
+
+static int op_set_name(void *ctx, const char *name)
+{
+    (void)ctx;
+    ESP_LOGI(TAG, "name: %s", name);
+    return purr_settings_kv_set("device.name", name) == 0 ? 0 : -1;
+}
+
+static int op_set_account(void *ctx, const char *user, const char *pass)
+{
+    (void)ctx;
+    int r = purr_login_node_provision(user, pass);
+    ESP_LOGI(TAG, "account %s: %s", user, r == 0 ? "made" : "refused");
+    return r == 0 ? 0 : -1;
+}
+
+static int op_set_wifi(void *ctx, const char *ssid, const char *pass)
+{
+    (void)ctx;
+    ESP_LOGI(TAG, "network %s", ssid);
+    return purr_net_save(ssid, pass != NULL ? pass : "") == ESP_OK ? 0 : -1;
+}
+
+static int op_install(void *ctx, const char *app)
+{
+    (void)ctx;
+    ESP_LOGI(TAG, "install %s: not possible on a node that has no network yet", app);
+    return -1;                                       /* the node installs nothing while it is still being set up; the answer says so */
+}
+
+static void op_done(void *ctx)
+{
+    (void)ctx;
+    ESP_LOGI(TAG, "setup finished: restarting");
+    s_restart_at = esp_timer_get_time() + 2000000;   /* after the answer has gone out */
+}
+
+static const purr_pxs_ops_t k_ops = {op_has_account, op_set_name, op_set_account, op_set_wifi, op_install, op_done};
+
+void purr_node_setup_poll(void)
+{
+    if (!s_inited) {
+        purr_pxs_node_init(&s_node, &k_ops, NULL);
+        s_inited = 1;
+    }
+    if (s_restart_at != 0 && esp_timer_get_time() > s_restart_at) {
+        esp_restart();
+    }
+    s_node.open = purr_link_setup_active() && !purr_login_node_is_set_up();
+    purr_link_peer_t pr[4];
+    int n = purr_link_paired(pr, 4);
+    int up = 0;
+    for (int i = 0; i < n && i < 4; i++) {
+        if (!pr[i].session) {
+            continue;
+        }
+        up = 1;
+        if (!s_peer_up || memcmp(s_peer, pr[i].id, 8) != 0) {                      /* a session just came up: say what is missing */
+            memcpy(s_peer, pr[i].id, 8);
+            s_peer_up = 1;
+            uint8_t id[8];
+            char name[17] = "";
+            purr_link_self(id, name);
+            uint8_t out[PURR_PXS_MAX_MSG + 8];
+            int len = purr_pxs_node_needs(&s_node, name, out, sizeof(out));
+            if (len > 0) {
+                purr_link_send(pr[i].id, PURR_PX_CH_SETUP, out, (size_t)len);
+            }
+        }
+        for (int k = 0; k < 4; k++) {
+            uint8_t ch, buf[PURR_PXS_MAX_MSG + 8], out[PURR_PXS_MAX_MSG + 8];
+            int m = purr_link_recv(pr[i].id, &ch, buf, sizeof(buf));
+            if (m <= 0) {
+                break;
+            }
+            if (ch == PURR_PX_CH_SETUP) {
+                int len = purr_pxs_node_rx(&s_node, buf, (size_t)m, out, sizeof(out));
+                if (len > 0) {
+                    purr_link_send(pr[i].id, PURR_PX_CH_SETUP, out, (size_t)len);
+                }
+                memset(buf, 0, sizeof(buf));                                          /* it held a password */
+            }
+        }
+    }
+    if (!up) {
+        s_peer_up = 0;
+    }
+}
+
+#endif

@@ -105,6 +105,11 @@ const char *purr_login_account_error(purr_acct_result_t r);
  * space at boot skips it (main.c does not call this then). It weakens the sign-in screen for that account,
  * so turning it on needs an administrator and their password. */
 int purr_login_autologin(void);
+#include "sdkconfig.h"
+#if CONFIG_PURR_NODE_SERVICE_SESSION
+int purr_login_node_is_set_up(void);                          /* an account other than "setup" exists */
+int purr_login_node_provision(const char *admin, const char *pass);   /* the end of a remote setup: the administrator, the service account "node", "setup" removed; 0 on success */
+#endif
 int purr_login_autologin_used(void);                       /* this session started automatically */
 void purr_login_autologin_user(char *out, size_t cap);     /* the configured user, "" if none */
 /* name = NULL turns it off. admin_password confirms the acting administrator (NULL skips the check, for a

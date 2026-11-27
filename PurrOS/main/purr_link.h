@@ -19,6 +19,8 @@ extern "C" {
 void purr_link_start(void);
 /* A board with no colour screen (the Heltec node): asks the driver to beacon "set me up" and to accept a pairing (its question is shown on the small screen, PRG answers). Applied as soon as the driver is loaded. */
 void purr_link_setup_mode(int on);
+int purr_link_setup_active(void);                  /* 1 while setup mode is on */
+void purr_node_setup_poll(void);                   /* purr_node_setup.c: the setup channel of a node, polled by the link pump */
 
 /* 1 when the proximity driver is loaded and running. */
 int purr_link_present(void);

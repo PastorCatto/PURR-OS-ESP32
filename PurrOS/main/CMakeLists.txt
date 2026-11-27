@@ -13,7 +13,7 @@ set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
 # something to force through now.
 if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     # boards without a colour screen: the hooks of the shell/UI/Store the shared code still names (purr_headless.c)
-    list(APPEND main_srcs "purr_headless.c" "purr_link.c")
+    list(APPEND main_srcs "purr_headless.c" "purr_link.c" "purr_node_setup.c" "../../Modules/proximity/purr_px_setup.c")
 endif()
 if(CONFIG_PURR_BOARD_COLOR_LCD)
     list(APPEND main_srcs "purr_catrt_msg.c" "purr_notify.c" "purr_lvgl.c" "purr_ui_config.c" "purr_ui_assets.c" "purr_ui_service.c"
@@ -74,6 +74,9 @@ foreach(carried proximity lora-sx126x meshtastic messages)
 endforeach()
 # the remote display core lives with the module-side code (Modules/vdisplay); it is compiled into the kernel only until the virtual display driver takes purr_rd_host.c over
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/vdisplay")
+if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/proximity")   # the node side of remote setup (purr_node_setup.c)
+endif()
 
 # The Android shell's own picture pack (UI/android-assets, the Froyo art) is built here and embedded in the full OS image, next to the code that asks for the names, so a
 # kernel always carries the pictures it needs: no separate file to go missing after an update or a reset (plan7.md "The Froyo pictures travel with the kernel").
