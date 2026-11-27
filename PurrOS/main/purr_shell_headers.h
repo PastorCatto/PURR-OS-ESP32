@@ -44,5 +44,8 @@
 #include "purr_w10m_theme.h"
 #include "purr_link.h"
 #include "purr_net.h"
+#include "purr_vm.h"
+#include "purr_px_pair.h"
+#include "purr_rdclient.h"
 
 #endif /* PURR_SHELL_HEADERS_H */

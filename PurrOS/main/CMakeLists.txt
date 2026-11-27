@@ -31,7 +31,7 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
         if(CONFIG_PURR_SHELL_IPOD)
             # The iPod Video shell (plan7.md "iPod Video build"): the built-in shell of the bigger boards, in place of Froyo. The remote setup wizard and the message builders it uses
             # live with the proximity code (Modules/proximity).
-            list(APPEND main_srcs "purr_ipod.c" "purr_ipod_slot.c" "../../Modules/proximity/purr_rsetup.c" "../../Modules/proximity/purr_px_setup.c")
+            list(APPEND main_srcs "purr_ipod.c" "purr_ipod_slot.c" "../../Modules/proximity/purr_rsetup.c" "../../Modules/proximity/purr_px_setup.c" "../../Modules/vdisplay/purr_rdclient.c")
         elseif(CONFIG_PURR_SHELL_WHEEL)
             # The Click Wheel shell (plan7.md "The Click Wheel shell"): the iPod-style one, with files of its own (purr_wh*.c). It shares no source file with the Type shell
             # or the Android shell (owner's rule, 2026-11-25: the shells are never merged); only one is compiled per image.
@@ -90,7 +90,7 @@ endif()
 # The Android shell's own picture pack (UI/android-assets, the Froyo art) is built here and embedded in the full OS image, next to the code that asks for the names, so a
 # kernel always carries the pictures it needs: no separate file to go missing after an update or a reset (plan7.md "The Froyo pictures travel with the kernel").
 # It sits in flash and is read in place (no internal RAM, no copy). A theme's pack still goes first (purr_ui_assets.c).
-if(CONFIG_PURR_PROFILE_FULL AND (CONFIG_PURR_BOARD_COLOR_LCD))
+if(CONFIG_PURR_PROFILE_FULL AND (CONFIG_PURR_BOARD_COLOR_LCD) AND NOT CONFIG_PURR_SHELL_IPOD)     # the iPod Video image has no Froyo, so no Froyo pictures (155 KB)
     set(android_assets_dir "${CMAKE_CURRENT_LIST_DIR}/../../UI/android-assets")
     set(android_pack "${CMAKE_CURRENT_BINARY_DIR}/android_pack.bin")
     file(GLOB android_pngs CONFIGURE_DEPENDS "${android_assets_dir}/*.png")

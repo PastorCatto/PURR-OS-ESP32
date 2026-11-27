@@ -13,7 +13,11 @@
 #include "purr_ipod.h"
 #include "purr_link.h"
 #include "purr_net.h"
+#include "purr_px_pair.h"
+#include "purr_rdclient.h"
+#include "purr_rdterm.h"
 #include "purr_rsetup.h"
+#include "purr_vm.h"
 
 #define TAG "ipod"
 
@@ -296,7 +300,7 @@ static void clock_tick(lv_timer_t *t)
 
 static void set_title(const char *t)
 {
-    int long_title = strlen(t) > 9;                     /* a long title is set smaller and the Wi-Fi mark steps aside, so nothing overlaps */
+    int long_title = strlen(t) > 8;                     /* a long title is set smaller and the Wi-Fi mark steps aside, so nothing overlaps */
     lv_obj_set_style_text_font(s_title, long_title ? &lv_font_montserrat_12 : &lv_font_montserrat_14, 0);
     if (long_title) {
         lv_obj_add_flag(s_wifi, LV_OBJ_FLAG_HIDDEN);
@@ -304,13 +308,21 @@ static void set_title(const char *t)
         lv_obj_remove_flag(s_wifi, LV_OBJ_FLAG_HIDDEN);
     }
     lv_label_set_text(s_title, t);
-    lv_obj_align(s_title, LV_ALIGN_CENTER, 0, 0);
+    if (long_title) {
+        lv_obj_align(s_title, LV_ALIGN_LEFT_MID, 36, 0);
+    } else {
+        lv_obj_align(s_title, LV_ALIGN_CENTER, 0, 0);
+    }
     if (s_depth > 0 && s_cur != show_lock) {
         lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     }
     lock_icon_set(s_cur == show_lock);
+    if (s_lock_body != NULL) {
+        lv_obj_set_style_bg_color(s_lock_body, accent(), 0);
+        lv_obj_set_style_border_color(s_lock_shackle, accent(), 0);
+    }
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
@@ -375,6 +387,7 @@ static void page_begin(const char *title, int list_w)
     s_nrows = 0;
     s_primary = NULL;
     set_title(title);
+    ESP_LOGI(TAG, "page: %s", title);                   /* the emulator tours wait for these lines */
     s_list_w = list_w;
     s_list = lv_obj_create(s_body);
     lv_obj_remove_style_all(s_list);
@@ -451,7 +464,10 @@ static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *va
         lv_obj_align(ic, LV_ALIGN_LEFT_MID, 8, 0);
         x = 34;
     }
-    int vw = (value != NULL && value[0] != '\0') ? 84 : 0;
+    int vw = (value != NULL && value[0] != '\0') ? (int)strlen(value) * 6 + 10 : 0;
+    if (vw > w * 62 / 100) {
+        vw = w * 62 / 100;
+    }
     lv_obj_set_width(l, w - x - 22 - vw);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, x, 0);
     lv_obj_t *v = label(row, value != NULL ? value : "", &lv_font_montserrat_12, C_DIM);
@@ -890,6 +906,9 @@ static int is_paired(const uint8_t id[8])
 /* Pairs (the kernel's own dialog shows the six digits on both devices) and opens a session; true when it is up. Runs on a task. */
 static int connect_peer(const purr_link_peer_t *peer)
 {
+    if (memcmp(peer->id, "\xDE\x0D\xDE\x0D\xDE\x0D\xDE\x0D", 8) == 0) {         /* the pretend server of a VM (is_demo below) */
+        return 1;
+    }
     if (!is_paired(peer->id)) {
         notice("Pairing", "Confirm the six digits on both devices.");
         purr_link_pair(peer->id);
@@ -996,10 +1015,71 @@ static int modal_run(int kind, const char *title, const char *prompt, const char
     return s_m_ok;
 }
 
+/* A pretend server for a virtual device (a VM has no ESP-NOW radio): "PURR-DEMO", account admin / password. It answers the shell frames the way a node does, so the Server Tools pages can be seen and
+ * tried in the emulator. Only offered when purr_vm_info() says this is a VM; a real device never lists it. */
+static const uint8_t k_demo_id[8] = {0xDE, 0x0D, 0xDE, 0x0D, 0xDE, 0x0D, 0xDE, 0x0D};
+static uint8_t s_demo_q[8][PURR_RDT_MAX_TEXT + 4];
+static int s_demo_len[8], s_demo_n, s_demo_h;
+
+static int is_demo(const uint8_t id[8]) { return memcmp(id, k_demo_id, 8) == 0; }
+
+static void demo_push(const uint8_t *m, int n)
+{
+    if (n > 0 && s_demo_n < 8) {
+        memcpy(s_demo_q[s_demo_n], m, (size_t)n);
+        s_demo_len[s_demo_n++] = n;
+    }
+}
+
+static void demo_text(const char *t)
+{
+    uint8_t f[PURR_RDT_MAX_TEXT + 4];
+    demo_push(f, purr_rdt_text_put(PURR_RDT_OUT, t, f, sizeof(f)));
+}
+
+static int demo_send(const uint8_t *d, size_t n)
+{
+    uint8_t f[PURR_RDT_MAX_TEXT + 4];
+    char user[PURR_RDT_MAX_NAME + 1], pass[72], line[PURR_RDT_MAX_TEXT + 1];
+    s_demo_n = s_demo_h = 0;
+    if (purr_rdt_login_get(d, (int)n, user, sizeof(user), pass, sizeof(pass)) == 0) {
+        int ok = strcmp(user, "admin") == 0 && strcmp(pass, "password") == 0;
+        demo_push(f, purr_rdt_result_put(ok, ok ? "welcome" : "The user name or password is incorrect.", f, sizeof(f)));
+    } else if (purr_rdt_text_get(PURR_RDT_LINE, d, (int)n, line, sizeof(line)) == 0) {
+        if (strcmp(line, "node") == 0) {
+            demo_text("PURR OS node PURR-DEMO\n");
+            demo_text("up 2:14:07\n");
+            demo_text("memory: 96 KB free, largest block 52 KB\n");
+            demo_text("set up: yes\n");
+            demo_text("meshtastic: off\n");
+        } else if (strncmp(line, "echo ", 5) == 0) {
+            demo_text(line + 5);
+        } else {
+            demo_text("unknown command\n");
+        }
+        demo_push(f, purr_rdt_done_put(0, f, sizeof(f)));
+    }
+    memset(pass, 0, sizeof(pass));
+    return 0;
+}
+
 static uint32_t rs_now(void *c) { (void)c; return esp_log_timestamp(); }
 static void rs_sleep(void *c, uint32_t ms) { (void)c; vTaskDelay(pdMS_TO_TICKS(ms)); }
-static int rs_send(void *c, const uint8_t id[8], uint8_t ch, const uint8_t *d, size_t n) { (void)c; return purr_link_send(id, ch, d, n); }
-static int rs_recv(void *c, const uint8_t id[8], uint8_t *ch, uint8_t *b, size_t cap) { (void)c; return purr_link_recv(id, ch, b, cap); }
+static int rs_send(void *c, const uint8_t id[8], uint8_t ch, const uint8_t *d, size_t n) { (void)c; return is_demo(id) ? (ch == PURR_PX_CH_TERMINAL ? demo_send(d, n) : 0) : purr_link_send(id, ch, d, n); }
+static int rs_recv(void *c, const uint8_t id[8], uint8_t *ch, uint8_t *b, size_t cap)
+{
+    (void)c;
+    if (is_demo(id)) {
+        if (s_demo_h >= s_demo_n) {
+            return 0;
+        }
+        int n = s_demo_len[s_demo_h];
+        memcpy(b, s_demo_q[s_demo_h++], (size_t)(n < (int)cap ? n : (int)cap));
+        *ch = PURR_PX_CH_TERMINAL;
+        return n;
+    }
+    return purr_link_recv(id, ch, b, cap);
+}
 static const purr_rsetup_link_t s_rs_link = {rs_now, rs_sleep, rs_send, rs_recv};
 
 static bool ui_text(void *c, const char *t, const char *p, char *out, int cap, bool secret)
@@ -1075,19 +1155,33 @@ static void *server_ready_cb(void *arg)
     return NULL;
 }
 
+static void show_srv_login(void);
+static void *srv_login_cb(void *arg)
+{
+    (void)arg;
+    go(show_srv_login);
+    return NULL;
+}
+
+static uint8_t s_srv_id_c[8];
+static char s_srv_name_c[20];
+static uint8_t s_srv_via_c;
+
 static void connect_task(void *arg)
 {
     connect_job_t *j = arg;
     s_worker = 1;
     if (connect_peer(&j->peer)) {
-        snprintf(s_notice.l1, sizeof(s_notice.l1), "%.16s", j->peer.name);
-        snprintf(s_notice.l2, sizeof(s_notice.l2), "Connected. Server Tools opens here once it is installed.");
+        memcpy(s_srv_id_c, j->peer.id, 8);
+        snprintf(s_srv_name_c, sizeof(s_srv_name_c), "%.16s", j->peer.name);
+        s_srv_via_c = j->peer.via;
         ESP_LOGI(TAG, "connected to %s", j->peer.name);
+        purr_ui_service_run(srv_login_cb, NULL, NULL);
     } else {
         snprintf(s_notice.l1, sizeof(s_notice.l1), "Connect to a server");
         snprintf(s_notice.l2, sizeof(s_notice.l2), "Could not connect to %.16s. Move closer and try again.", j->peer.name);
+        purr_ui_service_run(server_ready_cb, NULL, NULL);
     }
-    purr_ui_service_run(server_ready_cb, NULL, NULL);
     s_worker = 0;
     free(j);
     vTaskDelete(NULL);
@@ -1159,6 +1253,16 @@ static void fill_peers(int setup)
     s_nrows = 0;
     s_primary = NULL;
     int np = 0;
+    if (!setup && purr_vm_info()->present) {              /* a VM has no radio: the pretend server stands in, so the pages can be tried */
+        memset(&s_peers[np], 0, sizeof(s_peers[np]));
+        memcpy(s_peers[np].id, "\xDE\x0D\xDE\x0D\xDE\x0D\xDE\x0D", 8);
+        snprintf(s_peers[np].name, sizeof(s_peers[np].name), "PURR-DEMO");
+        s_peers[np].online = 1;
+        s_peers[np].via = PURR_LINK_VIA_UDP;
+        add_strip("Last connected");
+        add_row("PURR-DEMO", "Wi-Fi", 1, peer_clicked, &s_peers[np]);
+        np++;
+    }
     if (!purr_link_present()) {
         add_strip("Starting the link...");
     } else {
@@ -1300,8 +1404,15 @@ static void apps_scan(void)
     free(reg);
 }
 
+static void show_srv_home(void);
+static void srv_preview(void);
+
 static void preview_show(const char *name)
 {
+    if (s_server && s_cur == show_srv_home) {            /* the server home shows the node's gauges whichever row has the focus */
+        srv_preview();
+        return;
+    }
     if (s_prev_c == NULL || name == NULL || name[0] == '\0') {
         return;
     }
@@ -1621,6 +1732,551 @@ static void *lock_cb(void *arg)
 esp_err_t purr_ipod_lock(void)
 {
     return purr_ui_service_run(lock_cb, NULL, NULL) == ESP_OK ? ESP_OK : ESP_FAIL;
+}
+
+/* ---------------------------------------------------------------- Server Tools (the drafts S1 to S5): a node that is paired and connected is managed from here, through its shell on the link */
+
+static uint8_t s_srv_id[8];
+static char s_srv_name[20];
+static uint8_t s_srv_via;
+static int s_srv_in;                                     /* signed in to the node */
+static purr_rdc_t s_rdc;
+static char s_srv_out[900];                              /* the output of the last command, a line to a row */
+static volatile int s_srv_busy;
+static char s_term[1500];                                /* the terminal's scrollback */
+static int s_srv_free_kb = -1, s_srv_block_kb = -1;      /* read from `node` for the gauges */
+static const purr_rdc_link_t s_rdc_link = {rs_now, rs_sleep, rs_send, rs_recv};
+
+static void show_srv_login(void);
+static void show_srv_switch(void);
+static void show_srv_home(void);
+static void show_srv_overview(void);
+static void show_srv_term(void);
+static void show_srv_link(void);
+static void show_srv_power(void);
+
+static void srv_collect(void *o, const char *t)
+{
+    (void)o;
+    size_t n = strlen(s_srv_out);
+    if (n + strlen(t) + 2 < sizeof(s_srv_out)) {
+        memcpy(s_srv_out + n, t, strlen(t) + 1);
+        s_srv_out[n + strlen(t)] = '\n';
+        s_srv_out[n + strlen(t) + 1] = '\0';
+    }
+}
+
+/* `node` says "memory: 96 KB free, largest block 48 KB": the two numbers feed the gauges. */
+static void srv_parse_node(void)
+{
+    s_srv_free_kb = s_srv_block_kb = -1;
+    const char *p = s_srv_out;
+    while (*p) {
+        if (strncmp(p, "memory: ", 8) == 0) {
+            int a = 0, b = 0;
+            const char *q = p + 8;
+            while (*q >= '0' && *q <= '9') a = a * 10 + (*q++ - '0');
+            const char *blk = strstr(q, "block ");
+            if (blk != NULL) {
+                blk += 6;
+                while (*blk >= '0' && *blk <= '9') b = b * 10 + (*blk++ - '0');
+            }
+            s_srv_free_kb = a;
+            s_srv_block_kb = b;
+        }
+        const char *nl = strchr(p, '\n');
+        if (nl == NULL) {
+            break;
+        }
+        p = nl + 1;
+    }
+}
+
+typedef struct {
+    char line[PURR_RDT_MAX_TEXT + 1];
+    void *(*done)(void *);
+} srv_job_t;
+
+static void srv_task(void *arg)
+{
+    srv_job_t *j = arg;
+    s_srv_out[0] = '\0';
+    int rc = purr_rdc_run(&s_rdc, j->line, srv_collect, NULL);
+    if (rc <= -1000) {
+        snprintf(s_srv_out, sizeof(s_srv_out), "No answer from %s.\n", s_srv_name);
+    }
+    purr_ui_service_run(j->done, NULL, NULL);
+    s_srv_busy = 0;
+    free(j);
+    vTaskDelete(NULL);
+}
+
+/* Runs a command on the node on a task and calls done on the UI task with s_srv_out filled. */
+static void srv_async(const char *line, void *(*done)(void *))
+{
+    if (s_srv_busy) {
+        return;
+    }
+    srv_job_t *j = calloc(1, sizeof(*j));
+    if (j == NULL) {
+        return;
+    }
+    snprintf(j->line, sizeof(j->line), "%s", line);
+    j->done = done;
+    s_srv_busy = 1;
+    if (xTaskCreatePinnedToCore(srv_task, "ipod-srv", 6144, j, 4, NULL, tskNO_AFFINITY) != pdPASS) {
+        s_srv_busy = 0;
+        free(j);
+    }
+}
+
+static void srv_pop_notice(void)                         /* the "working" notice was only a stop on the way: Back must not return to it */
+{
+    if (s_cur == show_notice && s_depth > 0) {
+        s_cur = s_stack[--s_depth];
+    }
+}
+
+/* --- sign-in to the node (the sign-in page with the server look) --- */
+
+static void *srv_login_done(void *arg)
+{
+    (void)arg;
+    s_busy = 0;
+    if (s_srv_in) {
+        s_depth = 0;
+        s_cur = NULL;
+        go(show_srv_switch);
+    } else {
+        say(s_srv_out[0] != '\0' ? s_srv_out : "No answer from the node.");
+        if (s_ta_pass != NULL) {
+            lv_textarea_set_text(s_ta_pass, "");
+        }
+    }
+    return NULL;
+}
+
+typedef struct {
+    char user[PURR_RDT_MAX_NAME + 1];
+    char pass[72];
+} srv_login_job_t;
+
+static void srv_login_task(void *arg)
+{
+    srv_login_job_t *j = arg;
+    char msg[96];
+    int r = purr_rdc_login(&s_rdc, j->user, j->pass, msg, sizeof(msg));
+    memset(j->pass, 0, sizeof(j->pass));
+    s_srv_in = r == 0;
+    snprintf(s_srv_out, sizeof(s_srv_out), "%s", r == 0 ? "" : (r > 0 ? msg : "No answer from the node."));
+    purr_ui_service_run(srv_login_done, NULL, NULL);
+    free(j);
+    vTaskDelete(NULL);
+}
+
+static void srv_submit(void)
+{
+    if (s_busy || s_ta_pass == NULL || s_ta_user == NULL) {
+        return;
+    }
+    const char *u = lv_textarea_get_text(s_ta_user);
+    if (u[0] == '\0') {
+        lv_group_focus_obj(s_ta_user);
+        return;
+    }
+    srv_login_job_t *j = calloc(1, sizeof(*j));
+    if (j == NULL) {
+        return;
+    }
+    snprintf(j->user, sizeof(j->user), "%s", u);
+    snprintf(j->pass, sizeof(j->pass), "%s", lv_textarea_get_text(s_ta_pass));
+    s_busy = 1;
+    say("Signing in...");
+    if (xTaskCreatePinnedToCore(srv_login_task, "ipod-srvlogin", 6144, j, 4, NULL, tskNO_AFFINITY) != pdPASS) {
+        s_busy = 0;
+        free(j);
+    }
+}
+
+static void srv_sign_clicked(lv_event_t *e) { (void)e; srv_submit(); }
+static void srv_pass_ready(lv_event_t *e) { (void)e; srv_submit(); }
+static void srv_cancel_clicked(lv_event_t *e) { (void)e; s_server = 0; back(); }
+
+static void show_srv_login(void)
+{
+    s_server = 1;
+    memcpy(s_srv_id, s_srv_id_c, 8);
+    memcpy(s_rdc.peer, s_srv_id_c, 8);
+    s_rdc.link = &s_rdc_link;
+    s_rdc.ctx = NULL;
+    snprintf(s_srv_name, sizeof(s_srv_name), "%s", s_srv_name_c);
+    s_srv_via = s_srv_via_c;
+    s_term[0] = '\0';
+    page_begin("Server sign-in", disp_w());
+    lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+    avatar(s_body, 40);
+    s_ta_user = field(s_body, "User name on the server", 0);
+    lv_obj_align(s_ta_user, LV_ALIGN_TOP_MID, 0, 54);
+    s_ta_pass = field(s_body, "Password", 1);
+    lv_obj_align(s_ta_pass, LV_ALIGN_TOP_MID, 0, 86);
+    s_msg = label(s_body, "", &lv_font_montserrat_12, 0xB05021);
+    lv_label_set_long_mode(s_msg, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_msg, disp_w() - 40);
+    lv_obj_set_style_text_align(s_msg, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(s_msg, LV_ALIGN_TOP_MID, 0, 117);
+    lv_obj_add_event_cb(s_ta_user, user_ready, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(s_ta_pass, srv_pass_ready, LV_EVENT_READY, NULL);
+    lv_group_add_obj(s_group, s_ta_user);
+    lv_group_add_obj(s_group, s_ta_pass);
+    signin_rows(disp_h() - HDR_H - 2 * ROW_H, srv_sign_clicked, "Sign in");
+    add_row("Cancel", NULL, 0, srv_cancel_clicked, NULL);
+    lv_group_focus_obj(s_ta_user);
+}
+
+/* --- S1: opening Server Tools --- */
+
+static lv_obj_t *s_srv_bar;
+static lv_timer_t *s_srv_tm;
+static int s_srv_prog;
+
+static void *srv_switch_done(void *arg)
+{
+    (void)arg;
+    srv_parse_node();
+    s_srv_prog = 100;
+    return NULL;
+}
+
+static void srv_switch_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (s_cur != show_srv_switch) {
+        return;
+    }
+    if (s_srv_prog < 90) {
+        s_srv_prog += 6;
+    }
+    if (s_srv_bar != NULL) {
+        lv_obj_set_width(s_srv_bar, (disp_w() * 56 / 100) * s_srv_prog / 100);
+    }
+    if (s_srv_prog >= 100) {
+        poll_stop();
+        s_depth = 0;
+        s_cur = NULL;
+        go(show_srv_home);
+    }
+}
+
+static void show_srv_switch(void)
+{
+    poll_stop();
+    page_begin("Signing in", disp_w());
+    lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *ic = server_icon(s_body, 60);
+    lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 24);
+    lv_obj_t *l1 = label(s_body, "Opening Server Tools", &lv_font_montserrat_16, C_INK);
+    lv_obj_align(l1, LV_ALIGN_TOP_MID, 0, 100);
+    char sub[48];
+    snprintf(sub, sizeof(sub), "%.16s, as the node's administrator", s_srv_name);
+    lv_obj_t *l2 = label(s_body, sub, &lv_font_montserrat_12, C_DIM);
+    lv_obj_align(l2, LV_ALIGN_TOP_MID, 0, 124);
+    int bw = disp_w() * 56 / 100;
+    lv_obj_t *track = box(s_body, (disp_w() - bw) / 2, 152, bw, 10, 5, lv_color_hex(0xEEF0F3));
+    lv_obj_set_style_border_width(track, 1, 0);
+    lv_obj_set_style_border_color(track, lv_color_hex(0x7F858F), 0);
+    lv_obj_set_style_clip_corner(track, true, 0);
+    s_srv_bar = box(track, 0, 0, 1, 10, 0, accent());
+    grad(s_srv_bar, accent_hi(), accent());
+    s_srv_prog = 0;
+    srv_async("node", srv_switch_done);                  /* the first look at the node: its name, memory and state, for the gauges */
+    s_poll = lv_timer_create(srv_switch_tick, 120, NULL);
+}
+
+/* --- S2: home --- */
+
+static void srv_ring(lv_obj_t *parent, int x, int y, int d, int pct, const char *text, lv_color_t c)
+{
+    lv_obj_t *a = lv_arc_create(parent);
+    lv_obj_set_size(a, d, d);
+    lv_obj_set_pos(a, x, y);
+    lv_obj_remove_style(a, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_arc_set_rotation(a, 270);
+    lv_arc_set_bg_angles(a, 0, 360);
+    lv_arc_set_angles(a, 0, pct <= 0 ? 0 : (pct >= 100 ? 360 : pct * 360 / 100));
+    lv_obj_set_style_arc_width(a, 7, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(a, lv_color_hex(0x24463F), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(a, 7, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(a, c, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(a, true, LV_PART_INDICATOR);
+    lv_obj_t *l = label(parent, text, &lv_font_montserrat_14, 0xFFFFFF);
+    lv_obj_set_pos(l, x + d / 2 - 14, y + d / 2 - 8);
+    lv_obj_set_width(l, 30);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+/* The preview pane of the server home: the node's memory, as the two rings of the draft (free memory, and the largest free block, against what an S3 without PSRAM has). */
+static void srv_preview(void)
+{
+    if (s_prev_c == NULL) {
+        return;
+    }
+    lv_obj_clean(s_prev_c);
+    int pw = disp_w() - s_list_w - 1, d = 58, g = 12, x0 = (pw - (2 * d + g)) / 2, y0 = (disp_h() - HDR_H - d) / 2 - 8;
+    char a[12] = "--", b[12] = "--";
+    int pa = 0, pb = 0;
+    if (s_srv_free_kb >= 0) {
+        pa = s_srv_free_kb * 100 / 180;
+        pb = s_srv_block_kb * 100 / 180;
+        snprintf(a, sizeof(a), "%d", s_srv_free_kb);
+        snprintf(b, sizeof(b), "%d", s_srv_block_kb);
+    }
+    srv_ring(s_prev_c, x0, y0, d, pa, a, lv_color_hex(0x7FE0C9));
+    srv_ring(s_prev_c, x0 + d + g, y0, d, pb, b, lv_color_hex(0xF2B35A));
+    lv_obj_t *l1 = label(s_prev_c, "free KB", &lv_font_montserrat_12, 0xC9D3E6);
+    lv_obj_set_pos(l1, x0 + 4, y0 + d + 6);
+    lv_obj_t *l2 = label(s_prev_c, "block KB", &lv_font_montserrat_12, 0xC9D3E6);
+    lv_obj_set_pos(l2, x0 + d + g + 2, y0 + d + 6);
+}
+
+static void *srv_page_done(void *arg)
+{
+    srv_pop_notice();
+    go((show_fn)arg);
+    return NULL;
+}
+
+static void *srv_overview_done(void *arg)
+{
+    (void)arg;
+    srv_parse_node();
+    srv_pop_notice();
+    go(show_srv_overview);
+    return NULL;
+}
+
+static void srv_overview_clicked(lv_event_t *e)
+{
+    (void)e;
+    snprintf(s_notice.l1, sizeof(s_notice.l1), "Overview");
+    snprintf(s_notice.l2, sizeof(s_notice.l2), "Asking %.16s...", s_srv_name);
+    go(show_notice);
+    srv_async("node", srv_overview_done);
+}
+
+static void srv_term_clicked(lv_event_t *e) { (void)e; go(show_srv_term); }
+static void srv_link_clicked(lv_event_t *e) { (void)e; go(show_srv_link); }
+static void srv_power_clicked(lv_event_t *e) { (void)e; go(show_srv_power); }
+static void srv_later_clicked(lv_event_t *e)
+{
+    (void)e;
+    notice_here("Not on the node yet", "This page needs commands the node does not have yet (services, logs, accounts, updates): they come with the node's next release.");
+}
+
+static void srv_disconnect_clicked(lv_event_t *e)
+{
+    (void)e;
+    purr_rdc_close(&s_rdc);
+    s_srv_in = 0;
+    s_server = 0;
+    s_depth = 0;
+    s_cur = NULL;
+    go(show_signin);
+}
+
+static void show_srv_home(void)
+{
+    poll_stop();
+    s_server = 1;
+    page_begin(s_srv_name[0] ? s_srv_name : "Server Tools", disp_w() * 52 / 100);
+    add_row("Overview", NULL, 1, srv_overview_clicked, NULL);
+    add_row("Terminal", NULL, 1, srv_term_clicked, NULL);
+    add_row("Services", NULL, 1, srv_later_clicked, NULL);
+    add_row("Logs", NULL, 1, srv_later_clicked, NULL);
+    add_row("Accounts", NULL, 1, srv_later_clicked, NULL);
+    add_row("Updates", NULL, 1, srv_later_clicked, NULL);
+    add_row("Link", NULL, 1, srv_link_clicked, NULL);
+    add_row("Power", NULL, 1, srv_power_clicked, NULL);
+    add_row("Disconnect", NULL, 0, srv_disconnect_clicked, NULL);
+    srv_preview();
+    focus_first();
+}
+
+/* --- Overview: the lines of `node` as rows --- */
+
+static void show_srv_overview(void)
+{
+    poll_stop();
+    page_begin("Overview", disp_w());
+    char *p = s_srv_out;
+    while (*p) {
+        char *nl = strchr(p, '\n');
+        size_t n = nl != NULL ? (size_t)(nl - p) : strlen(p);
+        char line[96];
+        snprintf(line, sizeof(line), "%.*s", (int)(n < sizeof(line) - 1 ? n : sizeof(line) - 1), p);
+        char *colon = strstr(line, ": ");
+        if (colon != NULL) {
+            *colon = '\0';
+            add_row(line, colon + 2, 0, NULL, NULL);
+        } else if (line[0] != '\0') {
+            add_strip(line);
+        }
+        if (nl == NULL) {
+            break;
+        }
+        p = nl + 1;
+    }
+    if (s_nrows == 0) {
+        add_strip("Nothing came back");
+    }
+    focus_first();
+}
+
+/* --- Terminal: a line to type, the output above it --- */
+
+static lv_obj_t *s_term_label, *s_term_ta;
+
+static void term_append(const char *t)
+{
+    size_t n = strlen(s_term), k = strlen(t);
+    if (n + k + 2 >= sizeof(s_term)) {                   /* the oldest lines fall off */
+        size_t drop = n + k + 2 - sizeof(s_term) + 300;
+        const char *nl = strchr(s_term + drop, '\n');
+        size_t start = nl != NULL ? (size_t)(nl - s_term) + 1 : drop;
+        memmove(s_term, s_term + start, n - start + 1);
+        n = strlen(s_term);
+    }
+    memcpy(s_term + n, t, k);
+    s_term[n + k] = '\n';
+    s_term[n + k + 1] = '\0';
+}
+
+static void term_show(void)
+{
+    if (s_term_label != NULL) {
+        lv_label_set_text(s_term_label, s_term);
+        lv_obj_scroll_to(lv_obj_get_parent(s_term_label), 0, 100000, LV_ANIM_OFF);
+    }
+}
+
+static void *term_done(void *arg)
+{
+    (void)arg;
+    char *p = s_srv_out;
+    while (*p) {
+        char *nl = strchr(p, '\n');
+        if (nl != NULL) {
+            *nl = '\0';
+        }
+        term_append(p);
+        if (nl == NULL) {
+            break;
+        }
+        p = nl + 1;
+    }
+    s_busy = 0;
+    if (s_cur == show_srv_term) {
+        term_show();
+    }
+    return NULL;
+}
+
+static void term_ready(lv_event_t *e)
+{
+    (void)e;
+    if (s_srv_busy || s_term_ta == NULL) {
+        return;
+    }
+    char line[PURR_RDT_MAX_TEXT + 1];
+    snprintf(line, sizeof(line), "%s", lv_textarea_get_text(s_term_ta));
+    if (line[0] == '\0') {
+        return;
+    }
+    char shown[PURR_RDT_MAX_TEXT + 4];
+    snprintf(shown, sizeof(shown), "$ %s", line);
+    term_append(shown);
+    lv_textarea_set_text(s_term_ta, "");
+    term_show();
+    s_busy = 1;
+    srv_async(line, term_done);
+}
+
+static void show_srv_term(void)
+{
+    poll_stop();
+    page_begin("Terminal", disp_w());
+    lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+    if (s_term[0] == '\0') {
+        snprintf(s_term, sizeof(s_term), "%s\nType a command and press Enter.\n", s_srv_name);
+    }
+    lv_obj_t *scroll = box(s_body, 0, 0, disp_w(), disp_h() - HDR_H - 34, 0, lv_color_hex(0xF3F5F7));
+    lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_OFF);
+    s_term_label = label(scroll, s_term, &lv_font_montserrat_12, C_INK);
+    lv_label_set_long_mode(s_term_label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_term_label, disp_w() - 16);
+    lv_obj_set_pos(s_term_label, 8, 4);
+    s_term_ta = field(s_body, "$", 0);
+    lv_textarea_set_max_length(s_term_ta, PURR_RDT_MAX_TEXT);
+    lv_obj_set_size(s_term_ta, disp_w() - 12, 28);
+    lv_obj_set_pos(s_term_ta, 6, disp_h() - HDR_H - 31);
+    lv_obj_add_event_cb(s_term_ta, term_ready, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(s_term_ta, key_cb, LV_EVENT_KEY, NULL);
+    lv_group_add_obj(s_group, s_term_ta);
+    lv_group_focus_obj(s_term_ta);
+    term_show();
+}
+
+/* --- Link: what this transport allows (S4) --- */
+
+static void show_srv_link(void)
+{
+    poll_stop();
+    page_begin("Link", disp_w());
+    int wifi = s_srv_via == PURR_LINK_VIA_UDP;
+    add_row("Wi-Fi", wifi ? LV_SYMBOL_OK " in use" : "available", 0, NULL, NULL);
+    add_row("ESP-NOW", !wifi ? LV_SYMBOL_OK " in use" : "available", 0, NULL, NULL);
+    add_row("LoRa (Meshtastic)", "off", 0, NULL, NULL);
+    add_strip("This link allows");
+    add_row("Terminal and commands", LV_SYMBOL_OK, 0, NULL, NULL);
+    add_row("Live status", LV_SYMBOL_OK, 0, NULL, NULL);
+    add_row("Updates and files", wifi ? LV_SYMBOL_OK : "-", 0, NULL, NULL);
+    add_row("Remote display", wifi ? LV_SYMBOL_OK : "limited", 0, NULL, NULL);
+    focus_first();
+}
+
+/* --- Power: restart, with a question first (S5) --- */
+
+static void *restart_done(void *arg)
+{
+    (void)arg;
+    notice_here("Restart", "The node is restarting. The link drops for about eight seconds.");
+    return NULL;
+}
+
+static void restart_clicked(lv_event_t *e)
+{
+    (void)e;
+    srv_async("reboot", restart_done);
+}
+
+static void srv_cancel_back(lv_event_t *e) { (void)e; back(); }
+
+static void show_srv_power(void)
+{
+    poll_stop();
+    page_begin("Restart", disp_w());
+    lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+    char q[48];
+    snprintf(q, sizeof(q), "Restart %.16s?", s_srv_name);
+    lv_obj_t *l1 = label(s_body, q, &lv_font_montserrat_16, C_INK);
+    lv_obj_align(l1, LV_ALIGN_TOP_MID, 0, 40);
+    lv_obj_t *l2 = label(s_body, "The link drops for about 8 seconds.", &lv_font_montserrat_12, C_DIM);
+    lv_obj_align(l2, LV_ALIGN_TOP_MID, 0, 70);
+    signin_rows(disp_h() - HDR_H - 2 * ROW_H, restart_clicked, "Restart");
+    add_row("Cancel", NULL, 0, srv_cancel_back, NULL);
+    focus_first();
 }
 
 /* ---------------------------------------------------------------- building the shell */
