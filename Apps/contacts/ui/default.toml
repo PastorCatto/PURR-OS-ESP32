@@ -1,0 +1,47 @@
+# The look every UI falls back to: the people, one person, and the places to type a name or an address.
+
+[screen.home]
+kind = "list"
+title = "Contacts"
+source = "people"
+row_title = "{name}"
+row_sub = "{sub}"
+tap = "open:card?id={id}"
+links = ["New contact|open:newname"]
+
+[screen.card]
+kind = "detail"
+title = "Contact"
+source = "person"
+links = ["Message|action:message?id={id}", "Favourite|action:fav?id={id}", "Rename|open:rename?id={id}", "Meshtastic address|open:addr_mesh?id={id}", "Reticulum address|open:addr_ret?id={id}", "MeshCore address|open:addr_core?id={id}", "Delete|action:remove?id={id}"]
+back = "Contacts"
+
+[screen.newname]
+kind = "compose"
+title = "New contact"
+hint = "Name"
+send = "add"
+
+[screen.rename]
+kind = "compose"
+title = "Rename"
+hint = "Name"
+send = "rename"
+
+[screen.addr_mesh]
+kind = "compose"
+title = "Meshtastic address"
+hint = "!12345678 (empty removes it)"
+send = "addr_meshtastic"
+
+[screen.addr_ret]
+kind = "compose"
+title = "Reticulum address"
+hint = "address (empty removes it)"
+send = "addr_reticulum"
+
+[screen.addr_core]
+kind = "compose"
+title = "MeshCore address"
+hint = "address (empty removes it)"
+send = "addr_meshcore"

@@ -1,45 +1,25 @@
 /*
- * contacts.c - Contacts, a sideloaded UI app: the address book (Messaging/SPEC.md). No libc: only the catcalls it is handed.
- *
- * A list sorted by name with a letter above each group and a search line; a card for one person (a favourite star, one row for each messaging service they are on, Edit and Delete); and an
- * editor (a name and an address for each service). Tapping a service row opens that conversation in Messages. Follows the Android 2.2 Contacts layouts as far as the `ui` catcall allows.
- * Needs the `contacts` and `messaging` permissions: the first use of each asks.
+ * contacts.c - Contacts as a daemon (plan6.md, "apps as daemons with a UI description"). It draws nothing: it serves the address book (the people, one person with their addresses) and does what the
+ * shell tells it (add, rename, favourite, set an address, remove, start a conversation). How it looks is in the toml files of ui/. The old version that drew its own windows is
+ * legacy/contacts_v2.c. No libc.
  */
 #include <stddef.h>
 #include <stdint.h>
 
 #include "purr_app_abi.h"
 #include "purr_catcalls.h"
+#include "purr_runtime.h"
+
+extern const purr_app_uidesc_t purr_app_ui_descs[];          /* ui_blobs.c, generated */
+extern const unsigned purr_app_ui_desc_count;
 
 #define NO_OPT __attribute__((noinline, optimize("no-tree-loop-distribute-patterns")))
+#define MAX_LIST 40
 
-#define MAX_LIST 24
-#define NSVC 4
-
-static const purr_cc_ui_t *ui;
+static const purr_app_env_t *s_env;
 static const purr_cc_contacts_t *ct;
 static const purr_cc_messaging_t *mq;
-static const purr_cc_app_t *app;
-
-static const struct { const char *key, *name; } k_svc[NSVC] = {
-    {"meshtastic", "Meshtastic"}, {"reticulum", "Reticulum"}, {"meshcore", "MeshCore"}, {"echo", "Echo (test)"},
-};
-
-enum { PG_LIST, PG_CARD, PG_EDIT, PG_WAIT, PG_NOTE };
-static int s_page, s_retry;
-
-static purr_cc_contact_t s_c;                       /* the contact on the card or in the editor */
-static int s_editing_new;
-static int s_armed;                                 /* Delete was tapped once */
-
-static int h_search, h_fav, h_edit, h_del, h_save, h_cancel, h_name;
-static int h_row[MAX_LIST];
-static uint32_t s_row_id[MAX_LIST];
-static int s_nrows;
-static int h_hdr[MAX_LIST];
-static int s_nhdr;
-static int h_svc[NSVC], h_addr[NSVC];
-static char s_filter[24];
+static int s_ct_ok;
 
 NO_OPT static int slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 NO_OPT static int same(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
@@ -56,316 +36,283 @@ NO_OPT static void put(char *dst, const char *src, int cap)
 
 NO_OPT static void append(char *dst, const char *src, int cap) { int n = slen(dst); put(dst + n, src, cap - n); }
 
-NO_OPT static const char *svc_name(const char *key)
+NO_OPT static void append_num(char *dst, uint32_t v, int cap)
 {
-    for (int i = 0; i < NSVC; i++) {
-        if (same(k_svc[i].key, key)) {
-            return k_svc[i].name;
+    char tmp[11], out[11];
+    int n = 0, k = 0;
+    do {
+        tmp[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v && n < 10);
+    while (n > 0) {
+        out[k++] = tmp[--n];
+    }
+    out[k] = '\0';
+    append(dst, out, cap);
+}
+
+NO_OPT static void arg_get(const char *args, const char *name, char *out, int cap)
+{
+    int nl = slen(name);
+    out[0] = '\0';
+    for (const char *p = args; *p;) {
+        int k = 0;
+        while (k < nl && p[k] == name[k]) {
+            k++;
         }
-    }
-    return key;
-}
-
-NO_OPT static void note(const char *l1, const char *l2)
-{
-    s_page = PG_NOTE;
-    ui->clear();
-    ui->win_back(1);
-    ui->win_action(PURR_UI_ACT_NONE);
-    ui->win_title("Contacts");
-    ui->label(l1, PURR_UI_ROLE_TITLE);
-    if (l2) {
-        ui->label(l2, PURR_UI_ROLE_DIM);
-    }
-}
-
-NO_OPT static int explain(int rc, int retry)
-{
-    if (rc == PURR_MSGCC_ASK) {
-        note("Waiting for permission...", "Answer the question on the screen.");
-        s_page = PG_WAIT;
-        s_retry = retry;
-        return 1;
-    }
-    if (rc == PURR_MSGCC_DENIED) {
-        note("Permission was not given.", "Allow it in Settings > Apps.");
-        s_page = PG_WAIT;
-        s_retry = 0;
-        return 1;
-    }
-    return 0;
-}
-
-/* ---------------------------------------------------------------- the list */
-
-NO_OPT static void fill_rows(void)
-{
-    for (int i = 0; i < s_nrows; i++) {
-        ui->remove(h_row[i]);
-    }
-    for (int i = 0; i < s_nhdr; i++) {
-        ui->remove(h_hdr[i]);
-    }
-    s_nrows = 0;
-    s_nhdr = 0;
-    purr_cc_contact_t c;
-    char letter = 0;
-    for (int i = 0; s_nrows < MAX_LIST; i++) {
-        int rc = ct->list(s_filter, i, &c);
-        if (rc < 0) {
-            explain(rc, 2);
+        if (k == nl && p[nl] == '=') {
+            int i = 0;
+            for (const char *v = p + nl + 1; *v && *v != '&' && i < cap - 1; v++) {
+                out[i++] = *v;
+            }
+            out[i] = '\0';
             return;
         }
-        if (rc == 0) {
-            break;
+        while (*p && *p != '&') {
+            p++;
         }
-        char first = c.name[0] >= 'a' && c.name[0] <= 'z' ? (char)(c.name[0] - 32) : c.name[0];
-        if (first != letter && s_nhdr < MAX_LIST) {
-            char l[2] = {first, 0};
-            h_hdr[s_nhdr++] = ui->label(l, PURR_UI_ROLE_ACCENT);
-            letter = first;
+        if (*p == '&') {
+            p++;
         }
-        char sub[64];
-        sub[0] = '\0';
-        for (int k = 0; k < c.naddr; k++) {
-            if (k) append(sub, ", ", 64);
-            append(sub, svc_name(c.a[k].service), 64);
-        }
-        h_row[s_nrows] = ui->conv_row(c.name, sub[0] ? sub : "No messaging address", NULL, NULL, 0);
-        s_row_id[s_nrows] = c.id;
-        s_nrows++;
-    }
-    if (s_nrows == 0) {
-        h_hdr[s_nhdr++] = ui->label(s_filter[0] ? "Nobody matches." : "No contacts yet. Tap + to add one.", PURR_UI_ROLE_DIM);
     }
 }
 
-NO_OPT static void show_list(void)
+NO_OPT static uint32_t arg_num(const char *args, const char *name)
 {
-    s_page = PG_LIST;
-    s_nrows = 0;
-    s_nhdr = 0;
-    ui->clear();
-    ui->win_back(1);
-    ui->win_action(PURR_UI_ACT_PLUS);
-    ui->win_title("Contacts");
-    h_search = ui->input_line(23, "Search contacts");
-    if (s_filter[0]) {
-        ui->set_text(h_search, s_filter);
+    char v[12];
+    uint32_t n = 0;
+    arg_get(args, name, v, sizeof(v));
+    for (int i = 0; v[i] >= '0' && v[i] <= '9'; i++) {
+        n = n * 10 + (uint32_t)(v[i] - '0');
     }
-    fill_rows();
+    return n;
 }
 
-/* ---------------------------------------------------------------- the card */
-
-NO_OPT static void show_card(uint32_t id)
+NO_OPT static void line(char *out, int cap, const char *key, const char *val)
 {
-    if (ct->get(id, &s_c) != 1) {
-        show_list();
-        return;
-    }
-    s_page = PG_CARD;
-    s_armed = 0;
-    ui->clear();
-    ui->win_back(1);
-    ui->win_action(PURR_UI_ACT_NONE);
-    ui->win_title(s_c.name);
-    h_fav = ui->row(s_c.fav ? "Favourite: yes" : "Favourite: no", "Tap to change");
-    if (s_c.naddr == 0) {
-        ui->label("No messaging addresses yet. Tap Edit to add one.", PURR_UI_ROLE_DIM);
-    }
-    for (int k = 0; k < s_c.naddr && k < NSVC; k++) {
-        h_svc[k] = ui->row(svc_name(s_c.a[k].service), s_c.a[k].addr);
-    }
-    int g = ui->grid(2, 28);
-    h_edit = ui->grid_button(g, "Edit");
-    h_del = ui->grid_button(g, "Delete");
+    append(out, key, cap);
+    append(out, "=", cap);
+    append(out, val, cap);
+    append(out, "\n", cap);
 }
 
-/* ---------------------------------------------------------------- the editor */
-
-NO_OPT static void show_edit(int is_new)
+/* the services' names for the lines of a card: the key if it is not one the service gave a name to */
+NO_OPT static void svc_name(const char *key, char *out, int cap)
 {
-    s_page = PG_EDIT;
-    s_editing_new = is_new;
-    ui->clear();
-    ui->win_back(1);
-    ui->win_action(PURR_UI_ACT_NONE);
-    ui->win_title(is_new ? "New contact" : "Edit contact");
-    ui->label("Name", PURR_UI_ROLE_DIM);
-    h_name = ui->input_line(23, "Name");
-    if (!is_new) {
-        ui->set_text(h_name, s_c.name);
-    }
-    ui->label("Messaging addresses", PURR_UI_ROLE_DIM);
-    for (int i = 0; i < NSVC; i++) {
-        char ph[40];
-        ph[0] = '\0';
-        append(ph, k_svc[i].name, 40);
-        h_addr[i] = ui->input_line(39, ph);
-        if (!is_new) {
-            for (int k = 0; k < s_c.naddr; k++) {
-                if (same(s_c.a[k].service, k_svc[i].key)) {
-                    ui->set_text(h_addr[i], s_c.a[k].addr);
-                }
-            }
+    purr_cc_msg_service_t sv;
+    put(out, key, cap);
+    for (int i = 0; mq != NULL && i < 4 && mq->services(i, &sv) == 1; i++) {
+        if (same(sv.key, key)) {
+            put(out, sv.name[0] ? sv.name : sv.key, cap);
+            return;
         }
-    }
-    int g = ui->grid(2, 28);
-    h_save = ui->grid_button(g, "Save");
-    h_cancel = ui->grid_button(g, "Cancel");
-    ui->focus(h_name);
-}
-
-NO_OPT static void do_save(void)
-{
-    char name[24];
-    ui->get_text(h_name, name, sizeof(name));
-    if (name[0] == '\0') {
-        ui->status("Give the contact a name", 1);
-        return;
-    }
-    int id = s_editing_new ? ct->add(name) : (int)s_c.id;
-    if (id < 0) {
-        if (!explain(id, 2)) {
-            ui->status("Could not add the contact (the book is full?)", 1);
-        }
-        return;
-    }
-    if (!s_editing_new) {
-        ct->rename(s_c.id, name);
-    }
-    for (int i = 0; i < NSVC; i++) {
-        char a[40];
-        ui->get_text(h_addr[i], a, sizeof(a));
-        if (a[0]) {
-            ct->set_addr((uint32_t)id, k_svc[i].key, a);
-        } else if (!s_editing_new) {
-            ct->remove_addr((uint32_t)id, k_svc[i].key);
-        }
-    }
-    show_card((uint32_t)id);
-}
-
-NO_OPT static void go_back(void)
-{
-    switch (s_page) {
-    case PG_CARD:
-    case PG_NOTE:
-    case PG_WAIT:
-        show_list();
-        break;
-    case PG_EDIT:
-        if (s_editing_new) show_list(); else show_card(s_c.id);
-        break;
-    default:
-        app->close_self();
-        break;
     }
 }
 
-NO_OPT static void on_click(int h)
+/* ---------------------------------------------------------------- views */
+
+NO_OPT static int people_count(const char *args)
 {
-    if (s_page == PG_LIST) {
-        for (int i = 0; i < s_nrows; i++) {
-            if (h_row[i] == h) {
-                show_card(s_row_id[i]);
-                return;
-            }
-        }
-    } else if (s_page == PG_CARD) {
-        if (h == h_fav) {
-            ct->set_fav(s_c.id, !s_c.fav);
-            show_card(s_c.id);
-        } else if (h == h_edit) {
-            show_edit(0);
-        } else if (h == h_del) {
-            if (!s_armed) {
-                s_armed = 1;
-                ui->set_text(h_del, "Sure?");
-            } else {
-                ct->remove(s_c.id);
-                ui->status("Deleted", 0);
-                show_list();
-            }
-        } else {
-            for (int k = 0; k < s_c.naddr && k < NSVC; k++) {
-                if (h_svc[k] == h) {
-                    int th = mq != NULL ? mq->thread_for(s_c.a[k].service, s_c.a[k].addr, s_c.name) : PURR_MSGCC_BAD;
-                    if (th > 0) {
-                        mq->open_thread((uint32_t)th);
-                    } else if (!explain(th, 2)) {
-                        ui->status("Could not open that conversation", 1);
-                    }
-                    return;
-                }
-            }
-        }
-    } else if (s_page == PG_EDIT) {
-        if (h == h_save) {
-            do_save();
-        } else if (h == h_cancel) {
-            go_back();
+    char f[24];
+    purr_cc_contact_t c;
+    int n = 0;
+    arg_get(args, "filter", f, sizeof(f));
+    while (n < MAX_LIST && ct->list(f, n, &c) == 1) {
+        n++;
+    }
+    return n;
+}
+
+NO_OPT static int people_row(const char *args, int index, char *out, uint32_t cap)
+{
+    char f[24], num[12], sub[64];
+    purr_cc_contact_t c;
+    arg_get(args, "filter", f, sizeof(f));
+    if (ct->list(f, index, &c) != 1) {
+        return -1;
+    }
+    out[0] = '\0';
+    num[0] = '\0';
+    append_num(num, c.id, sizeof(num));
+    line(out, (int)cap, "id", num);
+    line(out, (int)cap, "name", c.name);
+    sub[0] = '\0';
+    for (int k = 0; k < c.naddr; k++) {
+        if (k) append(sub, ", ", sizeof(sub));
+        char sn[24];
+        svc_name(c.a[k].service, sn, sizeof(sn));
+        append(sub, sn, sizeof(sub));
+    }
+    line(out, (int)cap, "sub", sub[0] ? sub : "No messaging address");
+    line(out, (int)cap, "fav", c.fav ? "1" : "0");
+    return slen(out);
+}
+
+/* one person: the name, whether a favourite, one line per address (the service's name on the left) */
+NO_OPT static int person_row(const char *args, char *out, uint32_t cap)
+{
+    purr_cc_contact_t c;
+    uint32_t id = arg_num(args, "id");
+    if (id == 0 || ct->get(id, &c) != 1) {
+        return -1;
+    }
+    out[0] = '\0';
+    line(out, (int)cap, "name", c.name);
+    line(out, (int)cap, "favourite", c.fav ? "yes" : "no");
+    for (int k = 0; k < c.naddr; k++) {
+        char sn[24];
+        svc_name(c.a[k].service, sn, sizeof(sn));
+        line(out, (int)cap, sn, c.a[k].addr);
+    }
+    return slen(out);
+}
+
+static int on_view_count(const char *view, const char *args)
+{
+    if (ct == NULL) {
+        return -1;
+    }
+    if (!s_ct_ok) {                                              /* the shell has brought this app to the front: the first moment the permission may be asked */
+        s_ct_ok = ct->count() >= 0;
+        if (!s_ct_ok) {
+            return 0;
         }
     }
+    if (same(view, "people")) return people_count(args);
+    if (same(view, "person")) return 1;
+    return -1;
 }
+
+static int on_view_row(const char *view, const char *args, int index, char *out, uint32_t cap)
+{
+    if (ct == NULL) {
+        return -1;
+    }
+    if (same(view, "people")) return people_row(args, index, out, cap);
+    if (same(view, "person")) return person_row(args, out, cap);
+    return -1;
+}
+
+/* ---------------------------------------------------------------- actions */
+
+NO_OPT static void changed(void)
+{
+    if (s_env != NULL && s_env->view_changed != NULL) {
+        s_env->view_changed("people");
+        s_env->view_changed("person");
+    }
+}
+
+/* set_addr: the service comes from the action's name ("addr_meshtastic"), the address from text; an empty text removes it */
+NO_OPT static int set_addr(const char *service, const char *args, char *out, uint32_t cap)
+{
+    char text[40];
+    uint32_t id = arg_num(args, "id");
+    arg_get(args, "text", text, sizeof(text));
+    int rc = text[0] ? ct->set_addr(id, service, text) : ct->remove_addr(id, service);
+    put(out, rc < 0 ? "Could not save that" : (text[0] ? "Saved" : "Removed"), (int)cap);
+    changed();
+    return rc < 0 ? -1 : 0;
+}
+
+NO_OPT static int on_action(const char *action, const char *args, char *out, uint32_t cap)
+{
+    char text[40];
+    uint32_t id = arg_num(args, "id");
+    out[0] = '\0';
+    if (ct == NULL) {
+        put(out, "Contacts is not ready", (int)cap);
+        return -1;
+    }
+    arg_get(args, "text", text, sizeof(text));
+    if (same(action, "add")) {
+        if (text[0] == '\0') {
+            put(out, "A name is needed", (int)cap);
+            return -1;
+        }
+        int rc = ct->add(text);
+        put(out, rc < 0 ? "Could not add" : "Added", (int)cap);
+        changed();
+        return rc < 0 ? -1 : 0;
+    }
+    if (same(action, "rename")) {
+        int rc = text[0] ? ct->rename(id, text) : -1;
+        put(out, rc < 0 ? "Could not rename" : "Renamed", (int)cap);
+        changed();
+        return rc < 0 ? -1 : 0;
+    }
+    if (same(action, "fav")) {
+        purr_cc_contact_t c;
+        if (ct->get(id, &c) != 1) {
+            return -1;
+        }
+        ct->set_fav(id, !c.fav);
+        put(out, c.fav ? "Not a favourite" : "Favourite", (int)cap);
+        changed();
+        return 0;
+    }
+    if (same(action, "remove")) {
+        int rc = ct->remove(id);
+        put(out, rc < 0 ? "Could not delete" : "Deleted", (int)cap);
+        changed();
+        return rc < 0 ? -1 : 0;
+    }
+    if (same(action, "message")) {                              /* a conversation with the first address, brought to the front in Messages */
+        purr_cc_contact_t c;
+        if (mq == NULL || ct->get(id, &c) != 1 || c.naddr == 0) {
+            put(out, "No messaging address yet", (int)cap);
+            return -1;
+        }
+        int th = mq->thread_for(c.a[0].service, c.a[0].addr, c.name);
+        if (th > 0) {
+            mq->open_thread((uint32_t)th);
+            put(out, "Opening Messages", (int)cap);
+            return 0;
+        }
+        put(out, "Could not open that conversation", (int)cap);
+        return -1;
+    }
+    if (same(action, "addr_meshtastic")) return set_addr("meshtastic", args, out, cap);
+    if (same(action, "addr_reticulum")) return set_addr("reticulum", args, out, cap);
+    if (same(action, "addr_meshcore")) return set_addr("meshcore", args, out, cap);
+    if (same(action, "addr_echo")) return set_addr("echo", args, out, cap);
+    put(out, "Unknown action", (int)cap);
+    return -1;
+}
+
+static int on_image(const char *id, uint16_t *px, uint32_t cap_px, int *w, int *h)
+{
+    (void)id;
+    (void)px;
+    (void)cap_px;
+    (void)w;
+    (void)h;
+    return -1;
+}
+
+/* ---------------------------------------------------------------- lifecycle */
 
 static int on_create(const purr_app_env_t *env, const void *state, uint32_t len)
 {
     (void)state;
     (void)len;
+    s_env = env;
     if (env == NULL || env->catcall_get == NULL) {
         return -1;
     }
-    app = (const purr_cc_app_t *)env->catcall_get("app", 1);
-    ui = (const purr_cc_ui_t *)env->catcall_get("ui", 5);
     ct = (const purr_cc_contacts_t *)env->catcall_get("contacts", 1);
     mq = (const purr_cc_messaging_t *)env->catcall_get("messaging", 1);
-    if (ui == NULL) {
-        ui = (const purr_cc_ui_t *)env->catcall_get("ui", 1);
-        if (ui != NULL) {
-            ui->win_title("Contacts");
-            ui->label("Contacts needs a newer system.", PURR_UI_ROLE_TITLE);
-            ui->label("Reinstall the latest 1.0.27 from the loader, then open Contacts again.", PURR_UI_ROLE_DIM);
-        }
-        return ui != NULL ? 0 : -1;
+    if (ct != NULL) {
+        s_ct_ok = ct->count() >= 0;                               /* in the background the permission cannot be asked yet: the first view call does it */
     }
-    if (ct == NULL || app == NULL) {
-        ui->win_title("Contacts");
-        ui->label("Contacts needs OS 1.0.27 or newer.", PURR_UI_ROLE_TITLE);
-        return 0;
-    }
-    ui->win_style(PURR_UI_STYLE_LIGHT);                     /* a list window: the OS draws it the Android 2.2 way where that shell is in use */
-    show_list();
     return 0;
 }
 
 static void on_event(const purr_app_event_t *ev)
 {
-    if (ui == NULL || ct == NULL) {
-        return;
-    }
-    if (ev->type == PURR_APPEV_PERM) {
-        if (s_page == PG_WAIT && ev->arg == 1) {
-            show_list();
-        } else if (s_page == PG_WAIT) {
-            note("Permission was not given.", "Allow it in Settings > Apps.");
-            s_page = PG_WAIT;
-        }
-        return;
-    }
-    if (ev->type != PURR_APPEV_UI || ev->name == NULL) {
-        return;
-    }
-    if (same(ev->name, "click")) {
-        on_click(ev->arg);
-    } else if (same(ev->name, "changed") && s_page == PG_LIST && ev->arg == h_search) {
-        ui->get_text(h_search, s_filter, sizeof(s_filter));
-        fill_rows();
-    } else if (same(ev->name, "action") && s_page == PG_LIST) {
-        show_edit(1);
-    } else if (same(ev->name, "back")) {
-        go_back();
+    if (ct != NULL && ev->type == PURR_APPEV_PERM) {
+        s_ct_ok = ev->arg == 1 && ct->count() >= 0;
+        changed();
     }
 }
 
@@ -374,14 +321,26 @@ static void on_destroy(int reason)
     (void)reason;
 }
 
-static const purr_app_table2_t s_table = {
-    .base = {.abi_version = PURR_APP_ABI_VERSION_2, .on_create = on_create, .on_destroy = on_destroy},
-    .on_event = on_event,
-    .memory_needed = 16384, .kind = 2, .flags = 0,
+static const purr_app_table3_t s_table = {
+    .base = {
+        .base = {.abi_version = PURR_APP_ABI_VERSION_3, .on_create = on_create, .on_destroy = on_destroy},
+        .on_event = on_event,
+        .memory_needed = 16384,
+        .kind = PURR_APP_KIND_DAEMON,
+        .flags = PURR_APP_F_BACKGROUND_OK,
+    },
+    .on_view_count = on_view_count,
+    .on_view_row = on_view_row,
+    .on_action = on_action,
+    .on_image = on_image,
 };
 
 __attribute__((used))
 const purr_app_table_t *contacts_entry(void)
 {
-    return &s_table.base;
+    static purr_app_table3_t t;
+    t = s_table;
+    t.ui_descs = purr_app_ui_descs;
+    t.ui_desc_count = purr_app_ui_desc_count;
+    return (const purr_app_table_t *)&t;
 }

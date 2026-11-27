@@ -137,9 +137,16 @@ static void sheets_home(void)
     purr_catrt_home();                                   /* the app in front steps back; it is not closed */
 }
 
+static void show_app_screen(void);
+static void ap_save(int depth);                          /* an app's screen is the same function for every screen of the app: its name and arguments are kept per history slot */
+static void ap_restore(int depth);
+
 static void go(show_fn f)
 {
-    if (s_cur != NULL && s_cur != f && s_depth < 8) {
+    if (s_cur != NULL && (s_cur != f || f == show_app_screen) && s_depth < 8) {
+        if (s_cur == show_app_screen) {
+            ap_save(s_depth);
+        }
         s_stack[s_depth++] = s_cur;
     }
     s_cur = f;
@@ -157,6 +164,9 @@ static void back(void)
     }
     if (s_depth > 0) {
         s_cur = s_stack[--s_depth];
+        if (s_cur == show_app_screen) {
+            ap_restore(s_depth);
+        }
         s_cur();
     }
 }
@@ -2042,7 +2052,7 @@ static char s_ap_rec[AP_MAX][AP_REC];
 static int s_ap_n, s_ap_gen;
 static volatile int s_ap_dirty;                          /* the app said a view changed: the screen asks again at the next tick */
 static lv_obj_t *s_ap_ta;
-static char s_ap_link[4][100];                            /* the taps of the link rows of the screen on show */
+static char s_ap_link[8][100];                            /* the taps of the link rows of the screen on show */
 
 static int line_get(const char *text, char sep, const char *name, char *out, size_t cap)
 {
@@ -2084,8 +2094,32 @@ static int ap_screen_of(purr_uid_t *d, purr_uid_screen_t *s)
 
 static void show_app_screen(void);
 
+static char s_ap_stk_screen[8][24], s_ap_stk_args[8][96];
+static char s_ap_prev_screen[24], s_ap_prev_args[96];    /* what was on show when ap_open_screen replaced it: that is what the history keeps */
+static int s_ap_prev_valid;
+
+static void ap_save(int depth)
+{
+    if (depth >= 0 && depth < 8) {
+        snprintf(s_ap_stk_screen[depth], sizeof(s_ap_stk_screen[0]), "%s", s_ap_prev_valid ? s_ap_prev_screen : s_ap_screen);
+        snprintf(s_ap_stk_args[depth], sizeof(s_ap_stk_args[0]), "%s", s_ap_prev_valid ? s_ap_prev_args : s_ap_args);
+    }
+    s_ap_prev_valid = 0;
+}
+
+static void ap_restore(int depth)
+{
+    if (depth >= 0 && depth < 8 && s_ap_stk_screen[depth][0] != '\0') {
+        snprintf(s_ap_screen, sizeof(s_ap_screen), "%s", s_ap_stk_screen[depth]);
+        snprintf(s_ap_args, sizeof(s_ap_args), "%s", s_ap_stk_args[depth]);
+    }
+}
+
 static void ap_open_screen(const char *screen, const char *args)
 {
+    snprintf(s_ap_prev_screen, sizeof(s_ap_prev_screen), "%s", s_ap_screen);
+    snprintf(s_ap_prev_args, sizeof(s_ap_prev_args), "%s", s_ap_args);
+    s_ap_prev_valid = 1;
     snprintf(s_ap_screen, sizeof(s_ap_screen), "%s", screen);
     snprintf(s_ap_args, sizeof(s_ap_args), "%s", args != NULL ? args : "");
     go(show_app_screen);
@@ -2103,10 +2137,10 @@ static void *ap_act_done(void *arg)
 {
     ap_act_t *a = arg;
     ipod_banner(s_srv_out[0] ? s_srv_out : "done", 0);
+    s_busy = 0;                                          /* before Back: it refuses to leave a page while something is busy */
     if (a->back_after) {
         back();
     }
-    s_busy = 0;
     free(a);
     return NULL;
 }
@@ -2168,7 +2202,7 @@ static void ap_link_clicked(lv_event_t *e)
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     ap_ctx_t c = {NULL};
     char tap[120], target[24], args[96];
-    if (i < 0 || i >= 4) {
+    if (i < 0 || i >= 8) {
         return;
     }
     purr_uid_expand(s_ap_link[i], ap_field, &c, tap, sizeof(tap));
@@ -2193,7 +2227,7 @@ static void *ap_render_cb(void *arg)
     s_nrows = 0;
     if (s.links != NULL) {                                /* "Label|tap;Label|tap": rows above the list (New message, Write) */
         const char *p = s.links;
-        for (int k = 0; k < 4 && *p; k++) {
+        for (int k = 0; k < 8 && *p; k++) {
             const char *semi = strchr(p, ';');
             size_t ll = semi != NULL ? (size_t)(semi - p) : strlen(p);
             const char *bar = memchr(p, '|', ll);

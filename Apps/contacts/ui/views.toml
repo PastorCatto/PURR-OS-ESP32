@@ -1,0 +1,36 @@
+# What the Contacts daemon serves, the same for every UI.
+
+[view.people]
+args = ["filter"]
+fields = ["id", "name", "sub", "fav"]
+
+[view.person]
+args = ["id"]
+fields = ["name", "favourite"]
+
+[action.add]
+args = ["text"]
+
+[action.rename]
+args = ["id", "text"]
+
+[action.fav]
+args = ["id"]
+
+[action.remove]
+args = ["id"]
+
+[action.message]
+args = ["id"]
+
+[action.addr_meshtastic]
+args = ["id", "text"]
+
+[action.addr_echo]
+args = ["id", "text"]
+
+[action.addr_reticulum]
+args = ["id", "text"]
+
+[action.addr_meshcore]
+args = ["id", "text"]

@@ -1,15 +1,14 @@
 name = "contacts"
-version = "0.1.2"
-description = "Contacts: the address book, with one address per messaging service"
+version = "0.2.0"
+description = "Contacts, as a daemon with a UI description: the address book, with one address per messaging service"
 class = "unprivileged"
-kind = "ui"
+kind = "daemon"
+abi = 3
 sdk_version = "0.1.0"
 entry = "contacts_entry"
 
 [catcalls]
 console = "1.0"
-ui = "5.0"
-app = "1.0"
 contacts = "1.0"
 messaging = "1.0"
 
