@@ -12,6 +12,18 @@
 extern "C" {
 #endif
 
+/* The d-pad layer for the sheets in front (Settings, the portal, the task manager, an app window): a ring over a control, arrows, Enter, Esc. In the built-in shell the kernel side supplies it
+ * (purr_ipod_slot.c, from purr_wh_nav.c); a loadable shell has none and the sheets keep touch only. Set before purr_ipod_start. */
+typedef struct {
+    void (*init)(void);
+    int (*key)(uint32_t key);                /* 1 if the sheet used it */
+    void (*reset)(void);
+    void (*layout)(void);
+} ipod_nav_t;
+void ipod_set_nav(const ipod_nav_t *nav);
+int ipod_signed_in(void);                    /* for the d-pad layer: it is idle until somebody is signed in */
+int ipod_modal(void);                        /* ... and while the lock screen covers everything */
+
 esp_err_t purr_ipod_start(void);
 esp_err_t purr_ipod_set_orientation(int degrees);
 esp_err_t purr_ipod_lock(void);

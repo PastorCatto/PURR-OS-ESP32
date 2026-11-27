@@ -38,6 +38,7 @@
 
 typedef void (*show_fn)(void);
 static void show_lock(void);
+static void keys_tick(lv_timer_t *t);
 static void show_unlock(void);
 static void show_home(void);
 static void show_srv_home(void);
@@ -54,6 +55,7 @@ static int s_nrows, s_signed_in, s_locked, s_busy;
 static int s_server;                            /* 1: the Server Tools look (teal), 0: iPod Video */
 static lv_obj_t *s_primary;                    /* the filled button of a page (Sign in, Unlock): accent and white whether or not it has the focus */
 static int s_list_w;                            /* the width of the current row list, kept here: LVGL has not laid a new object out yet when its width is read back */
+static const ipod_nav_t *s_nav;
 static show_fn s_cur, s_stack[8];
 static int s_depth;
 static uint32_t s_back_at;                      /* the tick of the last Backspace, for the double tap */
@@ -95,6 +97,46 @@ static void say(const char *msg)
 
 /* ---------------------------------------------------------------- navigation */
 
+/* A sheet is in front of the shell's page: Settings, the Developer Portal, the task manager, an app's window. Back and Home deal with it first. */
+static int sheet_open(void)
+{
+    return w10m_settings_is_open() || w10m_devportal_is_open() || w10m_tasks_is_open() || w10m_perm_is_open() || purr_catrt_ui_is_open();
+}
+
+static void sheet_back(void)
+{
+    if (w10m_perm_is_open()) {
+        return;                                          /* the question is answered first */
+    }
+    if (w10m_tasks_is_open()) {
+        w10m_tasks_close();
+    } else if (w10m_settings_is_open()) {
+        w10m_settings_back();
+    } else if (w10m_devportal_is_open()) {
+        w10m_devportal_back();
+    } else {
+        purr_catrt_ui_back();                            /* an app's window goes back, or closes */
+    }
+    if (s_nav != NULL) {
+        s_nav->reset();
+    }
+}
+
+static void sheets_home(void)
+{
+    if (s_nav != NULL) {
+        s_nav->reset();
+    }
+    w10m_tasks_close();
+    for (int i = 0; i < 4 && w10m_settings_is_open(); i++) {
+        w10m_settings_back();
+    }
+    for (int i = 0; i < 4 && w10m_devportal_is_open(); i++) {
+        w10m_devportal_back();
+    }
+    purr_catrt_home();                                   /* the app in front steps back; it is not closed */
+}
+
 static void go(show_fn f)
 {
     if (s_cur != NULL && s_cur != f && s_depth < 8) {
@@ -106,6 +148,10 @@ static void go(show_fn f)
 
 static void back(void)
 {
+    if (sheet_open() && s_signed_in && !s_locked) {      /* a sheet is in front: Back is its Back */
+        sheet_back();
+        return;
+    }
     if (s_busy || s_cur == show_lock) {                  /* nothing goes back out of the lock screen: only the password opens it */
         return;
     }
@@ -128,6 +174,7 @@ static void home_held(lv_event_t *e)
     if (!s_signed_in || s_locked || s_busy || s_cur == show_lock) {
         return;
     }
+    sheets_home();
     s_depth = 0;
     s_cur = NULL;
     if (s_server && s_srv_in) {
@@ -761,6 +808,9 @@ void ipod_save_display(void)
     purr_settings_kv_set("display.brightness", v);
 }
 
+void ipod_set_nav(const ipod_nav_t *nav) { s_nav = nav; }
+int ipod_signed_in(void) { return s_signed_in; }
+int ipod_modal(void) { return s_locked; }
 void ipod_place_sheet(lv_obj_t *sheet) { lv_obj_move_foreground(sheet); }
 int ipod_is_locked(void) { return s_locked || !s_signed_in; }
 
@@ -2887,6 +2937,10 @@ static void *build_cb(void *arg)
 
     w10m_settings_build();
     w10m_devportal_build();
+    if (s_nav != NULL) {
+        s_nav->init();                                   /* the ring and the arrows for the sheets */
+    }
+    lv_timer_create(keys_tick, 300, NULL);
     purr_theme_on_change(NULL);
 
     s_signed_in = purr_login_current()->name[0] != '\0';
@@ -2910,8 +2964,49 @@ static void lock_on_sleep(int on)
     }
 }
 
+/* Every key passes here before it is delivered (purr_lvgl_set_key_hook). A permission question takes what it needs; with a sheet in front (Settings, the portal, the task manager, an app's window)
+ * the d-pad layer walks its controls (arrows, Enter) and Esc and Home are its Back and Home; everything else is the shell's own pages, which LVGL's focus group drives. */
+static int key_hook(uint32_t key)
+{
+    if (w10m_perm_key(key)) {
+        return 1;
+    }
+    if (!s_signed_in || s_locked || !sheet_open()) {
+        return 0;
+    }
+    if (s_nav != NULL && s_nav->key(key)) {
+        return 1;
+    }
+    if (key == LV_KEY_ESC) {
+        sheet_back();
+        return 1;
+    }
+    if (key == LV_KEY_HOME) {
+        home_held(NULL);
+        return 1;
+    }
+    return 0;
+}
+
+/* A sheet that closes gives the keyboard back to nobody (Settings sets the group to NULL on its way out): while none is open the shell's own pages have the keys. */
+static void keys_tick(lv_timer_t *t)
+{
+    (void)t;
+    lv_indev_t *kb = purr_lvgl_keypad();
+    if (kb != NULL && s_signed_in && !sheet_open()) {
+        lv_indev_set_group(kb, s_group);
+    }
+}
+
+static void trackball_hold(void)
+{
+    home_held(NULL);                                     /* holding the trackball's button is Home */
+}
+
 esp_err_t purr_ipod_start(void)
 {
+    purr_lvgl_set_key_hook(key_hook);
+    purr_lvgl_set_trackball_hold(trackball_hold, 600);
     purr_lvgl_set_scroll_handler(purr_catrt_ui_scroll);
     purr_catrt_set_view_listener(on_view_changed);
     purr_catrt_ui_init();
@@ -2935,6 +3030,9 @@ void ipod_apply_orientation(int degrees)
         w10m_settings_layout();
         w10m_devportal_layout();
         purr_catrt_ui_layout();
+        if (s_nav != NULL) {
+            s_nav->layout();
+        }
         char v[8];
         snprintf(v, sizeof(v), "%d", degrees);
         purr_settings_kv_set("display.rotation", v);

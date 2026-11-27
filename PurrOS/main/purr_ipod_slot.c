@@ -9,9 +9,18 @@
 
 #include "purr_android.h"
 #include "purr_ipod.h"
+#include "purr_wh_priv.h"
+
+/* What purr_wh_nav.c asks of the shell that runs it (it was written for the Click Wheel shell). A board with a keyboard: Enter on a text box is the box's own. */
+int tp_signed_in(void) { return ipod_signed_in(); }
+int tp_modal_up(void) { return ipod_modal(); }
+int tp_nav_osk_wanted(void) { return 0; }
+
+static const ipod_nav_t s_nav = {tp_nav_init, tp_nav_key, tp_nav_reset, tp_nav_layout};
 
 esp_err_t purr_android_start(void)
 {
+    ipod_set_nav(&s_nav);
     purr_theme_set_skin(PURR_SKIN_W10M);            /* the shared screens (Settings, windows) in the flat, square look until the iPod skin exists; a loaded shell gets this from the loader */
     return purr_ipod_start();
 }
