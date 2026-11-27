@@ -217,6 +217,7 @@ static int s_kbd_down;
  * downloaded first) it is looked at once a second. */
 static int (*s_scroll_cb)(int dy);
 static int (*s_key_hook)(uint32_t key);
+static uint32_t (*s_key_map)(uint32_t key);
 static void (*s_tb_hold_cb)(void);
 static int s_tb_hold_ms, s_tb_hold_fired;
 static uint32_t s_tb_down_at;
@@ -225,6 +226,11 @@ static int s_tb_bound, s_tb_dx, s_tb_dy, s_tb_click, s_tb_click_prev;
 void purr_lvgl_set_key_hook(int (*cb)(uint32_t key))
 {
     s_key_hook = cb;
+}
+
+void purr_lvgl_set_key_map(uint32_t (*fn)(uint32_t key))
+{
+    s_key_map = fn;
 }
 
 void purr_lvgl_set_trackball_hold(void (*cb)(void), int ms)
@@ -332,6 +338,9 @@ static void kbd_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     case 27:  k = LV_KEY_ESC; break;
     case '\t': k = LV_KEY_NEXT; break;
     default: break;
+    }
+    if (s_key_map != NULL && tk == 0) {
+        k = s_key_map(k);                              /* a typed key a shell reads as a d-pad key (WASD) */
     }
     if (s_key_hook != NULL && s_key_hook(k)) {         /* the shell took it (the Back key) */
         data->state = LV_INDEV_STATE_RELEASED;

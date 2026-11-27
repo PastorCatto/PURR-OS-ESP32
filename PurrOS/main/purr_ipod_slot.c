@@ -16,7 +16,7 @@ int tp_signed_in(void) { return ipod_signed_in(); }
 int tp_modal_up(void) { return ipod_modal(); }
 int tp_nav_osk_wanted(void) { return 0; }
 
-static const ipod_nav_t s_nav = {tp_nav_init, tp_nav_key, tp_nav_reset, tp_nav_layout};
+static const ipod_nav_t s_nav = {tp_nav_init, tp_nav_key, tp_nav_reset, tp_nav_layout, tp_nav_on_text};
 
 esp_err_t purr_android_start(void)
 {

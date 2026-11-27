@@ -104,6 +104,7 @@ lv_obj_t *tp_grid_first(tp_grid_t *g);      /* a good key to start on */
  * an on-screen keyboard for text boxes. The layout and the input are the shell's; the sheets and the apps do not know. */
 void tp_nav_init(void);
 int tp_nav_key(uint32_t key);               /* a key while a sheet is in front: 1 if used (0 for Back, Home, Menu and anything else) */
+int tp_nav_on_text(void);                   /* the highlighted control is a text box */
 void tp_nav_reset(void);                    /* forget the highlight, close the keyboard (the sheet changed) */
 void tp_nav_layout(void);                   /* the screen rotated */
 int tp_nav_osk_up(void);

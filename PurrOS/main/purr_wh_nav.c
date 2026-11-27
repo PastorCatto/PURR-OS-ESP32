@@ -631,6 +631,12 @@ static void tick(lv_timer_t *t)
     }
 }
 
+/* 1 while the highlighted control is a text box: the keys are then letters, not d-pad keys. */
+int tp_nav_on_text(void)
+{
+    return s_cur != NULL && lv_obj_has_class(s_cur, &lv_textarea_class);
+}
+
 void tp_nav_reset(void)
 {
     osk_close();

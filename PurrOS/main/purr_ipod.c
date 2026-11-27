@@ -184,9 +184,35 @@ static void home_held(lv_event_t *e)
     }
 }
 
+/* LVGL sends an arrow key (and so a trackball roll) to the focused object and does nothing else with it: on the shell's own pages the arrows move the focus. */
+static void arrow_cb(lv_event_t *e)
+{
+    uint32_t k = lv_event_get_key(e);
+    if (k == LV_KEY_UP || k == LV_KEY_LEFT) {
+        lv_group_focus_prev(s_group);
+    } else if (k == LV_KEY_DOWN || k == LV_KEY_RIGHT) {
+        lv_group_focus_next(s_group);
+    }
+}
+
+/* The same for a text box, up and down only: left and right move the cursor. */
+static void field_arrow_cb(lv_event_t *e)
+{
+    uint32_t k = lv_event_get_key(e);
+    if (k == LV_KEY_UP) {
+        lv_group_focus_prev(s_group);
+    } else if (k == LV_KEY_DOWN) {
+        lv_group_focus_next(s_group);
+    }
+}
+
 static void key_cb(lv_event_t *e)
 {
     uint32_t k = lv_event_get_key(e);
+    if (k == LV_KEY_UP || k == LV_KEY_DOWN || k == LV_KEY_LEFT || k == LV_KEY_RIGHT) {
+        arrow_cb(e);
+        return;
+    }
     if (k == LV_KEY_ESC) {
         back();
     } else if (k == LV_KEY_BACKSPACE) {                  /* a double tap goes back; one tap does nothing on a row */
@@ -938,6 +964,7 @@ static lv_obj_t *field(lv_obj_t *parent, const char *placeholder, int password)
     lv_obj_set_style_pad_left(ta, 9, 0);
     lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_size(ta, disp_w() * 70 / 100, 28);
+    lv_obj_add_event_cb(ta, field_arrow_cb, LV_EVENT_KEY, NULL);
     return ta;
 }
 
@@ -2998,6 +3025,30 @@ static void keys_tick(lv_timer_t *t)
     }
 }
 
+/* W A S D are the d-pad, E is Enter (A) and Q is Esc (B): the same keys a trackball or a gamepad gives, so every screen can be driven from the keyboard and tested in the emulator. A letter is left
+ * alone while a text box has the focus (the one the ring is on in a sheet, the focused one on the shell's pages): then it is typed. */
+static int typing_now(void)
+{
+    if (sheet_open()) {
+        return s_nav != NULL && s_nav->on_text != NULL && s_nav->on_text();
+    }
+    lv_indev_t *kb = purr_lvgl_keypad();
+    lv_group_t *g = kb != NULL ? lv_indev_get_group(kb) : NULL;
+    lv_obj_t *f = g != NULL ? lv_group_get_focused(g) : NULL;
+    return f != NULL && lv_obj_check_type(f, &lv_textarea_class);
+}
+
+static uint32_t key_map(uint32_t k)
+{
+    if (k != 'w' && k != 'a' && k != 's' && k != 'd' && k != 'e' && k != 'q') {
+        return k;
+    }
+    if (typing_now()) {
+        return k;
+    }
+    return k == 'w' ? LV_KEY_UP : k == 's' ? LV_KEY_DOWN : k == 'a' ? LV_KEY_LEFT : k == 'd' ? LV_KEY_RIGHT : k == 'e' ? LV_KEY_ENTER : LV_KEY_ESC;
+}
+
 static void trackball_hold(void)
 {
     home_held(NULL);                                     /* holding the trackball's button is Home */
@@ -3006,6 +3057,7 @@ static void trackball_hold(void)
 esp_err_t purr_ipod_start(void)
 {
     purr_lvgl_set_key_hook(key_hook);
+    purr_lvgl_set_key_map(key_map);
     purr_lvgl_set_trackball_hold(trackball_hold, 600);
     purr_lvgl_set_scroll_handler(purr_catrt_ui_scroll);
     purr_catrt_set_view_listener(on_view_changed);

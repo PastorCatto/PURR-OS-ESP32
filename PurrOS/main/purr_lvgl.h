@@ -76,6 +76,9 @@ void purr_lvgl_set_edge_swipe(void (*cb)(void));
 
 /* A hook that sees every key before it is delivered (an LVGL key code, or the ASCII character). Return 1 to consume it. NULL turns it off. UI task. */
 void purr_lvgl_set_key_hook(int (*cb)(uint32_t key));
+/* Rewrites a typed key before the hook and LVGL see it (a shell maps W A S D E Q to the keys a trackball or a gamepad gives, so the same screens can be driven, and tested in the emulator, from the
+ * keyboard). The map decides when: it leaves a letter alone while a text box has the focus. Trackball and gamepad keys are not mapped. */
+void purr_lvgl_set_key_map(uint32_t (*fn)(uint32_t key));
 
 /* The key a device with no Menu button on screen sends for it (the gamepad's X). Home is LVGL's LV_KEY_HOME. Both reach the key hook above. */
 #define PURR_KEY_MENU 1

@@ -19,6 +19,7 @@ typedef struct {
     int (*key)(uint32_t key);                /* 1 if the sheet used it */
     void (*reset)(void);
     void (*layout)(void);
+    int (*on_text)(void);                    /* 1 while the highlighted control is a text box */
 } ipod_nav_t;
 void ipod_set_nav(const ipod_nav_t *nav);
 int ipod_signed_in(void);                    /* for the d-pad layer: it is idle until somebody is signed in */
