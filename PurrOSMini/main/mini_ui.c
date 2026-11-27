@@ -357,8 +357,8 @@ void mini_ui_calibrate(void)
 
 /* ---------------------------------------------------------------- the main menu and the searching screen */
 
-#define HOME_ROW_H 28
-#define HOME_STRIP_H 18
+#define HOME_ROW_H 27
+#define HOME_LIST_W 176                 /* 55% of the screen: the list; the rest is the preview pane (the iPod Video look of the drafts) */
 
 /* three bars of rising height, filled when the network is up */
 static void wifi_bars(int x, int y, bool up)
@@ -376,7 +376,7 @@ static void menu_bar(const mini_home_t *info)
     mini_fill(0, BAR_H - 1, MINI_W, 1, MINI_HAIR);
     uint16_t bg = mini_mix(MINI_SILVER0, MINI_SILVER1, 100);
     wifi_bars(8, 3, info->wifi != NULL);
-    mini_draw_text_in(70, 2, MINI_W - 140, 1, &mini_font_row, "PURR OS Mini", MINI_INK, bg);
+    mini_draw_text_in(70, 2, MINI_W - 140, 1, &mini_font_row, "PURR OS", MINI_INK, bg);
     if (info->host != NULL) {
         char t[24];
         snprintf(t, sizeof(t), "%.14s", info->host);
@@ -386,59 +386,40 @@ static void menu_bar(const mini_home_t *info)
     }
 }
 
-static const char *k_home_name[7] = {"VirtualGPU", "Photos", "Music", "Video", "Settings", "Reboot to desktop", "Server Tools"};
+static const char *k_home_name[7] = {"Virtual display", "Images", "Music", "Video", "Settings", "Mini PDA", "Server Tools"};
+static const uint16_t k_home_tile[7] = {MINI_RGB(0x1B, 0x58, 0xC0), MINI_RGB(0x6B, 0x7A, 0x94), MINI_RGB(0xB0, 0x50, 0x21), MINI_RGB(0x2F, 0x9E, 0x6B), MINI_RGB(0x6B, 0x7A, 0x94), MINI_RGB(0x4A, 0x51, 0x5D), MINI_RGB(0x17, 0x6B, 0x5F)};
 
-static void home_sub(int i, const mini_home_t *info, char *out, size_t cap)
+/* one row: its name and a chevron, nothing under the name (no summaries, owner 2026-11-26); the chosen row is the accent gradient */
+static void home_row(int top, int id, int pos, int selected)
 {
-    switch (i) {
-    case 0:
-        if (info->host != NULL) {
-            snprintf(out, cap, "%.20s: second display or mirrored apps", info->host);
-        } else {
-            snprintf(out, cap, "find a host and pair with it");
-        }
-        break;
-    case 1:
-        snprintf(out, cap, "pictures");
-        break;
-    case 2:
-        snprintf(out, cap, "coming soon");
-        break;
-    case 3:
-        snprintf(out, cap, "coming soon");
-        break;
-    case 4:
-        snprintf(out, cap, info->wifi != NULL ? "Wi-Fi: %.20s, paired devices, touch" : "Wi-Fi, paired devices, touch", info->wifi);
-        break;
-    case 5:
-        snprintf(out, cap, "the desktop: windows, remote setup, server tools");
-        break;
-    default:
-        snprintf(out, cap, "log in to %.18s and manage it", info->host != NULL ? info->host : "the server");
-        break;
-    }
-}
-
-static void home_row(int top, int id, int pos, const mini_home_t *info, int selected)
-{
-    int i = id;
     int y = top + pos * HOME_ROW_H;
-    bool grey = false;
-    char sub[64];
-    home_sub(i, info, sub, sizeof(sub));
     uint16_t bg = MINI_WHITE;
     if (selected) {
-        mini_fill_gradient(0, y, MINI_W, HOME_ROW_H - 1, MINI_ACCENT_LIGHT, MINI_ACCENT_DARK);
+        mini_fill_gradient(0, y, HOME_LIST_W, HOME_ROW_H - 1, MINI_ACCENT_LIGHT, MINI_ACCENT_DARK);
         bg = mini_mix(MINI_ACCENT_LIGHT, MINI_ACCENT_DARK, 128);
     } else {
-        mini_fill(0, y, MINI_W, HOME_ROW_H - 1, MINI_WHITE);
+        mini_fill(0, y, HOME_LIST_W, HOME_ROW_H - 1, MINI_WHITE);
     }
-    mini_fill(0, y + HOME_ROW_H - 1, MINI_W, 1, selected ? MINI_ACCENT_DARK : MINI_HAIR);
-    uint16_t fg = selected ? MINI_WHITE : (grey ? MINI_EDGE : MINI_INK);
-    uint16_t dim = selected ? MINI_WHITE : (grey ? MINI_EDGE : MINI_DIM);
-    mini_draw_text_in(12, y, MINI_W - 40, 0, &mini_font_row, k_home_name[i], fg, bg);
-    mini_draw_text_in(12, y + 15, MINI_W - 40, 0, &mini_font_small, sub, dim, bg);
-    mini_draw_text_in(MINI_W - 24, y + 5, 16, 0, &mini_font_row, ">", dim, bg);
+    mini_fill(0, y + HOME_ROW_H - 1, HOME_LIST_W, 1, selected ? MINI_ACCENT_DARK : MINI_HAIR);
+    uint16_t fg = selected ? MINI_WHITE : MINI_INK;
+    uint16_t dim = selected ? MINI_WHITE : MINI_DIM;
+    mini_draw_text_in(10, y + 5, HOME_LIST_W - 32, 0, &mini_font_row, k_home_name[id], fg, bg);
+    mini_draw_text_in(HOME_LIST_W - 20, y + 5, 14, 0, &mini_font_row, ">", dim, bg);
+}
+
+/* the preview pane: the picture of the chosen row, a rounded square in its colour with its first letter */
+static void home_preview(int top, int id)
+{
+    int h = MINI_H - top;
+    mini_fill_gradient(HOME_LIST_W, top, MINI_W - HOME_LIST_W, h, MINI_PREV0, MINI_PREV1);
+    mini_fill(HOME_LIST_W, top, 1, h, MINI_EDGE);
+    int s = 64, x = HOME_LIST_W + (MINI_W - HOME_LIST_W - s) / 2, y = top + (h - s) / 2;
+    uint16_t c = k_home_tile[id];
+    mini_fill(x + 6, y, s - 12, s, c);
+    mini_fill(x, y + 6, s, s - 12, c);
+    mini_fill(x + 2, y + 2, s - 4, s - 4, c);
+    char one[2] = {k_home_name[id][0], 0};
+    mini_draw_text_in(x, y + (s - 20) / 2, s, 1, &mini_font_title, one, MINI_WHITE, c);
 }
 
 /* the rows shown, as MINI_HOME_* ids: Server Tools only while a host is paired */
@@ -457,6 +438,7 @@ static int home_rows(const mini_home_t *info, int ids[8])
     return n;
 }
 
+/* A first tap on a row chooses it (its picture shows in the pane); a tap on the chosen row, or on the pane, opens it. */
 int mini_ui_home(const mini_home_t *info)
 {
     int ids[8];
@@ -466,42 +448,53 @@ int mini_ui_home(const mini_home_t *info)
     int top = BAR_H;
     if (info->strip != NULL) {
         uint16_t sb = mini_mix(MINI_WHITE, MINI_ACCENT_LIGHT, 60);
-        mini_fill(0, top, MINI_W, HOME_STRIP_H, sb);
+        mini_fill(0, top, MINI_W, 18, sb);
         mini_draw_text_in(10, top + 2, MINI_W - 20, 0, &mini_font_small, info->strip, MINI_INK, sb);
-        top += HOME_STRIP_H;
+        top += 18;
     }
+    int sel = 0;
     for (int i = 0; i < n; i++) {
-        home_row(top, ids[i], i, info, 0);
+        home_row(top, ids[i], i, i == sel);
     }
+    mini_fill(0, top + n * HOME_ROW_H, HOME_LIST_W, MINI_H - top - n * HOME_ROW_H, MINI_HAIR);
+    home_preview(top, ids[sel]);
     for (;;) {
         int x, y;
         tap_irq(&x, &y, 0);
         if (y < 0) {
             return MINI_HOME_NONE;
         }
-        int i = (y - top) / HOME_ROW_H;
-        if (y < top || i < 0 || i >= n) {
+        if (y < top) {
             continue;
         }
-        home_row(top, ids[i], i, info, 1);
-        vTaskDelay(pdMS_TO_TICKS(150));
-        return ids[i];
+        if (x >= HOME_LIST_W) {
+            return ids[sel];
+        }
+        int i = (y - top) / HOME_ROW_H;
+        if (i < 0 || i >= n) {
+            continue;
+        }
+        if (i == sel) {
+            return ids[i];
+        }
+        home_row(top, ids[sel], sel, 0);
+        sel = i;
+        home_row(top, ids[sel], sel, 1);
+        home_preview(top, ids[sel]);
     }
 }
 
 int mini_ui_settings(bool have_paired)
 {
     static const char *name[5] = {"Wi-Fi", "Forget paired devices", "Touch calibration", "Touch test", "About PURR OS Mini"};
-    static const char *sub[5] = {"choose a network", "this Mini will pair again from scratch", "map the touch panel again", "see where each touch lands", "version and memory"};
     mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
     bar("Settings");
     for (int i = 0; i < 5; i++) {
         int y = BAR_H + i * 34;
         bool grey = i == 1 && !have_paired;
         mini_fill(0, y + 33, MINI_W, 1, MINI_HAIR);
-        mini_draw_text_in(12, y + 1, MINI_W - 40, 0, &mini_font_row, name[i], grey ? MINI_EDGE : MINI_INK, MINI_WHITE);
-        mini_draw_text_in(12, y + 18, MINI_W - 40, 0, &mini_font_small, sub[i], grey ? MINI_EDGE : MINI_DIM, MINI_WHITE);
-        mini_draw_text_in(MINI_W - 24, y + 7, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
+        mini_draw_text_in(12, y + 8, MINI_W - 40, 0, &mini_font_row, name[i], grey ? MINI_EDGE : MINI_INK, MINI_WHITE);
+        mini_draw_text_in(MINI_W - 24, y + 8, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
     }
     button(MINI_W / 2 - 60, 120, "Back");
     for (;;) {
@@ -592,11 +585,8 @@ int mini_ui_menu(const char *title, const char *const *names, const char *const 
     for (int i = 0; i < n; i++) {
         int y = BAR_H + i * 27;
         mini_fill(0, y + 26, MINI_W, 1, MINI_HAIR);
-        mini_draw_text_in(12, y, MINI_W - 40, 0, &mini_font_row, names[i], MINI_INK, MINI_WHITE);
-        if (subs != NULL && subs[i] != NULL) {
-            mini_draw_text_in(12, y + 14, MINI_W - 40, 0, &mini_font_small, subs[i], MINI_DIM, MINI_WHITE);
-        }
-        mini_draw_text_in(MINI_W - 24, y + 4, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
+        mini_draw_text_in(12, y + 5, MINI_W - 40, 0, &mini_font_row, names[i], MINI_INK, MINI_WHITE);
+        mini_draw_text_in(MINI_W - 24, y + 5, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
     }
     button(MINI_W / 2 - 60, 120, "Back");
     for (;;) {

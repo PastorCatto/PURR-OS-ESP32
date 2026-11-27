@@ -19,9 +19,11 @@
 #define MINI_EDGE    MINI_RGB(0x8A, 0x90, 0x9B)
 #define MINI_KEY0    MINI_RGB(0xF7, 0xF8, 0xFA)
 #define MINI_KEY1    MINI_RGB(0xDD, 0xE1, 0xE8)
-#define MINI_ACCENT  MINI_RGB(0xE2, 0x67, 0x2B)
-#define MINI_ACCENT_LIGHT MINI_RGB(0xEB, 0x93, 0x66)
-#define MINI_ACCENT_DARK  MINI_RGB(0xB0, 0x50, 0x21)
+#define MINI_ACCENT  MINI_RGB(0x2B, 0x72, 0xD6)         /* the default blue of the iPod Video drafts (design canvas, Mini boards) */
+#define MINI_ACCENT_LIGHT MINI_RGB(0x3C, 0x86, 0xEA)
+#define MINI_ACCENT_DARK  MINI_RGB(0x1B, 0x58, 0xC0)
+#define MINI_PREV0   MINI_RGB(0x1E, 0x2B, 0x44)         /* the preview pane: dark, top and bottom */
+#define MINI_PREV1   MINI_RGB(0x0A, 0x0F, 0x1A)
 #define MINI_GOOD    MINI_RGB(0x2F, 0x9E, 0x6B)
 #define MINI_BAD     MINI_RGB(0xC8, 0x3C, 0x32)
 
