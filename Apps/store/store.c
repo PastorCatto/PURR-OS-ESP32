@@ -322,7 +322,7 @@ NO_OPT static void show_list(int mode, int off)
             append(sub, "  installed", sizeof(sub));
         }
         append(sub, "  ", sizeof(sub));
-        append(sub, s_item.tier, sizeof(sub));
+        append(sub, s_item.state == PURR_STORE_UNFIT ? s_item.perms : s_item.tier, sizeof(sub));    /* a row that cannot be installed says why instead of its tier */
         s_row[s_nrow] = ui->row(s_item.title, sub);
         s_row_val[s_nrow] = i;
         s_nrow++;
@@ -363,7 +363,7 @@ NO_OPT static void show_detail(int idx)
     append(t, s_item.tier, sizeof(t));
     append(t, ")", sizeof(t));
     ui->label(t, PURR_UI_ROLE_DIM);
-    if (s_item.perms[0]) {
+    if (s_item.perms[0] && s_item.state != PURR_STORE_UNFIT) {
         put(t, "Asks for: ", sizeof(t));
         append(t, s_item.perms, sizeof(t));
         lines(t, PURR_UI_ROLE_DIM);
@@ -381,6 +381,14 @@ NO_OPT static void show_detail(int idx)
         put(t, "Installed: ", sizeof(t));
         append(t, s_item.installed, sizeof(t));
         ui->label(t, PURR_UI_ROLE_DIM);
+    }
+    if (s_item.state == PURR_STORE_UNFIT) {          /* the requirements block: this device cannot run it, so there is no Install */
+        put(t, "This device cannot run it: ", sizeof(t));
+        append(t, s_item.perms, sizeof(t));
+        ui->label(t, PURR_UI_ROLE_DIM);
+        h_act = 0;
+        h_remove = 0;
+        return;
     }
     actions(s_item.state == PURR_STORE_UPDATE ? "Update" : s_item.state == PURR_STORE_INSTALLED ? "Install again" : "Install",
             s_item.installed[0] ? "Remove" : NULL, &h_act, &h_remove);

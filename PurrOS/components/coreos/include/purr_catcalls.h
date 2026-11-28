@@ -354,6 +354,7 @@ typedef struct {
 #define PURR_STORE_NOT_INSTALLED 0
 #define PURR_STORE_INSTALLED     1
 #define PURR_STORE_UPDATE        2
+#define PURR_STORE_UNFIT         3      /* not installed and this device cannot run it (the requirements block); `category` then holds the reason, e.g. "needs a screen". The struct did not grow: an older Store app still gets the same bytes and just shows Install, which the OS refuses */
 
 typedef struct {
     char name[32];

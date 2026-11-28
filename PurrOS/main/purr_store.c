@@ -20,6 +20,8 @@
 #include <time.h>
 
 #include "esp_heap_caps.h"
+#include "lvgl.h"
+#include "purr_lvgl.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -528,6 +530,8 @@ static void asset_version(const purr_repo_app_t *a, char *out, size_t cap)
     }
 }
 
+static void device_profile(purr_repo_device_t *d);
+
 static void rebuild_items(void)
 {
     lock();
@@ -549,6 +553,8 @@ static void rebuild_items(void)
     if (user_name()[0] != '\0') {
         purr_apps_scan_current_user(&reg);
     }
+    purr_repo_device_t dev;
+    device_profile(&dev);
     purr_repo_index_t *idx = big_alloc(sizeof(*idx));
     uint8_t *buf = big_alloc(PURR_REPO_MAX_INDEX + 8);
     for (int r = 0; idx != NULL && buf != NULL && r < s_repos.count; r++) {
@@ -581,7 +587,9 @@ static void rebuild_items(void)
             it->type = a->type;
             it->target = a->target;
             it->needs_sd = a->needs_sd;
+            char unfit[28] = "";
             if (a->type == PURR_REPO_ITEM_APP) {
+                purr_repo_fits(a, &dev, unfit, sizeof(unfit));
                 const purr_app_entry_t *have = purr_appmgr_find(&reg, a->name);
                 if (have != NULL) {
                     snprintf(it->installed, sizeof(it->installed), "%s", have->version);
@@ -592,6 +600,9 @@ static void rebuild_items(void)
             if (it->installed[0]) {
                 it->state = purr_repo_version_cmp(a->version, it->installed) > 0 ? PURR_STORE_UPDATE : PURR_STORE_INSTALLED;
                 s_nupdates += it->state == PURR_STORE_UPDATE;
+            } else if (unfit[0]) {                   /* the requirements block: the reason goes in `perms`, which the struct already had room for */
+                it->state = PURR_STORE_UNFIT;
+                snprintf(it->perms, sizeof(it->perms), "%s", unfit);
             }
         }
     }
@@ -599,6 +610,22 @@ static void rebuild_items(void)
     free(buf);
     s_items_dirty = 0;
     unlock();
+}
+
+/* What this device offers, for the requirements block of an app (purr_repo_fits). Cheap; asked per item. */
+static void device_profile(purr_repo_device_t *d)
+{
+    memset(d, 0, sizeof(*d));
+    lv_display_t *disp = lv_display_get_default();
+    if (disp != NULL) {
+        d->screen_w = (int)lv_display_get_horizontal_resolution(disp);
+        d->screen_h = (int)lv_display_get_vertical_resolution(disp);
+        d->touch = 1;                                   /* every screen of ours takes touch */
+    }
+    d->keys = purr_lvgl_keypad() != NULL;
+    d->ram_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024);
+    d->psram_kb = (int)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024);
+    d->has_sd = purr_sd_present();
 }
 
 /* ------------------------------------------------------------------ install and remove */
@@ -735,6 +762,15 @@ static int install_item(const char *name, const char *repo_id)
     if (a == NULL) {
         setmsg("%s does not offer %s.", e->name, name);
         goto done;
+    }
+    if (a->type == PURR_REPO_ITEM_APP) {                 /* the requirements block: say no before downloading, not after */
+        purr_repo_device_t dev;
+        char why[32];
+        device_profile(&dev);
+        if (!purr_repo_fits(a, &dev, why, sizeof(why))) {
+            setmsg("%s %s.", a->title, why);
+            goto done;
+        }
     }
     char url[200];
     if (file_url(e, a->url, url, sizeof(url)) != 0) {
