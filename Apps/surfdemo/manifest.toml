@@ -10,6 +10,12 @@ entry = "surfdemo_entry"
 game = "2.0"
 sched = "1.0"
 
+[requires]
+screen = "required"
+min_w = 160
+min_h = 120
+input = ["keys"]
+
 [runtime]
 stack_bytes = 4096
 heap_bytes = 4096

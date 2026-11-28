@@ -15,6 +15,9 @@ messaging = "1.0"
 [permissions]
 requests = ["contacts", "messaging"]
 
+[requires]
+screen = "optional"
+
 [runtime]
 stack_bytes = 6144
 heap_bytes = 16384

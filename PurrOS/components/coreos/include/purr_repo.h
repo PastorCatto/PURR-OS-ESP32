@@ -72,7 +72,30 @@ typedef struct {
     char min_os[12];                    /* the oldest OS it works on, "" for any */
     char perms[48];                     /* the permissions an app asks for, comma separated, for the Store to show */
     char category[16];
+    /* The requirements block (plan6.md, "one listing per app"): what a device must have for the app to be worth installing.
+     * Advisory like the rest of the index; purr_repo_fits() answers it. 0 means no demand. */
+    uint8_t screen;                     /* PURR_REPO_SCREEN_*: the app needs to draw, may draw, or has no screen at all */
+    uint8_t input_touch;                /* needs a touch screen */
+    uint8_t input_keys;                 /* needs a keyboard or d-pad */
+    uint16_t min_w, min_h;              /* the smallest screen it is laid out for */
+    uint16_t ram_kb;                    /* internal RAM it holds while open */
+    uint16_t psram_kb;                  /* PSRAM it needs */
 } purr_repo_app_t;
+
+#define PURR_REPO_SCREEN_OPTIONAL 0     /* the default: a daemon with a description, runs headless or painted */
+#define PURR_REPO_SCREEN_NONE     1     /* never draws */
+#define PURR_REPO_SCREEN_REQUIRED 2     /* draws itself (a full-screen game): useless on a device without a screen */
+
+/* What a device offers, for purr_repo_fits(). */
+typedef struct {
+    int screen_w, screen_h;             /* 0 x 0: no screen */
+    int touch, keys;
+    int ram_kb, psram_kb;               /* what an app can count on */
+    int has_sd;
+} purr_repo_device_t;
+
+/* 1 if the app fits the device; 0 with a short reason ("needs a screen", "needs 320x240", "needs 2048 KB of PSRAM", ...). */
+int purr_repo_fits(const purr_repo_app_t *a, const purr_repo_device_t *dev, char *why, size_t cap);
 
 #define PURR_REPO_ITEM_APP    0
 #define PURR_REPO_ITEM_ASSET  1

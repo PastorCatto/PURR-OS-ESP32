@@ -343,9 +343,44 @@ static void test_hex(void)
     CHECK_EQ(purr_repo_hex_to_sha256("zz112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", out), -1);
 }
 
+static void test_requirements(void)
+{
+    char hex[65], doc[1024], why[48];
+    hex_of(BODY, sizeof(BODY) - 1, hex);
+    snprintf(doc, sizeof(doc),
+             "{\"format\":1,\"repo\":{\"id\":\"r\",\"name\":\"R\",\"kind\":\"sdk\"},\"apps\":["
+             "{\"name\":\"doom\",\"version\":\"1.0\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"apps/doom/1.0/package.cat\","
+             "\"requires\":{\"screen\":\"required\",\"min_w\":320,\"min_h\":240,\"psram_kb\":2048,\"input\":\"keys\",\"later\":[1,2]}},"
+             "{\"name\":\"msgs\",\"version\":\"1.0\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"apps/msgs/1.0/package.cat\"}]}",
+             (unsigned)(sizeof(BODY) - 1), hex, (unsigned)(sizeof(BODY) - 1), hex);
+    purr_repo_index_t idx;
+    CHECK_EQ(parse(doc, &idx, NULL), 0);
+    CHECK_EQ(idx.count, 2);
+    const purr_repo_app_t *d = purr_repo_index_find(&idx, "doom");
+    const purr_repo_app_t *m = purr_repo_index_find(&idx, "msgs");
+    CHECK(d != NULL && m != NULL);
+    if (d == NULL || m == NULL) return;
+    CHECK_EQ(d->screen, PURR_REPO_SCREEN_REQUIRED);
+    CHECK_EQ(d->min_w, 320);
+    CHECK_EQ(d->psram_kb, 2048);
+    CHECK_EQ(d->input_keys, 1);
+    CHECK_EQ(m->screen, PURR_REPO_SCREEN_OPTIONAL);
+    purr_repo_device_t tdeck = {320, 240, 1, 1, 100, 8192, 1};
+    purr_repo_device_t node = {0, 0, 0, 0, 100, 0, 0};
+    purr_repo_device_t mini = {320, 240, 1, 0, 40, 0, 0};
+    CHECK_EQ(purr_repo_fits(d, &tdeck, why, sizeof(why)), 1);
+    CHECK_EQ(purr_repo_fits(d, &node, why, sizeof(why)), 0);
+    CHECK(strcmp(why, "needs a screen") == 0);
+    CHECK_EQ(purr_repo_fits(d, &mini, why, sizeof(why)), 0);
+    CHECK(strcmp(why, "needs a keyboard") == 0);
+    CHECK_EQ(purr_repo_fits(m, &node, why, sizeof(why)), 1);   /* a daemon with a description runs headless */
+    CHECK_EQ(purr_repo_fits(m, &mini, why, sizeof(why)), 1);
+}
+
 int main(void)
 {
     test_parse_good();
+    test_requirements();
     test_unknown_fields_and_escapes();
     test_malformed_documents();
     test_bad_entries_are_dropped();

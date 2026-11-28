@@ -390,6 +390,44 @@ static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
                 }
                 j->p++;
             }
+            else if (strcmp(key, "requires") == 0) {       /* {"screen":"required","min_w":320,"min_h":240,"ram_kb":1,"psram_kb":512,"input":"touch,keys"} */
+                if (jp_peek(j) != '{') return -1;
+                if (++j->depth > JP_MAX_DEPTH) return -1;
+                j->p++;
+                if (jp_peek(j) != '}') {
+                    for (;;) {
+                        char rk[12], rv[24];
+                        int rl = jp_string(j, rk, sizeof(rk));
+                        if (rl == -1 || jp_peek(j) != ':') return -1;
+                        j->p++;
+                        if (rl == -2) { if (jp_skip(j) != 0) return -1; }
+                        else if (strcmp(rk, "screen") == 0 || strcmp(rk, "input") == 0) {
+                            int vl = jp_string(j, rv, sizeof(rv));
+                            if (vl == -1) return -1;
+                            if (vl >= 0 && rk[0] == 's') {
+                                a->screen = strcmp(rv, "none") == 0 ? PURR_REPO_SCREEN_NONE : strcmp(rv, "required") == 0 ? PURR_REPO_SCREEN_REQUIRED : PURR_REPO_SCREEN_OPTIONAL;
+                            } else if (vl >= 0) {
+                                a->input_touch = strstr(rv, "touch") != NULL;
+                                a->input_keys = strstr(rv, "keys") != NULL;
+                            }
+                        } else if (strcmp(rk, "min_w") == 0 || strcmp(rk, "min_h") == 0 || strcmp(rk, "ram_kb") == 0 || strcmp(rk, "psram_kb") == 0) {
+                            long long rn = 0;
+                            if (jp_int(j, &rn) != 0) return -1;
+                            uint16_t v16 = (rn > 0 && rn < 65536) ? (uint16_t)rn : 0;
+                            if (strcmp(rk, "min_w") == 0) a->min_w = v16;
+                            else if (strcmp(rk, "min_h") == 0) a->min_h = v16;
+                            else if (strcmp(rk, "ram_kb") == 0) a->ram_kb = v16;
+                            else a->psram_kb = v16;
+                        } else if (jp_skip(j) != 0) return -1;
+                        int rc = jp_peek(j);
+                        if (rc == ',') { j->p++; continue; }
+                        if (rc == '}') break;
+                        return -1;
+                    }
+                }
+                j->p++;
+                j->depth--;
+            }
             else if (strcmp(key, "needs_sd") == 0) { if (jp_int(j, &n) != 0) return -1; a->needs_sd = n != 0; }
             else if (strcmp(key, "signed") == 0) {
                 int c = jp_peek(j);
@@ -430,6 +468,28 @@ static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
     }
     *valid = ok;
     return 0;
+}
+
+int purr_repo_fits(const purr_repo_app_t *a, const purr_repo_device_t *dev, char *why, size_t cap)
+{
+    const char *r = NULL;
+    char buf[40];
+    int has_screen = dev->screen_w > 0 && dev->screen_h > 0;
+    if (a->screen == PURR_REPO_SCREEN_REQUIRED && !has_screen) r = "needs a screen";
+    else if (a->input_touch && !dev->touch) r = "needs a touch screen";
+    else if (a->input_keys && !dev->keys) r = "needs a keyboard";
+    else if (a->screen == PURR_REPO_SCREEN_REQUIRED && ((a->min_w && dev->screen_w < a->min_w) || (a->min_h && dev->screen_h < a->min_h))) {
+        snprintf(buf, sizeof(buf), "needs a %ux%u screen", (unsigned)a->min_w, (unsigned)a->min_h);
+        r = buf;
+    } else if (a->psram_kb && dev->psram_kb < a->psram_kb) {
+        snprintf(buf, sizeof(buf), "needs %u KB of PSRAM", (unsigned)a->psram_kb);
+        r = buf;
+    } else if (a->ram_kb && dev->ram_kb < a->ram_kb) {
+        snprintf(buf, sizeof(buf), "needs %u KB of RAM", (unsigned)a->ram_kb);
+        r = buf;
+    } else if (a->needs_sd && !dev->has_sd) r = "needs an SD card";
+    if (r != NULL && why != NULL && cap > 0) snprintf(why, cap, "%s", r);
+    return r == NULL;
 }
 
 int purr_repo_index_parse(const char *json, size_t len, purr_repo_index_t *out,

@@ -113,6 +113,8 @@ def build_index(repo, name, repo_id):
                 entry.pop("corrupt", None)
                 entry["title"] = str(meta.get("title") or app)[:31]
                 entry["desc"] = str(meta.get("desc") or "")[:79]
+                if isinstance(meta.get("requires"), dict) and meta["requires"]:
+                    entry["requires"] = meta["requires"]
                 entry["url"] = "apps/%s/%s/package.cat" % (app, ver)
                 entry["updated"] = int(os.path.getmtime(pkg))
                 if app not in best or _version_key(ver) > _version_key(best[app]["version"]):
@@ -131,7 +133,25 @@ def _name(name):
 
 
 # -- actions ------------------------------------------------------------------
-def publish(ctx, file, dir, title, desc, force):
+def _requires_from_manifest(path):
+    """The index's `requires` object from a manifest.toml's [requires] table (plan6.md); {} if there is none."""
+    import tomllib
+    with open(path, "rb") as fh:
+        t = tomllib.load(fh).get("requires", {})
+    r = {}
+    if t.get("screen") in ("none", "optional", "required"):
+        r["screen"] = t["screen"]
+    for k in ("min_w", "min_h", "ram_kb", "psram_kb"):
+        if isinstance(t.get(k), int) and 0 < t[k] < 65536:
+            r[k] = t[k]
+    inp = t.get("input", [])
+    inp = [inp] if isinstance(inp, str) else [x for x in inp if x in ("touch", "keys")]
+    if inp:
+        r["input"] = ",".join(inp)
+    return r
+
+
+def publish(ctx, file, dir, title, desc, force, manifest=""):
     entry, why = _read_app(file)
     if entry is None:
         ctx.error("%s: %s" % (file, why))
@@ -150,6 +170,10 @@ def publish(ctx, file, dir, title, desc, force):
         meta["title"] = title
     if desc:
         meta["desc"] = desc
+    if manifest:
+        req = _requires_from_manifest(manifest)
+        if req:
+            meta["requires"] = req
     if meta:
         with open(os.path.join(dest, "meta.json"), "w", encoding="utf-8") as fh:
             json.dump(meta, fh)
@@ -742,6 +766,8 @@ SCRIPT = Script(
                        Param("dir", "path", default="rel/devrepo", help="the repository folder"),
                        Param("title", "str", default="", help="a display title (default: the app name)"),
                        Param("desc", "str", default="", help="a one-line description"),
+                       Param("manifest", "path", default="",
+                             help="the app's manifest.toml: its [requires] table goes into the index, so a device that cannot run the app says so"),
                        Param("force", "bool", default=False,
                              help="publish even if the payload hash is wrong (to test the device's refusal)"))),
         Action("index", "Write the index", index,

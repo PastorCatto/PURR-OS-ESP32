@@ -24,5 +24,5 @@ for a in $names; do
   fi
   ps modules build --board any --source $src --entry ${a}_entry --kind app --name $a --version $v --out $APPS/$a.cat | tail -1
   ps keys sign --key signing_keys/developer.key --image $APPS/$a.cat --key-id 2 >/dev/null
-  ps dev publish --file $APPS/$a.cat --dir $REPO --title "${(C)a}" --desc "$t" | tail -1
+  ps dev publish --file $APPS/$a.cat --dir $REPO --title "${(C)a}" --desc "$t" --manifest Apps/$a/manifest.toml | tail -1
 done

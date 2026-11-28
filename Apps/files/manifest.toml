@@ -14,6 +14,9 @@ files = "1.0"
 [permissions]
 requests = ["shared-storage", "system-files"]
 
+[requires]
+screen = "optional"
+
 [runtime]
 stack_bytes = 6144
 heap_bytes = 24576
