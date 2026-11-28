@@ -58,8 +58,8 @@ static const char *const k_tool_name[7] = {"Terminal", "System", "Memory and sto
 static const char *const k_tool_sub[7] = {"type a command on the server", "version, board, uptime", "memory and the file system", "the installed apps", "Wi-Fi and the connection", "who is signed in, the roles", "end the session"};
 
 static int s_node_mode;                                          /* 1: the server is a node (no network, a shell over the radio link) */
-static const char *const k_node_name[6] = {"Terminal", "Node status", "Radio", "Settings", "Wi-Fi", "Log out"};
-static const char *const k_node_sub[6] = {"type a command on the node", "name, uptime, memory, setup", "the LoRa radio", "the node's settings", "put the node on a network", "end the session"};
+static const char *const k_node_name[7] = {"Terminal", "Node status", "Radio", "Settings", "Wi-Fi", "Pages", "Log out"};
+static const char *const k_node_sub[7] = {"type a command on the node", "name, uptime, memory, setup", "the LoRa radio", "the node's settings", "put the node on a network", "services, logs, accounts, updates", "end the session"};
 
 /* Puts the node on a Wi-Fi network: the network of this Mini in one tap, or one chosen from the list. The node joins it and keeps it (it comes back to it at every start). */
 static int node_wifi(mini_shell_io_t *io)
@@ -100,8 +100,8 @@ static int node_wifi(mini_shell_io_t *io)
 static void node_session_menu(mini_shell_io_t *io)
 {
     for (;;) {
-        int pick = mini_ui_menu("Node Tools", k_node_name, k_node_sub, 6);
-        if (pick < 0 || pick == 5) {
+        int pick = mini_ui_menu("Node Tools", k_node_name, k_node_sub, 7);
+        if (pick < 0 || pick == 6) {
             return;
         }
         int rc = 0;
@@ -120,6 +120,13 @@ static void node_session_menu(mini_shell_io_t *io)
             }
         } else if (pick == 4) {
             rc = node_wifi(io);
+        } else if (pick == 5) {                                   /* the node's own pages, painted from its description */
+            rc = mini_apps_run(io);
+            if (rc == 1) {
+                mini_ui_status("Node Tools", "This node has no pages", "yet");
+                vTaskDelay(pdMS_TO_TICKS(1800));
+                rc = 0;
+            }
         } else {
             static const char *const line[3] = {"node", "radio status", "settings list"};
             const char *l[1] = {line[pick - 1]};

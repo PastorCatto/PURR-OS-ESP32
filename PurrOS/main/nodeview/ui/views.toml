@@ -1,0 +1,21 @@
+# What a node serves about itself to Server Tools and the Mini (purr_node_views.c). Plain text records, the same for every UI.
+
+[view.status]
+fields = ["name", "up", "memory", "setup", "meshtastic", "wifi"]
+
+[view.services]
+fields = ["name", "state"]
+
+[view.logs]
+fields = ["line"]
+
+[view.accounts]
+fields = ["name", "role"]
+
+[view.updates]
+fields = ["kernel", "kitten", "note"]
+
+[action.toggle]
+args = ["name"]
+
+[action.check]

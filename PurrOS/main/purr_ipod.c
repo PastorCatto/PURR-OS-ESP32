@@ -2627,6 +2627,7 @@ static const purr_rdc_link_t s_rdc_link = {rs_now, rs_sleep, rs_send, rs_recv};
 static void show_srv_login(void);
 static void show_srv_switch(void);
 static void srv_apps_clicked(lv_event_t *e);
+static void srv_node_page_clicked(lv_event_t *e);
 static void show_srv_home(void);
 static void show_srv_overview(void);
 static void show_srv_term(void);
@@ -2948,12 +2949,14 @@ static char s_rapps[6][PURR_APP_NAME_LEN];
 static uint8_t s_rapps_inst[6];                          /* 1: installed there but not running: asking to open it starts it (and tells whether it serves views) */
 static int s_rapps_n;
 
+static char s_rapp_screen[24];                           /* the screen to open first ("" is the app's home) */
+
 static void *rapp_open_cb(void *arg)
 {
     (void)arg;
     ap_pic_clear();
     s_ap_dirty = 0;
-    ap_open_screen("home", "");
+    ap_open_screen(s_rapp_screen[0] ? s_rapp_screen : "home", "");
     return NULL;
 }
 
@@ -3006,6 +3009,7 @@ static void rapp_clicked(lv_event_t *e)
     if (s_srv_busy || i < 0 || i >= s_rapps_n) {
         return;
     }
+    s_rapp_screen[0] = '\0';
     char *copy = malloc(PURR_APP_NAME_LEN);
     if (copy == NULL) {
         return;
@@ -3070,6 +3074,27 @@ static void srv_apps_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* A page of the node itself (Services, Logs, Accounts, Updates): the node's own app "node", opened at that screen. */
+static void srv_node_page_clicked(lv_event_t *e)
+{
+    const char *screen = lv_event_get_user_data(e);
+    if (s_srv_busy || screen == NULL) {
+        return;
+    }
+    char *copy = malloc(PURR_APP_NAME_LEN);
+    if (copy == NULL) {
+        return;
+    }
+    snprintf(copy, PURR_APP_NAME_LEN, "node");
+    copy[PURR_APP_NAME_LEN - 1] = 0;
+    snprintf(s_rapp_screen, sizeof(s_rapp_screen), "%s", screen);
+    s_srv_busy = 1;
+    if (xTaskCreatePinnedToCore(rapp_open_task, "ipod-rapp", 4096, copy, 4, NULL, tskNO_AFFINITY) != pdPASS) {
+        s_srv_busy = 0;
+        free(copy);
+    }
+}
+
 static void srv_apps_clicked(lv_event_t *e)
 {
     (void)e;
@@ -3114,10 +3139,10 @@ static void show_srv_home(void)
     add_row("Overview", NULL, 1, srv_overview_clicked, NULL);
     add_row("Terminal", NULL, 1, srv_term_clicked, NULL);
     add_row("Apps", NULL, 1, srv_apps_clicked, NULL);
-    add_row("Services", NULL, 1, srv_later_clicked, NULL);
-    add_row("Logs", NULL, 1, srv_later_clicked, NULL);
-    add_row("Accounts", NULL, 1, srv_later_clicked, NULL);
-    add_row("Updates", NULL, 1, srv_later_clicked, NULL);
+    add_row("Services", NULL, 1, srv_node_page_clicked, (void *)"services");     /* pages of the node itself, painted from its own description (purr_node_views.c) */
+    add_row("Logs", NULL, 1, srv_node_page_clicked, (void *)"logs");
+    add_row("Accounts", NULL, 1, srv_node_page_clicked, (void *)"accounts");
+    add_row("Updates", NULL, 1, srv_node_page_clicked, (void *)"updates");
     add_row("Link", NULL, 1, srv_link_clicked, NULL);
     add_row("Power", NULL, 1, srv_power_clicked, NULL);
     add_row("Disconnect", NULL, 0, srv_disconnect_clicked, NULL);

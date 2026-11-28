@@ -18,7 +18,9 @@
 #include "purr_cli.h"
 #include "purr_link.h"
 #include "purr_px_pair.h"
+#include "purr_node_views.h"
 #include "purr_rdterm.h"
+#include "purr_rdview.h"
 #include "purr_users.h"
 
 static const char *TAG = "node-term";
@@ -136,13 +138,26 @@ static void on_line(const uint8_t id[8], const uint8_t *msg, int len)
     send_frame(id, out, purr_rdt_done_put(s_job.rc, out, sizeof(out)));
 }
 
+static int node_view_reply(void *sctx, const uint8_t *f, int n)
+{
+    send_frame((const uint8_t *)sctx, f, n);
+    return 0;
+}
+
 /* One message of the terminal channel, handed over by the setup poll (purr_node_setup.c), which does the receiving for every channel of the session. */
 void purr_node_term_handle(const uint8_t id[8], const uint8_t *msg, int len)
 {
     if (len < 1) {
         return;
     }
-    if (msg[0] == PURR_RDT_LOGIN) {
+    if (msg[0] == PURR_RDV_REQ) {                          /* a page of the node (purr_node_views.c) for a client that paints descriptions: only after a login */
+        if (s_in_ok && memcmp(s_in, id, 8) == 0) {
+            purr_node_views_serve(msg, len, node_view_reply, (void *)id);
+        } else {
+            uint8_t out[PURR_RDT_MAX_TEXT + 2];
+            send_frame(id, out, purr_rdt_result_put(0, "not signed in", out, sizeof(out)));
+        }
+    } else if (msg[0] == PURR_RDT_LOGIN) {
         on_login(id, msg, len);
     } else if (msg[0] == PURR_RDT_LINE) {
         on_line(id, msg, len);

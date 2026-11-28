@@ -1,0 +1,47 @@
+# The node's own pages. One description for every client: each paints it in its own look.
+
+[screen.home]
+kind = "list"
+title = "{name}"
+source = "status"
+row_title = "{name}"
+row_value = "{up}"
+tap = "open:status"
+links = ["Services|open:services", "Logs|open:logs", "Accounts|open:accounts", "Updates|open:updates"]
+
+[screen.status]
+kind = "detail"
+title = "Status"
+source = "status"
+back = "Node"
+
+[screen.services]
+kind = "list"
+title = "Services"
+source = "services"
+row_title = "{name}"
+row_value = "{state}"
+tap = "action:toggle?name={name}"
+back = "Node"
+
+[screen.logs]
+kind = "list"
+title = "Logs"
+source = "logs"
+row_title = "{line}"
+back = "Node"
+
+[screen.accounts]
+kind = "list"
+title = "Accounts"
+source = "accounts"
+row_title = "{name}"
+row_value = "{role}"
+back = "Node"
+
+[screen.updates]
+kind = "detail"
+title = "Updates"
+source = "updates"
+links = ["Check for updates|action:check"]
+back = "Node"

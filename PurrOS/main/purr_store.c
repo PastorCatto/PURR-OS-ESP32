@@ -20,8 +20,10 @@
 #include <time.h>
 
 #include "esp_heap_caps.h"
+#if CONFIG_PURR_BOARD_COLOR_LCD
 #include "lvgl.h"
 #include "purr_lvgl.h"
+#endif
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -616,6 +618,7 @@ static void rebuild_items(void)
 static void device_profile(purr_repo_device_t *d)
 {
     memset(d, 0, sizeof(*d));
+#if CONFIG_PURR_BOARD_COLOR_LCD                          /* a board with a screen; the headless ones have no LVGL and screen 0 x 0 */
     lv_display_t *disp = lv_display_get_default();
     if (disp != NULL) {
         d->screen_w = (int)lv_display_get_horizontal_resolution(disp);
@@ -623,6 +626,7 @@ static void device_profile(purr_repo_device_t *d)
         d->touch = 1;                                   /* every screen of ours takes touch */
     }
     d->keys = purr_lvgl_keypad() != NULL;
+#endif
     d->ram_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024);
     d->psram_kb = (int)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024);
     d->has_sd = purr_sd_present();
