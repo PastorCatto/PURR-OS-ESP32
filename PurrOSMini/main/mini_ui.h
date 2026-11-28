@@ -18,6 +18,8 @@ bool mini_ui_pick_network(mini_ap_t *out);
 bool mini_ui_password(const char *ssid, char *pass, int cap);
 /* The same keyboard for any text (a name, a user name, a password): title in the bar, a prompt over the box; secret shows stars. false if the person goes back. */
 bool mini_ui_text(const char *title, const char *prompt, char *out, int cap, bool secret);
+/* The same keyboard with a row of soft keys under it (the Terminal's): Up and Down walk hist[0..nhist-1] (the lines typed before, oldest first), and / - . | ~ > type themselves. */
+bool mini_ui_text_soft(const char *title, const char *prompt, char *out, int cap, const char *const *hist, int nhist);
 /* Waits for a touch: returns when a finger goes down and comes up, with the last point; or false after timeout_ms (0 waits forever). */
 bool mini_ui_tap(int *x, int *y, int timeout_ms);
 
@@ -45,6 +47,8 @@ int mini_ui_home(const mini_home_t *info);
 #define MINI_SET_CAL 2
 #define MINI_SET_TOUCHTEST 3
 #define MINI_SET_ABOUT 4
+#define MINI_SET_ACCENT 5
+#define MINI_SET_LOCK 6
 #define MINI_SET_BACK -1
 /* The VirtualGPU's three modes (an extra screen between the home and the link). */
 #define MINI_GPU_MIRROR 0
@@ -60,6 +64,10 @@ int mini_ui_list(const char *title, const char *const *names, const char *const 
 /* Text on the screen, wrapped and scrollable (Up, Down, Back): the output of a server command. */
 void mini_ui_view(const char *title, const char *text);
 int mini_ui_settings(bool have_paired);
+/* The accent colour page: 1 and the colour (0xRRGGBB) if one was picked (it is applied at once), 0 on Back. main.c keeps it. */
+int mini_ui_accent(uint32_t *rgb);
+/* The lock screen: shows it and returns only when check(password) says yes (a wrong one waits longer each time). */
+void mini_ui_lock(int (*check)(const char *password));
 
 /* While the main menu, the host list or Settings wait for a tap, this is asked about every 200 ms; if it returns 1 it has taken over the screen (the pairing question), and the menu is drawn again. */
 void mini_ui_set_interrupt(int (*fn)(void));

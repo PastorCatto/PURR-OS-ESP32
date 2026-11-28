@@ -1,6 +1,16 @@
 /* mini_gfx.c - see mini_gfx.h. */
 #include "mini_gfx.h"
 
+uint16_t mini_accent = MINI_RGB(0x2B, 0x72, 0xD6), mini_accent_light = MINI_RGB(0x3C, 0x86, 0xEA), mini_accent_dark = MINI_RGB(0x1B, 0x58, 0xC0);
+
+void mini_accent_set(uint8_t r, uint8_t g, uint8_t b)
+{
+    int lr = r * 9 / 8 + 10, lg = g * 9 / 8 + 10, lb = b * 9 / 8 + 10;
+    mini_accent = MINI_RGB(r, g, b);
+    mini_accent_light = MINI_RGB(lr > 255 ? 255 : lr, lg > 255 ? 255 : lg, lb > 255 ? 255 : lb);
+    mini_accent_dark = MINI_RGB(r * 3 / 4, g * 3 / 4, b * 3 / 4);
+}
+
 #include <string.h>
 
 #include "mini_board.h"

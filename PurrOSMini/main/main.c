@@ -18,6 +18,9 @@
 #include "mini_px.h"
 #include "mini_setup.h"
 #include "mini_touch.h"
+#include "mini_gfx.h"
+#include "purr_util.h"
+#include "esp_random.h"
 #include "mini_ui.h"
 #include "nvs.h"
 #include "mini_term.h"
@@ -78,6 +81,145 @@ static void set_desktop_flag(void)
     }
 }
 
+/* The accent colour the person chose (Settings > Accent colour): kept as 0xRRGGBB, applied at every start before the first screen is drawn. */
+static void accent_save(uint32_t rgb)
+{
+    nvs_handle_t h;
+    if (nvs_open("mini", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u32(h, "accent", rgb);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void accent_load(void)
+{
+    nvs_handle_t h;
+    uint32_t rgb = 0;
+    if (nvs_open("mini", NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_u32(h, "accent", &rgb) == ESP_OK) {
+            mini_accent_set((uint8_t)(rgb >> 16), (uint8_t)(rgb >> 8), (uint8_t)rgb);
+        }
+        nvs_close(h);
+    }
+}
+
+/* The password lock: a salted, stretched SHA-256 of the password in the settings (never the password), a lock screen at power-up when one is set, and Settings > Password lock to set, change,
+ * remove or lock now. There is no clock on the Mini, so the lock screen has none. */
+typedef struct {
+    uint8_t salt[8];
+    uint8_t hash[32];
+} lock_rec_t;
+
+static void lock_hash(const uint8_t salt[8], const char *pw, uint8_t out[32])
+{
+    purr_sha256_t c;
+    uint8_t h[32];
+    purr_sha256_init(&c);
+    purr_sha256_update(&c, salt, 8);
+    purr_sha256_update(&c, pw, strlen(pw));
+    purr_sha256_final(&c, h);
+    for (int i = 0; i < 4000; i++) {                             /* stretched: a stolen setting is not a quick guess */
+        purr_sha256_init(&c);
+        purr_sha256_update(&c, h, 32);
+        purr_sha256_update(&c, pw, strlen(pw));
+        purr_sha256_final(&c, h);
+    }
+    memcpy(out, h, 32);
+}
+
+static bool lock_load(lock_rec_t *r)
+{
+    nvs_handle_t h;
+    size_t n = sizeof(*r);
+    bool ok = false;
+    if (nvs_open("mini", NVS_READONLY, &h) == ESP_OK) {
+        ok = nvs_get_blob(h, "lock", r, &n) == ESP_OK && n == sizeof(*r);
+        nvs_close(h);
+    }
+    return ok;
+}
+
+static void lock_store(const lock_rec_t *r)                      /* NULL removes it */
+{
+    nvs_handle_t h;
+    if (nvs_open("mini", NVS_READWRITE, &h) == ESP_OK) {
+        if (r != NULL) {
+            nvs_set_blob(h, "lock", r, sizeof(*r));
+        } else {
+            nvs_erase_key(h, "lock");
+        }
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static int lock_check(const char *pw)
+{
+    lock_rec_t r;
+    uint8_t h[32];
+    if (!lock_load(&r)) {
+        return 1;
+    }
+    lock_hash(r.salt, pw, h);
+    int diff = 0;
+    for (int i = 0; i < 32; i++) {
+        diff |= h[i] ^ r.hash[i];
+    }
+    return diff == 0;
+}
+
+static bool lock_ask_new(void)                                   /* two entries that match; true once stored */
+{
+    char a[40] = "", b[40] = "";
+    bool ok = false;
+    if (mini_ui_text("New password", "choose a password", a, sizeof(a), true) && a[0] != '\0' && mini_ui_text("New password", "again", b, sizeof(b), true)) {
+        if (strcmp(a, b) == 0) {
+            lock_rec_t r;
+            esp_fill_random(r.salt, 8);
+            lock_hash(r.salt, a, r.hash);
+            lock_store(&r);
+            ok = true;
+        } else {
+            say_and_wait("Password lock", "The two did not match", "nothing was changed");
+        }
+    }
+    memset(a, 0, sizeof(a));
+    memset(b, 0, sizeof(b));
+    return ok;
+}
+
+static void lock_settings(void)
+{
+    lock_rec_t r;
+    bool have = lock_load(&r);
+    static const char *const have_name[4] = {"Lock now", "Change password", "Remove password", "Back"};
+    static const char *const have_sub[4] = {"", "", "", ""};
+    static const char *const none_name[2] = {"Set a password", "Back"};
+    int pick = have ? mini_ui_menu("Password lock", have_name, have_sub, 4) : mini_ui_menu("Password lock", none_name, have_sub, 2);
+    if (!have) {
+        if (pick == 0 && lock_ask_new()) {
+            say_and_wait("Password lock", "The lock is on", "it asks at every power-up");
+        }
+        return;
+    }
+    if (pick == 0) {
+        mini_ui_lock(lock_check);
+    } else if (pick == 1 || pick == 2) {
+        char cur[40] = "";
+        bool ok = mini_ui_text("Current password", "type it to go on", cur, sizeof(cur), true) && lock_check(cur);
+        memset(cur, 0, sizeof(cur));
+        if (!ok) {
+            say_and_wait("Password lock", "That is not the password", "nothing was changed");
+        } else if (pick == 1) {
+            lock_ask_new();
+        } else {
+            lock_store(NULL);
+            say_and_wait("Password lock", "The lock is off", "");
+        }
+    }
+}
+
 static bool take_desktop_flag(void)
 {
     nvs_handle_t h;
@@ -104,6 +246,7 @@ void app_main(void)
         ESP_LOGE(TAG, "the panel did not start");
         return;
     }
+    accent_load();
     mini_lcd_backlight(1);
     if (mini_touch_init() != ESP_OK) {
         ESP_LOGW(TAG, "the touch panel did not start");
@@ -133,6 +276,12 @@ void app_main(void)
     if (!mini_px_have_paired()) {
         mini_px_open_window(300);                                    /* nothing paired yet: a device may ask to pair for the first five minutes */
     }                                             /* the link: hosts in range, pairing, the sealed display stream */
+    {
+        lock_rec_t lr;
+        if (lock_load(&lr)) {
+            mini_ui_lock(lock_check);                               /* a password is set: nothing else until it is typed, the desktop's restart included */
+        }
+    }
     if (take_desktop_flag()) {                                   /* started for the desktop: straight into MiniWin, and back to the home screen by a restart */
         mini_mark_healthy();
         join_saved();
@@ -224,6 +373,16 @@ void app_main(void)
                 break;
             case MINI_SET_TOUCHTEST:
                 mini_ui_touch_test();
+                break;
+            case MINI_SET_ACCENT: {
+                uint32_t rgb;
+                if (mini_ui_accent(&rgb)) {
+                    accent_save(rgb);
+                }
+                break;
+            }
+            case MINI_SET_LOCK:
+                lock_settings();
                 break;
             case MINI_SET_ABOUT: {
                 char mem[40];

@@ -43,6 +43,8 @@ esp_err_t mini_touch_init(void) { return 0; }
 void mini_touch_read_raw(bool *d, int *x, int *y) { *d = false; *x = *y = 0; }
 bool mini_touch_cal_load(void) { return true; }
 
+// the pretend node also serves the device's own pages (purr_node_views.c): the host renderer has none
+const purr_rdv_host_t *purr_node_views_host(void) { static purr_rdv_host_t h; return &h; }
 // a pretend server for the apps scene: the kernel's pretend node answers the view requests, through a queue
 static uint8_t rq[16][PURR_RDT_MAX_TEXT + 8]; static int rl[16], rn, rh;
 static int rpush(void *c, const uint8_t *f, int n) { (void)c; memcpy(rq[rn], f, n); rl[rn++] = n; return 0; }
@@ -52,6 +54,7 @@ static int f_send(void *c, const uint8_t id[8], uint8_t ch, const uint8_t *d, si
 static int f_recv(void *c, const uint8_t id[8], uint8_t *ch, uint8_t *b, size_t cap) { (void)c; (void)id; if (rh >= rn) return 0; int n = rl[rh]; memcpy(b, rq[rh++], n < (int)cap ? n : (int)cap); *ch = PURR_PX_CH_TERMINAL; return n; }
 static const purr_rdc_link_t fake_link = {f_now, f_sleep, f_send, f_recv};
 void mini_link_rdc_init(mini_shell_io_t *io, purr_rdc_t *c) { (void)io; memset(c, 0, sizeof(*c)); c->link = &fake_link; }
+static int lock_demo_check(const char *pw) { return pw[0] == 'm' && pw[1] == '\0'; }
 int main(int argc, char **argv)
 {
     const char *what = argc > 1 ? argv[1] : "home";
@@ -72,6 +75,16 @@ int main(int argc, char **argv)
         script = s; nscript = 5;
         mini_shell_io_t io = {0}; io.sock = -1;
         mini_apps_run(&io);
+    } else if (strcmp(what, "accent") == 0) {
+        static tap_t s[] = {{12 + 76 * 2 + 10, 22 + 14 + 10, "accent-pick"}, {12 + 76 * 1 + 10, 22 + 14 + 64 + 10, "accent-pick2"}, {10, 230, "accent-end"}};
+        script = s; nscript = 3; uint32_t rgb; mini_ui_accent(&rgb);
+    } else if (strcmp(what, "soft") == 0) {
+        static const char *hist[2] = {"node", "radio status"};
+        static tap_t s[] = {{10, 225, "soft-up"}, {10, 225, "soft-up2"}, {10, 100, "soft-end"}};
+        script = s; nscript = 3; char line[64]; mini_ui_text_soft("Terminal", "command (help lists them)", line, sizeof(line), hist, 2);
+    } else if (strcmp(what, "lock") == 0) {
+        static tap_t s[] = {{100, 100, "lock-screen"}, {208, 171, "lock-typing"}, {300, 200, "lock-done"}};
+        script = s; nscript = 3; mini_ui_lock(lock_demo_check);
     } else if (strcmp(what, "code") == 0) {
         static tap_t s[] = {{10, 5, "pair"}};
         script = s; nscript = 1; mini_ui_code("PURR-3F2A", 482916, 0);

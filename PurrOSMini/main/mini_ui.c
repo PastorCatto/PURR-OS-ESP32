@@ -223,20 +223,51 @@ static void draw_field(const char *prompt, const char *pass, int show)
 }
 
 /* The keyboard, for any text: `title` in the bar, `prompt` over the box, the result in pass (cap bytes). secret = shown as stars until the right end of the box is tapped. false if the person goes back. */
-bool mini_ui_text(const char *title, const char *prompt, char *pass, int cap, bool secret)
+/* The soft-key row under the keyboard (the Terminal's): Up and Down walk the lines typed before, the others type a character a shell needs often. */
+#define SOFT_Y (KB_Y + 5 * KEY_H + 1)
+static const char k_soft[8][3] = {"Up", "Dn", "/", "-", ".", "|", "~", ">"};
+
+static void draw_soft(void)
 {
-    int mode = 0, show = secret ? 0 : 1;
+    for (int i = 0; i < 8; i++) {
+        mini_fill_gradient(i * 40 + 1, SOFT_Y + 1, 38, 22, MINI_KEY0, MINI_KEY1);
+        mini_frame(i * 40, SOFT_Y, 40, 24, MINI_EDGE);
+        mini_draw_text_in(i * 40 + 1, SOFT_Y + 4, 38, 1, &mini_font_row, k_soft[i], MINI_INK, mini_mix(MINI_KEY0, MINI_KEY1, 128));
+    }
+}
+
+static bool text_impl(const char *title, const char *prompt, char *pass, int cap, bool secret, const char *const *hist, int nhist)
+{
+    int mode = 0, show = secret ? 0 : 1, hpos = nhist;                     /* hpos: where in the history Up and Down are (nhist: past the newest, an empty line) */
     pass[0] = '\0';
     mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
     bar(title);
     draw_field(prompt, pass, show);
     draw_keyboard(mode);
+    if (hist != NULL) {
+        draw_soft();
+    }
     for (;;) {
         int x, y;
         mini_ui_tap(&x, &y, 0);
         int n = (int)strlen(pass);
         if (y < BAR_H) {
             return false;                                        /* the bar is Back */
+        }
+        if (hist != NULL && y >= SOFT_Y) {
+            int k = x / 40;
+            if (k == 0 && hpos > 0) {
+                hpos--;
+                snprintf(pass, (size_t)cap, "%s", hist[hpos]);
+            } else if (k == 1 && hpos < nhist) {
+                hpos++;
+                snprintf(pass, (size_t)cap, "%s", hpos < nhist ? hist[hpos] : "");
+            } else if (k >= 2 && k < 8 && n < cap - 1) {
+                pass[n] = k_soft[k][0];
+                pass[n + 1] = '\0';
+            }
+            draw_field(prompt, pass, show);
+            continue;
         }
         if (y >= FIELD_Y + 10 && y < FIELD_Y + 42 && x > MINI_W - 60) {
             show = !show;                                        /* the right end of the box shows or hides the typing */
@@ -280,6 +311,13 @@ bool mini_ui_text(const char *title, const char *prompt, char *pass, int cap, bo
         }
         draw_field(prompt, pass, show);
     }
+}
+
+bool mini_ui_text(const char *title, const char *prompt, char *pass, int cap, bool secret) { return text_impl(title, prompt, pass, cap, secret, NULL, 0); }
+
+bool mini_ui_text_soft(const char *title, const char *prompt, char *pass, int cap, const char *const *hist, int nhist)
+{
+    return text_impl(title, prompt, pass, cap, false, hist, nhist);
 }
 
 bool mini_ui_password(const char *ssid, char *pass, int cap)
@@ -486,15 +524,15 @@ int mini_ui_home(const mini_home_t *info)
 
 int mini_ui_settings(bool have_paired)
 {
-    static const char *name[5] = {"Wi-Fi", "Forget paired devices", "Touch calibration", "Touch test", "About PURR OS Mini"};
+    static const char *name[7] = {"Wi-Fi", "Forget paired devices", "Touch calibration", "Touch test", "About PURR OS Mini", "Accent colour", "Password lock"};
     mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
     bar("Settings");
-    for (int i = 0; i < 5; i++) {
-        int y = BAR_H + i * 34;
+    for (int i = 0; i < 7; i++) {
+        int y = BAR_H + i * 27;
         bool grey = i == 1 && !have_paired;
-        mini_fill(0, y + 33, MINI_W, 1, MINI_HAIR);
-        mini_draw_text_in(12, y + 8, MINI_W - 40, 0, &mini_font_row, name[i], grey ? MINI_EDGE : MINI_INK, MINI_WHITE);
-        mini_draw_text_in(MINI_W - 24, y + 8, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
+        mini_fill(0, y + 26, MINI_W, 1, MINI_HAIR);
+        mini_draw_text_in(12, y + 4, MINI_W - 40, 0, &mini_font_row, name[i], grey ? MINI_EDGE : MINI_INK, MINI_WHITE);
+        mini_draw_text_in(MINI_W - 24, y + 4, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
     }
     button(MINI_W / 2 - 60, 120, "Back");
     for (;;) {
@@ -503,9 +541,75 @@ int mini_ui_settings(bool have_paired)
         if (y >= BTN_Y || y < BAR_H) {
             return MINI_SET_BACK;
         }
-        int i = (y - BAR_H) / 34;
-        if (i >= 0 && i < 5 && !(i == 1 && !have_paired)) {
+        int i = (y - BAR_H) / 27;
+        if (i >= 0 && i < 7 && !(i == 1 && !have_paired)) {
             return i;
+        }
+    }
+}
+
+/* The lock screen: the same silver and accent as the rest of the Mini; a tap asks for the password (the keyboard, stars), a wrong one is said and costs a pause that grows with each miss.
+ * `check` says whether a password is right. Returns when it is. */
+void mini_ui_lock(int (*check)(const char *password))
+{
+    int misses = 0;
+    for (;;) {
+        mini_fill_gradient(0, 0, MINI_W, MINI_H, MINI_WHITE, MINI_SILVER1);
+        mini_fill_gradient(0, 0, MINI_W, BAR_H - 2, MINI_ACCENT_LIGHT, MINI_ACCENT_DARK);
+        mini_draw_text_in(0, 2, MINI_W, 1, &mini_font_row, "Locked", MINI_WHITE, mini_mix(MINI_ACCENT_LIGHT, MINI_ACCENT_DARK, 128));
+        mini_draw_text_in(0, 84, MINI_W, 1, &mini_font_title, "PURR OS Mini", MINI_INK, mini_mix(MINI_WHITE, MINI_SILVER1, 100));
+        mini_draw_text_in(0, 118, MINI_W, 1, &mini_font_small, "tap to unlock", MINI_DIM, mini_mix(MINI_WHITE, MINI_SILVER1, 130));
+        int x, y;
+        mini_ui_tap(&x, &y, 0);
+        char pw[40] = "";
+        if (!mini_ui_text("Unlock", "password", pw, sizeof(pw), true)) {
+            continue;                                            /* Back: the lock screen again */
+        }
+        int ok = check(pw);
+        memset(pw, 0, sizeof(pw));
+        if (ok) {
+            return;
+        }
+        misses++;
+        mini_ui_status("Locked", "Wrong password", "wait a moment");
+        int ms = misses < 3 ? 1200 : misses < 6 ? 5000 : 15000;
+        for (int t = 0; t < ms; t += 100) {
+            mini_ui_tap(&x, &y, 100);                            /* the pause, with the screen still answering */
+        }
+    }
+}
+
+/* The accent colour: eight to pick from, the one in use ringed; a tap applies it at once (the screen is drawn again in it). Returns 1 and the colour as 0xRRGGBB if one was picked, 0 on Back. */
+static const uint32_t k_accent[8] = {0x2B72D6, 0x00A5A3, 0xE0701A, 0x9A2FD6, 0xD4287A, 0x5F7385, 0x3E9E2F, 0xB3223A};
+
+int mini_ui_accent(uint32_t *rgb)
+{
+    int picked = -1;
+    for (;;) {
+        mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
+        bar("Accent colour");
+        for (int i = 0; i < 8; i++) {
+            int x = 12 + (i % 4) * 76, y = BAR_H + 14 + (i / 4) * 64;
+            uint32_t c = k_accent[i];
+            mini_fill(x, y, 64, 52, MINI_RGB(c >> 16, (c >> 8) & 255, c & 255));
+            if (i == picked || (picked < 0 && MINI_RGB(c >> 16, (c >> 8) & 255, c & 255) == mini_accent)) {
+                mini_frame(x - 3, y - 3, 70, 58, MINI_INK);
+            }
+        }
+        button(MINI_W / 2 - 60, 120, "Back");
+        int x, y;
+        tap_irq(&x, &y, 0);
+        if (y >= BTN_Y || y < BAR_H) {
+            if (picked >= 0 && rgb != NULL) {
+                *rgb = k_accent[picked];
+            }
+            return picked >= 0;
+        }
+        int col = (x - 12) / 76, row = (y - BAR_H - 14) / 64;
+        if (col >= 0 && col < 4 && row >= 0 && row < 2) {
+            picked = row * 4 + col;
+            uint32_t c = k_accent[picked];
+            mini_accent_set((uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
         }
     }
 }

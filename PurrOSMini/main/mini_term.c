@@ -20,6 +20,7 @@
 #define STRIP_H 30
 #define LINE_H 12
 #define ROWS ((MINI_H - BAR_H - STRIP_H) / LINE_H)
+#define HIST 8                            /* the lines kept for the Up key */
 #define MAX_LINE 100                     /* a line must fit one message (mini_link.c sends up to 128 bytes) */
 #define TERM_BG MINI_RGB(0x12, 0x14, 0x18)
 #define TERM_FG MINI_RGB(0xD8, 0xDE, 0xE6)
@@ -121,9 +122,22 @@ static int term_loop(mini_shell_io_t *io)
             continue;
         }
         char line[MAX_LINE + 1];
-        if (!mini_ui_text("Terminal", remote ? "command (!help for the local ones)" : "command (help lists them)", line, sizeof(line), false)) {
+        static char hist[HIST][MAX_LINE + 1];                          /* the lines typed in this Terminal, oldest first, for the Up and Down keys */
+        static int nhist;
+        const char *hp[HIST];
+        for (int i = 0; i < nhist; i++) {
+            hp[i] = hist[i];
+        }
+        if (!mini_ui_text_soft("Terminal", remote ? "command (!help for the local ones)" : "command (help lists them)", line, sizeof(line), hp, nhist)) {
             draw(remote);
             continue;
+        }
+        if (line[0] != '\0' && (nhist == 0 || strcmp(hist[nhist - 1], line) != 0)) {
+            if (nhist == HIST) {
+                memmove(hist[0], hist[1], (size_t)(HIST - 1) * sizeof(hist[0]));
+                nhist--;
+            }
+            snprintf(hist[nhist++], sizeof(hist[0]), "%s", line);
         }
         s_scroll = 0;
         purr_rdt_screen_write(&s_scr, remote ? "$ " : "> ");
