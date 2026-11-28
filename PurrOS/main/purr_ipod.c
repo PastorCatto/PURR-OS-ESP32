@@ -15,6 +15,10 @@
 #include "purr_net.h"
 #include "purr_px_pair.h"
 #include "purr_rdclient.h"
+#include "purr_rdview.h"
+#ifdef CONFIG_PURR_SHELL_IPOD
+int purr_demo_node_view(const uint8_t *frame, int n, int (*send)(void *sctx, const uint8_t *f, int len), void *sctx);   /* purr_demo_node.c (generated); the built-in shell only */
+#endif
 #include "purr_rdterm.h"
 #include "purr_rsetup.h"
 #include "purr_uidesc.h"
@@ -1249,14 +1253,14 @@ static int modal_run(int kind, const char *title, const char *prompt, const char
 /* A pretend server for a virtual device (a VM has no ESP-NOW radio): "PURR-DEMO", account admin / password. It answers the shell frames the way a node does, so the Server Tools pages can be seen and
  * tried in the emulator. Only offered when purr_vm_info() says this is a VM; a real device never lists it. */
 static const uint8_t k_demo_id[8] = {0xDE, 0x0D, 0xDE, 0x0D, 0xDE, 0x0D, 0xDE, 0x0D};
-static uint8_t s_demo_q[8][PURR_RDT_MAX_TEXT + 4];
-static int s_demo_len[8], s_demo_n, s_demo_h;
+static uint8_t s_demo_q[12][PURR_RDT_MAX_TEXT + 4];
+static int s_demo_len[12], s_demo_n, s_demo_h;
 
 static int is_demo(const uint8_t id[8]) { return memcmp(id, k_demo_id, 8) == 0; }
 
 static void demo_push(const uint8_t *m, int n)
 {
-    if (n > 0 && s_demo_n < 8) {
+    if (n > 0 && s_demo_n < 12) {
         memcpy(s_demo_q[s_demo_n], m, (size_t)n);
         s_demo_len[s_demo_n++] = n;
     }
@@ -1268,11 +1272,24 @@ static void demo_text(const char *t)
     demo_push(f, purr_rdt_text_put(PURR_RDT_OUT, t, f, sizeof(f)));
 }
 
+static int demo_view_frame(void *sctx, const uint8_t *f, int n)
+{
+    (void)sctx;
+    demo_push(f, n);
+    return 0;
+}
+
 static int demo_send(const uint8_t *d, size_t n)
 {
     uint8_t f[PURR_RDT_MAX_TEXT + 4];
     char user[PURR_RDT_MAX_NAME + 1], pass[72], line[PURR_RDT_MAX_TEXT + 1];
     s_demo_n = s_demo_h = 0;
+    if (n >= 3 && d[0] == PURR_RDV_REQ) {                /* the pretend node serves the apps running on this device, to try the remote painting in a VM */
+#ifdef CONFIG_PURR_SHELL_IPOD
+        purr_demo_node_view(d, (int)n, demo_view_frame, NULL);
+#endif
+        return 0;
+    }
     if (purr_rdt_login_get(d, (int)n, user, sizeof(user), pass, sizeof(pass)) == 0) {
         int ok = strcmp(user, "admin") == 0 && strcmp(pass, "password") == 0;
         demo_push(f, purr_rdt_result_put(ok, ok ? "welcome" : "The user name or password is incorrect.", f, sizeof(f)));
@@ -1572,6 +1589,7 @@ static void show_setup(void)
 
 static void *ap_open_cb(void *arg);
 static char s_ap_app[PURR_APP_NAME_LEN];                 /* the app whose description is on screen */
+static int s_ap_remote;                                  /* 1: it is an app of the node of Server Tools, painted over the session (below) */
 
 static void open_task(void *arg)
 {
@@ -1590,6 +1608,7 @@ static void open_task(void *arg)
             snprintf(line, sizeof(line), "focus %s", name);
             purr_catrt_dispatch(line, out, sizeof(out));    /* in front, so that it may ask the user for a permission (a background app cannot) */
             snprintf(s_ap_app, sizeof(s_ap_app), "%s", name);
+            s_ap_remote = 0;
             purr_ui_service_run(ap_open_cb, NULL, NULL);
         }
     }
@@ -2046,6 +2065,65 @@ static char s_srv_out[900];
 #define AP_REC 200
 #define AP_PROFILE "ipod"
 
+/* An app of another device (a node, a T-Deck) is painted the same way: the description and the records come over the Server Tools session (purr_rdview.h) instead of from the
+ * local app runtime. s_ap_remote says which; the four functions below are the only places that differ. */
+static purr_rdc_t s_rdc;                                 /* the Server Tools session (defined with them, below) */
+static uint8_t *s_ap_blob;                               /* the remote app's description (PSRAM), fetched once when it is opened */
+static size_t s_ap_blob_len;
+static SemaphoreHandle_t s_rv_mu;
+
+static void rv_lock(void)
+{
+    if (s_rv_mu == NULL) {
+        s_rv_mu = xSemaphoreCreateMutex();
+    }
+    xSemaphoreTake(s_rv_mu, portMAX_DELAY);
+}
+
+static void rv_unlock(void) { xSemaphoreGive(s_rv_mu); }
+
+static int ap_v_count(const char *view, const char *args)
+{
+    if (!s_ap_remote) {
+        return purr_catrt_view_count(s_ap_app, view, args);
+    }
+    rv_lock();
+    int rc = purr_rdv_count(&s_rdc, s_ap_app, view, args);
+    rv_unlock();
+    return rc;
+}
+
+static int ap_v_row(const char *view, const char *args, int i, char *out, size_t cap)    /* the length of the record (> 0), or <= 0 */
+{
+    if (!s_ap_remote) {
+        return purr_catrt_view_row(s_ap_app, view, args, i, out, cap);
+    }
+    rv_lock();
+    int rc = purr_rdv_row(&s_rdc, s_ap_app, view, args, i, out, cap);
+    rv_unlock();
+    return rc == 0 ? (int)strlen(out) : -1;
+}
+
+static int ap_v_action(const char *action, const char *args, char *out, size_t cap)
+{
+    if (!s_ap_remote) {
+        return purr_catrt_view_action(s_ap_app, action, args, out, cap);
+    }
+    rv_lock();
+    int rc = purr_rdv_action(&s_rdc, s_ap_app, action, args, out, cap);
+    rv_unlock();
+    return rc;
+}
+
+static const uint8_t *ap_v_desc(uint32_t *len)
+{
+    if (!s_ap_remote) {
+        return purr_catrt_ui_desc(s_ap_app, AP_PROFILE, len);
+    }
+    *len = (uint32_t)s_ap_blob_len;
+    return s_ap_blob;
+}
+
 static char s_ap_screen[24];
 static char s_ap_args[96];                               /* "name=value&name=value": what the screen was opened with */
 static char s_ap_rec[AP_MAX][AP_REC];
@@ -2088,8 +2166,13 @@ static int ap_field(void *ctx, const char *name, char *out, size_t cap)
 static int ap_screen_of(purr_uid_t *d, purr_uid_screen_t *s)
 {
     uint32_t len = 0;
-    const uint8_t *blob = purr_catrt_ui_desc(s_ap_app, AP_PROFILE, &len);
-    return blob != NULL && purr_uid_open(d, blob, len) == PURR_UID_OK && purr_uid_find(d, s_ap_screen, s) >= 0 ? 0 : -1;
+    const uint8_t *blob = ap_v_desc(&len);
+    int o = blob != NULL ? (int)purr_uid_open(d, blob, len) : -99;
+    int f = o == PURR_UID_OK ? (int)purr_uid_find(d, s_ap_screen, s) : -99;
+    if (f < 0) {
+        ESP_LOGW(TAG, "app screen '%s' of %s (%s): description %p len %u open %d find %d", s_ap_screen, s_ap_app, s_ap_remote ? "remote" : "local", (const void *)blob, (unsigned)len, o, f);
+    }
+    return f >= 0 ? 0 : -1;
 }
 
 static void show_app_screen(void);
@@ -2149,7 +2232,7 @@ static void ap_act_task(void *arg)
 {
     ap_act_t *a = arg;
     char out[48];
-    int rc = purr_catrt_view_action(s_ap_app, a->action, a->args, out, sizeof(out));
+    int rc = ap_v_action(a->action, a->args, out, sizeof(out));
     ESP_LOGI(TAG, "app action %s -> %d '%s'", a->action, rc, out);
     snprintf(s_srv_out, sizeof(s_srv_out), "%s", out[0] ? out : (rc == 0 ? "done" : "the app did not do it"));
     purr_ui_service_run(ap_act_done, a, NULL);
@@ -2290,10 +2373,10 @@ typedef struct {
 static void ap_fetch_task(void *arg)
 {
     ap_fetch_t *f = arg;
-    int n = purr_catrt_view_count(s_ap_app, f->view, f->args);
+    int n = ap_v_count(f->view, f->args);
     s_ap_n = 0;
     for (int i = 0; i < n && i < AP_MAX; i++) {
-        if (purr_catrt_view_row(s_ap_app, f->view, f->args, i, s_ap_rec[s_ap_n], AP_REC) > 0) {
+        if (ap_v_row(f->view, f->args, i, s_ap_rec[s_ap_n], AP_REC) > 0) {
             s_ap_n++;
         }
     }
@@ -2321,6 +2404,11 @@ static void ap_poll_cb(lv_timer_t *t)
     (void)t;
     purr_uid_t d;
     purr_uid_screen_t s;
+    static int remote_ticks;
+    if (s_ap_remote && ++remote_ticks >= 5) {
+        remote_ticks = 0;
+        s_ap_dirty = 1;                                       /* a remote app cannot tell us it changed: ask again every five seconds */
+    }
     if (s_cur == show_app_screen && s_ap_dirty && ap_screen_of(&d, &s) == 0 && s.kind != PURR_UID_COMPOSE) {
         s_ap_dirty = 0;
         ap_fetch(&s);
@@ -2410,7 +2498,6 @@ static uint8_t s_srv_id[8];
 static char s_srv_name[20];
 static uint8_t s_srv_via;
                                                          /* s_srv_in (declared at the top): signed in to the node */
-static purr_rdc_t s_rdc;
 static volatile int s_srv_busy;
 static char s_term[1500];                                /* the terminal's scrollback */
 static int s_srv_free_kb = -1, s_srv_block_kb = -1;      /* read from `node` for the gauges */
@@ -2418,6 +2505,7 @@ static const purr_rdc_link_t s_rdc_link = {rs_now, rs_sleep, rs_send, rs_recv};
 
 static void show_srv_login(void);
 static void show_srv_switch(void);
+static void srv_apps_clicked(lv_event_t *e);
 static void show_srv_home(void);
 static void show_srv_overview(void);
 static void show_srv_term(void);
@@ -2733,6 +2821,129 @@ static void srv_overview_clicked(lv_event_t *e)
     srv_async("node", srv_overview_done);
 }
 
+/* --- Apps: what the node serves, painted from the descriptions it sends --- */
+
+static char s_rapps[6][PURR_APP_NAME_LEN];
+static int s_rapps_n;
+
+static void *rapp_open_cb(void *arg)
+{
+    (void)arg;
+    s_ap_dirty = 0;
+    ap_open_screen("home", "");
+    return NULL;
+}
+
+static void rapp_open_task(void *arg)
+{
+    char *name = arg;
+    uint8_t *blob = heap_caps_malloc(PURR_RDV_MAX_REPLY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    size_t n = 0;
+    int rc = -1;
+    if (blob != NULL) {
+        rv_lock();
+        rc = purr_rdv_desc(&s_rdc, name, AP_PROFILE, blob, PURR_RDV_MAX_REPLY, &n);
+        rv_unlock();
+    }
+    if (rc != 0 || n == 0) {
+        free(blob);
+        snprintf(s_srv_out, sizeof(s_srv_out), "%s did not send a screen to paint (%d).", name, rc);
+        ipod_banner_post(s_srv_out, 1);
+    } else {
+        free(s_ap_blob);
+        s_ap_blob = blob;
+        s_ap_blob_len = n;
+        snprintf(s_ap_app, sizeof(s_ap_app), "%s", name);
+        s_ap_remote = 1;
+        purr_ui_service_run(rapp_open_cb, NULL, NULL);
+    }
+    s_srv_busy = 0;
+    free(name);
+    vTaskDelete(NULL);
+}
+
+static void rapp_clicked(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (s_srv_busy || i < 0 || i >= s_rapps_n) {
+        return;
+    }
+    char *copy = malloc(PURR_APP_NAME_LEN);
+    if (copy == NULL) {
+        return;
+    }
+    snprintf(copy, PURR_APP_NAME_LEN, "%s", s_rapps[i]);
+    s_srv_busy = 1;
+    if (xTaskCreatePinnedToCore(rapp_open_task, "ipod-rapp", 4096, copy, 4, NULL, tskNO_AFFINITY) != pdPASS) {
+        s_srv_busy = 0;
+        free(copy);
+    }
+}
+
+static void show_srv_apps(void)
+{
+    poll_stop();
+    page_begin("Apps", disp_w());
+    if (s_rapps_n == 0) {
+        add_strip("This node serves no apps yet");
+    }
+    for (int i = 0; i < s_rapps_n; i++) {
+        add_row(s_rapps[i], NULL, 1, rapp_clicked, (void *)(intptr_t)i);
+    }
+    focus_first();
+}
+
+static void *srv_apps_done(void *arg)
+{
+    (void)arg;
+    s_rapps_n = 0;
+    char *p = s_srv_out;
+    while (*p && s_rapps_n < 6) {
+        char *nl = strchr(p, '\n');
+        size_t n = nl != NULL ? (size_t)(nl - p) : strlen(p);
+        if (n > 0 && n < PURR_APP_NAME_LEN) {
+            snprintf(s_rapps[s_rapps_n++], PURR_APP_NAME_LEN, "%.*s", (int)n, p);
+        }
+        if (nl == NULL) {
+            break;
+        }
+        p = nl + 1;
+    }
+    srv_pop_notice();
+    go(show_srv_apps);
+    return NULL;
+}
+
+static void srv_apps_task(void *arg)
+{
+    (void)arg;
+    s_srv_out[0] = '\0';
+    rv_lock();
+    int rc = purr_rdv_apps(&s_rdc, s_srv_out, sizeof(s_srv_out));
+    rv_unlock();
+    if (rc != 0) {
+        s_srv_out[0] = '\0';                                   /* nothing: the page says so */
+    }
+    purr_ui_service_run(srv_apps_done, NULL, NULL);
+    s_srv_busy = 0;
+    vTaskDelete(NULL);
+}
+
+static void srv_apps_clicked(lv_event_t *e)
+{
+    (void)e;
+    if (s_srv_busy) {
+        return;
+    }
+    snprintf(s_notice.l1, sizeof(s_notice.l1), "Apps");
+    snprintf(s_notice.l2, sizeof(s_notice.l2), "Asking %.16s...", s_srv_name);
+    go(show_notice);
+    s_srv_busy = 1;
+    if (xTaskCreatePinnedToCore(srv_apps_task, "ipod-apps", 4096, NULL, 4, NULL, tskNO_AFFINITY) != pdPASS) {
+        s_srv_busy = 0;
+    }
+}
+
 static void srv_term_clicked(lv_event_t *e) { (void)e; go(show_srv_term); }
 static void srv_link_clicked(lv_event_t *e) { (void)e; go(show_srv_link); }
 static void srv_power_clicked(lv_event_t *e) { (void)e; go(show_srv_power); }
@@ -2745,6 +2956,7 @@ static void srv_later_clicked(lv_event_t *e)
 static void srv_disconnect_clicked(lv_event_t *e)
 {
     (void)e;
+    s_ap_remote = 0;
     purr_rdc_close(&s_rdc);
     s_srv_in = 0;
     s_server = 0;
@@ -2760,6 +2972,7 @@ static void show_srv_home(void)
     page_begin(s_srv_name[0] ? s_srv_name : "Server Tools", disp_w() * 52 / 100);
     add_row("Overview", NULL, 1, srv_overview_clicked, NULL);
     add_row("Terminal", NULL, 1, srv_term_clicked, NULL);
+    add_row("Apps", NULL, 1, srv_apps_clicked, NULL);
     add_row("Services", NULL, 1, srv_later_clicked, NULL);
     add_row("Logs", NULL, 1, srv_later_clicked, NULL);
     add_row("Accounts", NULL, 1, srv_later_clicked, NULL);
