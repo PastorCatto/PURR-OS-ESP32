@@ -22,6 +22,8 @@
 #include "purr_net.h"
 #include "purr_rdisp.h"
 #include "purr_rdterm.h"
+#include "purr_rdview.h"
+#include "purr_rdview_host.h"
 #include "purr_cli.h"
 #include "commands.h"
 #include "login.h"
@@ -357,6 +359,11 @@ static int shell_run_line(int cs, const char *line)
 }
 
 /* The session of a client that asked for the shell only. The caller has already checked the secure stream, the setting and the hello. */
+static int view_reply(void *sctx, const uint8_t *frame, int n)
+{
+    return shell_send(*(int *)sctx, frame, n);
+}
+
 static void shell_session(int cs)
 {
     int logged = 0, fails = 0;
@@ -407,6 +414,16 @@ static void shell_session(int cs)
             if (shell_send(cs, out, n) != 0 || fails >= 3) {
                 break;
             }
+            continue;
+        }
+        if (body[0] == PURR_RDV_REQ) {                     /* an app's views and actions, for a client that paints them (purr_rdview.h) */
+            if (!logged || !shell_enabled() || w10m_is_locked()) {
+                int n = purr_rdt_result_put(0, "not signed in", out, sizeof(out));
+                shell_send(cs, out, n);
+                logged = 0;
+                continue;
+            }
+            purr_rdview_host_handle(body, (int)h.len, view_reply, &cs);
             continue;
         }
         if (body[0] == PURR_RDT_LINE) {
