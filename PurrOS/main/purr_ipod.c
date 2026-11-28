@@ -74,8 +74,17 @@ int ipod_disp_h(void) { return disp_h(); }
 const lv_image_dsc_t *ipod_img(const char *name) { (void)name; return NULL; }       /* this shell draws with shapes, not pictures */
 
 static lv_color_t ink(void) { return lv_color_hex(C_INK); }
-static lv_color_t accent(void) { return s_server ? lv_color_hex(C_TEAL) : purr_theme_accent_color(); }     /* the system accent (Settings > Colours); the server look is teal */
-static lv_color_t accent_hi(void) { return s_server ? lv_color_hex(C_TEAL_HI) : lv_color_lighten(purr_theme_accent_color(), 90); }
+static void show_app_screen(void);
+static lv_color_t s_app_acc;                                                    /* the colour of the app on screen: the user's choice for it, else what its description asks for */
+static int s_app_acc_on;
+static lv_color_t accent(void)                                                  /* the system accent (Settings > Colours); the server look is teal; an app's own colour while its screens are up */
+{
+    if (s_server) {
+        return lv_color_hex(C_TEAL);
+    }
+    return s_app_acc_on && s_cur == show_app_screen ? s_app_acc : purr_theme_accent_color();
+}
+static lv_color_t accent_hi(void) { return s_server ? lv_color_hex(C_TEAL_HI) : lv_color_lighten(accent(), 90); }
 
 static void grad(lv_obj_t *o, lv_color_t top, lv_color_t bottom)
 {
@@ -1864,9 +1873,17 @@ static void show_theme(void)
     focus_first();
 }
 
+static void appcolour_key(const char *app, char *key, size_t cap);
+
 static void reset_colours_clicked(lv_event_t *e)
 {
     (void)e;
+    apps_scan();
+    for (int i = 0; i < s_app_n; i++) {                  /* the colours chosen for single apps go too */
+        char key[64];
+        appcolour_key(s_app_names[i], key, sizeof(key));
+        purr_settings_kv_set(key, "");
+    }
     for (int i = 0; i < purr_theme_accent_count(); i++) {
         if (strcmp(purr_theme_accent_at(i)->name, "Cobalt") == 0) {
             purr_theme_set_accent(i);
@@ -1875,10 +1892,136 @@ static void reset_colours_clicked(lv_event_t *e)
     s_cur();
 }
 
-static void app_colour_clicked(lv_event_t *e)
+/* ---- colours: a free colour for the whole system, and one per app ---- */
+
+static char s_colour_app[PURR_APP_NAME_LEN];             /* "": the palette sets the system colour; else the colour of this app */
+
+static void appcolour_key(const char *app, char *key, size_t cap) { snprintf(key, cap, "ui.appcolour.%s", app); }
+
+static int appcolour_get(const char *app, uint32_t *rgb)
+{
+    char key[64], v[12] = "";
+    appcolour_key(app, key, sizeof(key));
+    if (purr_settings_kv_get(key, v, sizeof(v)) != 0 || v[0] == '\0') {
+        return 0;
+    }
+    *rgb = (uint32_t)strtoul(v, NULL, 16) & 0xFFFFFF;
+    return 1;
+}
+
+static void app_accent_set(int screen_flags)             /* on the UI task, before the page is made */
+{
+    uint32_t rgb;
+    s_app_acc_on = 0;
+    if (appcolour_get(s_ap_app, &rgb)) {
+        s_app_acc = lv_color_hex(rgb);
+        s_app_acc_on = 1;
+    } else if (screen_flags > 0 && screen_flags <= 20) {   /* the description asked for one of the named accents (uidesc `accent = "Teal"`) */
+        const purr_accent_t *a = purr_theme_accent_at(screen_flags - 1);
+        if (a != NULL) {
+            s_app_acc = lv_color_hex(a->color);
+            s_app_acc_on = 1;
+        }
+    }
+}
+
+static void palette_clicked(lv_event_t *e)
+{
+    uint32_t rgb = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    if (s_colour_app[0] != '\0') {
+        char key[64], v[12];
+        appcolour_key(s_colour_app, key, sizeof(key));
+        snprintf(v, sizeof(v), "%06X", (unsigned)rgb);
+        purr_settings_kv_set(key, v);
+    } else {
+        purr_theme_set_custom(rgb);
+    }
+    s_cur();
+}
+
+static void palette_row(const uint32_t *cols, int n, uint32_t chosen, int has_chosen)
+{
+    int w = s_list_w, d = 24;
+    lv_obj_t *row = lv_obj_create(s_list);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, w, ROW_H + 8);
+    lv_obj_set_pos(row, 0, s_nrows * ROW_H);
+    flat(row, lv_color_white());
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    int gap = (w - n * d) / (n + 1), x = gap;
+    for (int k = 0; k < n; k++, x += d + gap) {
+        lv_obj_t *sw = box(row, x, 7, d, d, d, lv_color_hex(cols[k]));
+        if (has_chosen && cols[k] == chosen) {
+            lv_obj_set_style_border_width(sw, 2, 0);
+            lv_obj_set_style_border_color(sw, ink(), 0);
+            lv_obj_set_style_outline_width(sw, 2, 0);
+            lv_obj_set_style_outline_color(sw, lv_color_white(), 0);
+        }
+        lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(sw, palette_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)cols[k]);
+        lv_obj_add_event_cb(sw, key_cb, LV_EVENT_KEY, NULL);
+        lv_group_add_obj(s_group, sw);
+    }
+    s_rows[s_nrows] = row;
+    s_rowname[s_nrows][0] = '\0';
+    s_nrows += 2;
+}
+
+static void use_system_clicked(lv_event_t *e)
 {
     (void)e;
-    notice_here("App colours", "An app can take its own colour once it asks for one (a catcall that is not built yet). Until then it follows the system accent.");
+    char key[64];
+    appcolour_key(s_colour_app, key, sizeof(key));
+    purr_settings_kv_set(key, "");
+    back();
+}
+
+static void show_custom_colour(void)
+{
+    poll_stop();
+    char nm[PURR_APP_NAME_LEN];
+    page_begin(s_colour_app[0] ? shown(s_colour_app, nm, sizeof(nm)) : "Custom colour", disp_w());
+    uint32_t have = 0;
+    int has = s_colour_app[0] ? appcolour_get(s_colour_app, &have) : purr_theme_accent() == purr_theme_accent_count() - 1;
+    if (!s_colour_app[0] && has) {
+        have = purr_theme_accent_at(purr_theme_accent_count() - 1)->color;
+    }
+    static const struct { uint8_t s, v; } k_tone[3] = {{45, 100}, {90, 85}, {100, 60}};
+    add_strip(s_colour_app[0] ? "Pick a colour for this app" : "Pick any colour");
+    for (int t = 0; t < 3; t++) {
+        uint32_t cols[8];
+        for (int h = 0; h < 8; h++) {
+            cols[h] = lv_color_to_u32(lv_color_hsv_to_rgb((uint16_t)(h * 45), k_tone[t].s, k_tone[t].v)) & 0xFFFFFF;
+        }
+        palette_row(cols, 8, have, has);
+    }
+    uint32_t greys[8];
+    for (int g = 0; g < 8; g++) {
+        uint8_t l = (uint8_t)(g * 255 / 7);
+        greys[g] = ((uint32_t)l << 16) | ((uint32_t)l << 8) | l;
+    }
+    palette_row(greys, 8, have, has);
+    if (s_colour_app[0]) {
+        add_row("Use the system accent", NULL, 0, use_system_clicked, NULL);
+    }
+    focus_first();
+}
+
+static void custom_colour_clicked(lv_event_t *e)
+{
+    (void)e;
+    s_colour_app[0] = '\0';
+    go(show_custom_colour);
+}
+
+static void app_colour_clicked(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= s_app_n) {
+        return;
+    }
+    snprintf(s_colour_app, sizeof(s_colour_app), "%s", s_app_names[i]);
+    go(show_custom_colour);
 }
 
 static void show_colours(void)
@@ -1887,11 +2030,13 @@ static void show_colours(void)
     page_begin("Colours", disp_w());
     add_strip("System accent: everything uses it");
     add_swatches();
+    add_row("Custom colour", purr_theme_accent() == purr_theme_accent_count() - 1 ? "in use" : NULL, 1, custom_colour_clicked, NULL);
     add_strip("Per app");
     apps_scan();
     for (int i = 0; i < s_app_n && i < 6; i++) {
         char nm[PURR_APP_NAME_LEN];
-        add_row(shown(s_app_names[i], nm, sizeof(nm)), "System accent", 0, app_colour_clicked, NULL);
+        uint32_t own;
+        add_row(shown(s_app_names[i], nm, sizeof(nm)), appcolour_get(s_app_names[i], &own) ? "Its own colour" : "System accent", 1, app_colour_clicked, (void *)(intptr_t)i);
     }
     add_row("Reset all colours", NULL, 0, reset_colours_clicked, NULL);
     focus_first();
@@ -2580,6 +2725,7 @@ static void show_app_screen(void)
         add_strip("This app has no screen to show");
         return;
     }
+    app_accent_set(s.flags);                              /* the user's colour for this app, else the screen's own, else the system accent */
     char title[48];
     purr_uid_expand(s.title, ap_field, &none, title, sizeof(title));
     page_begin(title, disp_w());

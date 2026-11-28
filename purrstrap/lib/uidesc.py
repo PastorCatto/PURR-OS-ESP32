@@ -21,6 +21,8 @@ MAX_SCREENS = 32
 KINDS = {"list": 1, "detail": 2, "compose": 3}
 # the twelve string fields of a screen record, in the order the reader expects them
 FIELDS = ("title", "source", "row_title", "row_sub", "row_badge", "row_icon", "row_value", "tap", "actions", "send", "hint", "back", "links")
+# The accent names a screen may ask for (`accent = "Teal"`): the order of the shell's accent table (purr_w10m_theme.c), stored in the record's flags byte as index + 1 (0 = the system accent).
+ACCENTS = ("Lime", "Green", "Emerald", "Teal", "Cyan", "Cobalt", "Indigo", "Violet", "Pink", "Magenta", "Crimson", "Red", "Orange", "Amber", "Yellow", "Brown", "Olive", "Steel", "Mauve", "Taupe")
 TEMPLATE_FIELDS = ("title", "row_title", "row_sub", "row_badge", "row_icon", "row_value", "hint", "back")
 
 
@@ -77,7 +79,7 @@ def check_profile(views, actions, doc, profile):
         errs.append("%s: unknown table(s) %s" % (profile, ", ".join(sorted(unknown_top))))
     for sid, s in screens.items():
         where = "%s: screen %s" % (profile, sid)
-        extra = set(s) - set(FIELDS) - {"kind"}
+        extra = set(s) - set(FIELDS) - {"kind", "accent"}
         if extra:
             errs.append("%s: unknown key(s) %s" % (where, ", ".join(sorted(extra))))
         kind = s.get("kind", "list")
@@ -150,6 +152,8 @@ def check_profile(views, actions, doc, profile):
                 errs.append("%s: link %r opens %r, which is not a screen" % (where, label, lt))
             elif lk == "action" and lt not in actions:
                 errs.append("%s: link %r runs %r, which is not a declared action" % (where, label, lt))
+        if "accent" in s and s["accent"] not in ACCENTS:
+            errs.append("%s: accent %r is not one of %s" % (where, s["accent"], ", ".join(ACCENTS)))
         if kind == "compose":
             if s.get("send") not in actions:
                 errs.append("%s: a compose screen needs send = a declared action" % where)
@@ -185,7 +189,8 @@ def compile_profile(views, actions, doc, profile):
             if f == "links" and v is not None:
                 v = ";".join(v)
             vals.append(intern(None if v is None else str(v)))
-        recs += struct.pack("<HBB13H", intern(sid), KINDS[s.get("kind", "list")], 0, *vals)
+        flags = ACCENTS.index(s["accent"]) + 1 if "accent" in s else 0
+        recs += struct.pack("<HBB13H", intern(sid), KINDS[s.get("kind", "list")], flags, *vals)
     if len(table) >= NONE:
         raise UiDescError("%s: the strings are too long (%d bytes)" % (profile, len(table)))
     soff = HDR + len(recs)

@@ -27,10 +27,10 @@ static int cc_open(const char *page)
     if (!si.foreground) {
         return PURR_SETTINGS_BACKGROUND;
     }
-    if (page == NULL || strlen(page) > 24) {
+    if (page == NULL || strlen(page) > 56) {
         return PURR_SETTINGS_BAD;
     }
-    char copy[28];
+    char copy[60];
     snprintf(copy, sizeof(copy), "%s", page);
     void *r = NULL;
     if (purr_ui_service_run(open_cb, copy, &r) != 0) {

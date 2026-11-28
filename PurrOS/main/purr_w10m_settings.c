@@ -2415,14 +2415,31 @@ static int page_of(const char *id, page_t *out)
 int w10m_settings_open_page(const char *id)
 {
     page_t p;
-    if (s_set == NULL || !page_of(id, &p)) {
+    char base[24];
+    const char *arg = id != NULL ? strchr(id, ':') : NULL;       /* "wifi:Name": the page, with one thing already chosen on it */
+    snprintf(base, sizeof(base), "%.*s", arg != NULL ? (int)(arg - id) : 23, id != NULL ? id : "");
+    if (arg != NULL) {
+        arg++;
+    }
+    if (s_set == NULL || !page_of(base, &p)) {
         return -1;
+    }
+    if (arg != NULL && !(p == PAGE_NETWORK && strcmp(base, "wifi") == 0 && arg[0] != '\0' && strlen(arg) < sizeof(s_net_pick))) {
+        return -1;                                               /* only the Wi-Fi page takes an argument today, and a network name has a length */
     }
     if (!s_open) {
         move(1);
     }
     show_page(p);
     s_direct_page = (int)p;
+    if (arg != NULL) {                                           /* the password form for that network, ready to type into */
+        snprintf(s_net_pick, sizeof(s_net_pick), "%s", arg);
+        lv_label_set_text(s_net_ssid, s_net_pick);
+        lv_obj_remove_flag(s_net_form, LV_OBJ_FLAG_HIDDEN);
+        lv_textarea_set_text(s_net_pass, "");
+        lv_group_focus_obj(s_net_pass);
+        lv_obj_scroll_to_view(s_net_form, LV_ANIM_ON);
+    }
     return 0;
 }
 

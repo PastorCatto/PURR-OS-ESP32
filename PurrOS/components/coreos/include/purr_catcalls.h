@@ -651,7 +651,7 @@ typedef struct {
 #define PURR_SETTINGS_BACKGROUND -2  /* the caller is not in front */
 typedef struct {
     uint32_t version;                                   /* 1 */
-    /* page: "wifi", "network", "display", "system", "devices", "battery", "colours", "personalization", "apps", "accounts", "time", "security", "developer" or "about". */
+    /* page: "wifi", "network", "display", "system", "devices", "battery", "colours", "personalization", "apps", "accounts", "time", "security", "developer" or "about". "wifi:<network name>" opens the Wi-Fi page with that network chosen and its password form ready (a name of up to 32 characters). */
     int (*open)(const char *page);
 } purr_cc_settings_t;
 

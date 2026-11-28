@@ -22,12 +22,13 @@
 
 static const char *TAG = "w10m-theme";
 
-static const purr_accent_t s_accents[] = {
+static purr_accent_t s_accents[] = {
     {"Lime", 0xA4C400}, {"Green", 0x60A917}, {"Emerald", 0x00BA00}, {"Teal", 0x00ABA9},
     {"Cyan", 0x1BA1E2}, {"Cobalt", 0x0050EF}, {"Indigo", 0x6A00FF}, {"Violet", 0xAA00FF},
     {"Pink", 0xF472D0}, {"Magenta", 0xD80073}, {"Crimson", 0xA20025}, {"Red", 0xE51400},
     {"Orange", 0xFA6800}, {"Amber", 0xF0A30A}, {"Yellow", 0xE3C800}, {"Brown", 0x825A2C},
     {"Olive", 0x6D8764}, {"Steel", 0x647687}, {"Mauve", 0x76608A}, {"Taupe", 0x87794E},
+    {"Custom", 0x0050EF},                                /* the last one is the user's own colour (purr_theme_set_custom); the others are fixed. purrstrap's accent names for a screen (lib/uidesc.py) are the twenty before it */
 };
 #define N_ACCENTS ((int)(sizeof(s_accents) / sizeof(s_accents[0])))
 
@@ -554,7 +555,9 @@ static void parse(char *text)
         }
         *eq = '\0';
         const char *k = line, *v = eq + 1;
-        if (strcmp(k, "accent") == 0) {
+        if (strcmp(k, "custom") == 0) {
+            s_accents[N_ACCENTS - 1].color = (uint32_t)strtoul(v, NULL, 16) & 0xFFFFFF;
+        } else if (strcmp(k, "accent") == 0) {
             for (int i = 0; i < N_ACCENTS; i++) {
                 if (strcasecmp(v, s_accents[i].name) == 0) {
                     s_accent = i;
@@ -613,9 +616,9 @@ static void write_file(const char *path, const char *text)
 static void save(void)
 {
     int64_t began = esp_timer_get_time();
-    char text[128];
-    snprintf(text, sizeof(text), "accent=%s\nbase=%s\ntransparency=%d\ntile_opacity=%d\n",
-             s_accents[s_accent].name, s_dark ? "dark" : "light", s_transparency, s_tile_opa);
+    char text[160];
+    snprintf(text, sizeof(text), "custom=%06X\naccent=%s\nbase=%s\ntransparency=%d\ntile_opacity=%d\n",
+             (unsigned)s_accents[N_ACCENTS - 1].color, s_accents[s_accent].name, s_dark ? "dark" : "light", s_transparency, s_tile_opa);
     write_file(SYS_FILE, text);         /* the sign-in screen reads this one */
     if (s_user[0] != '\0') {
         char path[80];
@@ -644,6 +647,15 @@ void purr_theme_set_accent(int i)
         changed();
         save();
     }
+}
+
+/* The user's own colour: sets it, makes it the accent and saves it. */
+void purr_theme_set_custom(uint32_t rgb)
+{
+    s_accents[N_ACCENTS - 1].color = rgb & 0xFFFFFF;
+    s_accent = N_ACCENTS - 1;
+    changed();
+    save();
 }
 
 void purr_theme_set_dark(int dark)
@@ -709,7 +721,11 @@ static void *th_set_cb(void *arg)
     th_job_t *j = arg;
     j->rc = 0;
     switch (j->what) {
-    case 0: {                           /* accent, by name */
+    case 0: {                           /* accent, by name, or any colour as #RRGGBB */
+        if (j->value[0] == '#' && strlen(j->value) == 7) {
+            purr_theme_set_custom((uint32_t)strtoul(j->value + 1, NULL, 16));
+            break;
+        }
         int found = -1;
         for (int i = 0; i < N_ACCENTS; i++) {
             if (strcasecmp(j->value, s_accents[i].name) == 0) {

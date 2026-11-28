@@ -29,6 +29,16 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(len(blobs["default"]), soff + ssize)
         self.assertEqual(soff, uidesc.HDR + n * uidesc.REC)
 
+    def test_a_screen_may_ask_for_an_accent_by_name(self):
+        text = DEFAULT.replace('[screen.home]', '[screen.home]\naccent = "Teal"', 1)
+        blobs = uidesc.compile_project(VIEWS, {"default": text})
+        flags = blobs["default"][uidesc.HDR + 3]                         # the flags byte of the first record (home)
+        self.assertEqual(flags, uidesc.ACCENTS.index("Teal") + 1)
+        plain = uidesc.compile_project(VIEWS, {"default": DEFAULT})
+        self.assertEqual(plain["default"][uidesc.HDR + 3], 0)            # none asked for: the system accent
+        with self.assertRaises(uidesc.UiDescError):
+            uidesc.compile_project(VIEWS, {"default": DEFAULT.replace('[screen.home]', '[screen.home]\naccent = "Chartreuse"', 1)})
+
     def test_a_link_must_open_a_real_screen_or_run_a_real_action(self):
         self.assertIn("not a screen", problems(DEFAULT.replace("New message|open:people", "New message|open:nowhere")))
         self.assertIn("not a declared action", problems(DEFAULT.replace("New message|open:people", "Boom|action:explode")))

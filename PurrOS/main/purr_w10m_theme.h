@@ -99,6 +99,7 @@ lv_color_t purr_theme_surface_color(void);
 
 /* Each applies at once (every object restyles), saves the settings, and runs the change hook. */
 void purr_theme_set_accent(int index);
+void purr_theme_set_custom(uint32_t rgb);       /* the user's own colour (the last accent, "Custom"): sets it, selects it, saves it */
 void purr_theme_set_dark(int dark);
 void purr_theme_set_transparency(int on);
 void purr_theme_set_tile_opacity(int opa);
