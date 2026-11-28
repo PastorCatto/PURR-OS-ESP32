@@ -18,9 +18,12 @@ int tp_nav_osk_wanted(void) { return 0; }
 
 static const ipod_nav_t s_nav = {tp_nav_init, tp_nav_key, tp_nav_reset, tp_nav_layout, tp_nav_on_text};
 
+int purr_demo_node_view(const uint8_t *frame, int n, int (*send)(void *sctx, const uint8_t *f, int len), void *sctx);   /* purr_demo_node.c (generated) */
+
 esp_err_t purr_android_start(void)
 {
     ipod_set_nav(&s_nav);
+    ipod_set_demo_view(purr_demo_node_view);       /* what the pretend node of a VM serves */
     purr_theme_set_skin(PURR_SKIN_W10M);            /* the shared screens (Settings, windows) in the flat, square look until the iPod skin exists; a loaded shell gets this from the loader */
     return purr_ipod_start();
 }

@@ -1094,6 +1094,7 @@ typedef struct {
     char *out;
     size_t cap;
     int rc;
+    int w, h;                       /* op 4: the size of the picture */
 } vcall_t;
 
 static void vcall_run(void *p)
@@ -1110,6 +1111,8 @@ static void vcall_run(void *p)
         v->rc = t->on_view_row(v->a, v->b, v->index, v->out, (uint32_t)v->cap);
     } else if (v->op == 3 && t->on_action != NULL) {
         v->rc = t->on_action(v->a, v->b, v->out, (uint32_t)v->cap);
+    } else if (v->op == 4 && t->on_image != NULL) {
+        v->rc = t->on_image(v->a, (uint16_t *)v->out, (uint32_t)v->cap, &v->w, &v->h);
     }
 }
 
@@ -1172,6 +1175,18 @@ int purr_catrt_view_action(const char *app, const char *action, const char *args
     return d == NULL ? -1 : on_app_task(&v);
 }
 
+int purr_catrt_view_image(const char *app, const char *id, uint16_t *px, uint32_t cap_px, int *w, int *h)
+{
+    rtdev_t *d = serving(app);
+    vcall_t v = {d, 4, id, "", 0, (char *)px, cap_px, -1, 0, 0};
+    int rc = d == NULL ? -1 : on_app_task(&v);
+    if (rc == 0) {
+        *w = v.w;
+        *h = v.h;
+    }
+    return rc;
+}
+
 const uint8_t *purr_catrt_ui_desc(const char *app, const char *profile, uint32_t *len)
 {
     rtdev_t *d = serving(app);
@@ -1199,14 +1214,27 @@ const uint8_t *purr_catrt_ui_desc(const char *app, const char *profile, uint32_t
 }
 
 static void (*s_view_listener)(const char *app, const char *view);
+static volatile uint32_t s_view_gen[PURR_RT_MAX_APPS];      /* moves every time the app in that slot says a view changed (a remote painter polls it) */
+
+uint32_t purr_catrt_view_gen(const char *app)
+{
+    int i = purr_catrt_slot_of(app);
+    return i >= 0 ? s_view_gen[i] : 0;
+}
 
 void purr_catrt_set_view_listener(void (*fn)(const char *app, const char *view)) { s_view_listener = fn; }
 
 static void cc_view_changed(const char *view)
 {
     char who[PURR_RT_NAME_LEN];
-    if (s_view_listener != NULL && view != NULL && purr_catrt_caller(who, sizeof(who)) == 0) {
-        s_view_listener(who, view);
+    if (view != NULL && purr_catrt_caller(who, sizeof(who)) == 0) {
+        int i = purr_catrt_slot_of(who);
+        if (i >= 0) {
+            s_view_gen[i]++;
+        }
+        if (s_view_listener != NULL) {
+            s_view_listener(who, view);
+        }
     }
 }
 

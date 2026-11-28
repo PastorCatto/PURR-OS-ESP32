@@ -16,9 +16,9 @@
 #include "purr_px_pair.h"
 #include "purr_rdclient.h"
 #include "purr_rdview.h"
-#ifdef CONFIG_PURR_SHELL_IPOD
-int purr_demo_node_view(const uint8_t *frame, int n, int (*send)(void *sctx, const uint8_t *f, int len), void *sctx);   /* purr_demo_node.c (generated); the built-in shell only */
-#endif
+/* The pretend node of a VM answers view requests through this, set by the built-in shell's glue (purr_ipod_slot.c): a loadable shell has none. */
+static int (*s_demo_view)(const uint8_t *frame, int n, int (*send)(void *sctx, const uint8_t *f, int len), void *sctx);
+void ipod_set_demo_view(int (*fn)(const uint8_t *, int, int (*)(void *, const uint8_t *, int), void *)) { s_demo_view = fn; }
 #include "purr_rdterm.h"
 #include "purr_rsetup.h"
 #include "purr_uidesc.h"
@@ -675,6 +675,8 @@ static void row_focused(lv_event_t *e)
 }
 
 /* One row: [icon] label on the left, an optional value and a chevron on the right. cb gets the row as its target and arg as user data. icon: a name for tile(), or NULL; "server" draws the rack. */
+static const lv_image_dsc_t *ap_pic_find(const char *id);   /* the pictures of the app on screen (below) */
+
 static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *value, int chevron, lv_event_cb_t cb, void *arg)
 {
     if (s_nrows >= MAX_ROWS) {
@@ -691,8 +693,18 @@ static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *va
     lv_obj_t *l = label(row, text, &lv_font_montserrat_14, C_INK);                 /* the label is child 0: row_paint colours it first */
     lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
     if (icon != NULL) {
-        lv_obj_t *ic = strcmp(icon, "server") == 0 ? server_icon(row, 15) : tile(row, 19, icon);
-        lv_obj_align(ic, LV_ALIGN_LEFT_MID, 8, 0);
+        const lv_image_dsc_t *pic = icon[0] == '@' ? ap_pic_find(icon + 1) : NULL;      /* "@id": a picture the app serves (an avatar), not a letter tile */
+        lv_obj_t *ic;
+        int ix = 8;
+        if (pic != NULL) {
+            ic = lv_image_create(row);
+            lv_image_set_src(ic, pic);
+            lv_image_set_scale(ic, (uint32_t)(256 * 19 / pic->header.h));
+            ix = 8 - ((int)pic->header.w - 19) / 2;                 /* the scaled picture is centred on its full-size box */
+        } else {
+            ic = strcmp(icon, "server") == 0 ? server_icon(row, 15) : tile(row, 19, icon[0] == '@' ? icon + 1 : icon);
+        }
+        lv_obj_align(ic, LV_ALIGN_LEFT_MID, ix, 0);
         x = 34;
     }
     int vw = (value != NULL && value[0] != '\0') ? (int)strlen(value) * 6 + 10 : 0;
@@ -1285,9 +1297,9 @@ static int demo_send(const uint8_t *d, size_t n)
     char user[PURR_RDT_MAX_NAME + 1], pass[72], line[PURR_RDT_MAX_TEXT + 1];
     s_demo_n = s_demo_h = 0;
     if (n >= 3 && d[0] == PURR_RDV_REQ) {                /* the pretend node serves the apps running on this device, to try the remote painting in a VM */
-#ifdef CONFIG_PURR_SHELL_IPOD
-        purr_demo_node_view(d, (int)n, demo_view_frame, NULL);
-#endif
+        if (s_demo_view != NULL) {
+            s_demo_view(d, (int)n, demo_view_frame, NULL);
+        }
         return 0;
     }
     if (purr_rdt_login_get(d, (int)n, user, sizeof(user), pass, sizeof(pass)) == 0) {
@@ -2115,6 +2127,73 @@ static int ap_v_action(const char *action, const char *args, char *out, size_t c
     return rc;
 }
 
+static int ap_v_image(const char *id, uint16_t *px, uint32_t cap, int *w, int *h)
+{
+    if (!s_ap_remote) {
+        return purr_catrt_view_image(s_ap_app, id, px, cap, w, h);
+    }
+    rv_lock();
+    int rc = purr_rdv_image(&s_rdc, s_ap_app, id, px, cap, w, h);
+    rv_unlock();
+    return rc;
+}
+
+/* The pictures of the app on screen, in PSRAM, by id: fetched when a list is fetched, shown by add_row_icon. At most 32 x 32 pixels each. */
+#define AP_PICS 16
+typedef struct {
+    char id[24];
+    uint16_t *px;
+    lv_image_dsc_t dsc;
+} ap_pic_t;
+static ap_pic_t s_ap_pic[AP_PICS];
+static int s_ap_npic;
+
+static const lv_image_dsc_t *ap_pic_find(const char *id)
+{
+    for (int i = 0; i < s_ap_npic; i++) {
+        if (strcmp(s_ap_pic[i].id, id) == 0) {
+            return &s_ap_pic[i].dsc;
+        }
+    }
+    return NULL;
+}
+
+static void ap_pic_clear(void)
+{
+    for (int i = 0; i < s_ap_npic; i++) {
+        free(s_ap_pic[i].px);
+    }
+    s_ap_npic = 0;
+}
+
+static void ap_pic_fetch(const char *id)                 /* on a task */
+{
+    if (ap_pic_find(id) != NULL || s_ap_npic >= AP_PICS) {
+        return;
+    }
+    uint16_t *px = heap_caps_malloc(1024 * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    int w = 0, h = 0;
+    if (px == NULL) {
+        return;
+    }
+    if (ap_v_image(id, px, 1024, &w, &h) != 0 || w <= 0 || h <= 0) {
+        free(px);
+        return;
+    }
+    ap_pic_t *p = &s_ap_pic[s_ap_npic];
+    memset(p, 0, sizeof(*p));
+    snprintf(p->id, sizeof(p->id), "%s", id);
+    p->px = px;
+    p->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    p->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    p->dsc.header.w = (uint32_t)w;
+    p->dsc.header.h = (uint32_t)h;
+    p->dsc.header.stride = (uint32_t)w * 2;
+    p->dsc.data_size = (uint32_t)w * (uint32_t)h * 2;
+    p->dsc.data = (const uint8_t *)px;
+    s_ap_npic++;                                         /* published last: the UI task only looks at entries below the count */
+}
+
 static const uint8_t *ap_v_desc(uint32_t *len)
 {
     if (!s_ap_remote) {
@@ -2368,6 +2447,7 @@ typedef struct {
     int gen;
     char view[24];
     char args[96];
+    char icon[40];                                       /* the screen's row icon template: a row whose icon is "@id" has a picture to fetch */
 } ap_fetch_t;
 
 static void ap_fetch_task(void *arg)
@@ -2378,6 +2458,16 @@ static void ap_fetch_task(void *arg)
     for (int i = 0; i < n && i < AP_MAX; i++) {
         if (ap_v_row(f->view, f->args, i, s_ap_rec[s_ap_n], AP_REC) > 0) {
             s_ap_n++;
+        }
+    }
+    if (f->icon[0] != '\0') {
+        for (int i = 0; i < s_ap_n; i++) {
+            ap_ctx_t c = {s_ap_rec[i]};
+            char icon[32];
+            purr_uid_expand(f->icon, ap_field, &c, icon, sizeof(icon));
+            if (icon[0] == '@' && icon[1] != '\0') {
+                ap_pic_fetch(icon + 1);
+            }
         }
     }
     purr_ui_service_run(ap_render_cb, (void *)(intptr_t)f->gen, NULL);
@@ -2394,8 +2484,38 @@ static void ap_fetch(const purr_uid_screen_t *s)
     f->gen = ++s_ap_gen;
     snprintf(f->view, sizeof(f->view), "%.*s", (int)strcspn(s->source, "?"), s->source);
     snprintf(f->args, sizeof(f->args), "%s", s_ap_args);
+    snprintf(f->icon, sizeof(f->icon), "%s", s->row_icon != NULL ? s->row_icon : "");
     if (xTaskCreatePinnedToCore(ap_fetch_task, "ipod-view", 5120, f, 4, NULL, tskNO_AFFINITY) != pdPASS) {
         free(f);
+    }
+}
+
+static volatile int s_gen_busy;
+static int s_gen_last = -1;
+
+static void gen_task(void *arg)
+{
+    (void)arg;
+    int saved = s_ap_remote;
+    rv_lock();
+    int g = saved ? purr_rdv_gen(&s_rdc, s_ap_app) : -1;
+    rv_unlock();
+    if (g >= 0 && g != s_gen_last) {
+        s_gen_last = g;
+        s_ap_dirty = 1;                                       /* it moved: the rows are fetched again by the next tick of the UI */
+    }
+    s_gen_busy = 0;
+    vTaskDelete(NULL);
+}
+
+static void gen_poll(void)
+{
+    if (s_gen_busy) {
+        return;
+    }
+    s_gen_busy = 1;
+    if (xTaskCreatePinnedToCore(gen_task, "ipod-gen", 3072, NULL, 3, NULL, tskNO_AFFINITY) != pdPASS) {
+        s_gen_busy = 0;
     }
 }
 
@@ -2405,9 +2525,9 @@ static void ap_poll_cb(lv_timer_t *t)
     purr_uid_t d;
     purr_uid_screen_t s;
     static int remote_ticks;
-    if (s_ap_remote && ++remote_ticks >= 5) {
+    if (s_ap_remote && s_cur == show_app_screen && ++remote_ticks >= 3) {
         remote_ticks = 0;
-        s_ap_dirty = 1;                                       /* a remote app cannot tell us it changed: ask again every five seconds */
+        gen_poll();                                           /* a remote app cannot push a change: its counter is asked for every three seconds */
     }
     if (s_cur == show_app_screen && s_ap_dirty && ap_screen_of(&d, &s) == 0 && s.kind != PURR_UID_COMPOSE) {
         s_ap_dirty = 0;
@@ -2487,6 +2607,7 @@ static void show_app_screen(void)
 static void *ap_open_cb(void *arg)
 {
     (void)arg;
+    ap_pic_clear();
     s_ap_dirty = 0;
     ap_open_screen("home", "");
     return NULL;
@@ -2824,11 +2945,13 @@ static void srv_overview_clicked(lv_event_t *e)
 /* --- Apps: what the node serves, painted from the descriptions it sends --- */
 
 static char s_rapps[6][PURR_APP_NAME_LEN];
+static uint8_t s_rapps_inst[6];                          /* 1: installed there but not running: asking to open it starts it (and tells whether it serves views) */
 static int s_rapps_n;
 
 static void *rapp_open_cb(void *arg)
 {
     (void)arg;
+    ap_pic_clear();
     s_ap_dirty = 0;
     ap_open_screen("home", "");
     return NULL;
@@ -2836,7 +2959,21 @@ static void *rapp_open_cb(void *arg)
 
 static void rapp_open_task(void *arg)
 {
-    char *name = arg;
+    char *name = arg + 0;
+    int start = name[PURR_APP_NAME_LEN - 1];             /* the last byte of the copy says whether it has to be started first */
+    name[PURR_APP_NAME_LEN - 1] = '\0';
+    if (start) {
+        rv_lock();
+        int orc = purr_rdv_open(&s_rdc, name);
+        rv_unlock();
+        if (orc != 0) {
+            snprintf(s_srv_out, sizeof(s_srv_out), orc == -3 ? "%s draws its own screen: open it on that device" : "%s could not be started there", name);
+            ipod_banner_post(s_srv_out, 1);
+            s_srv_busy = 0;
+            free(name);
+            vTaskDelete(NULL);
+        }
+    }
     uint8_t *blob = heap_caps_malloc(PURR_RDV_MAX_REPLY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     size_t n = 0;
     int rc = -1;
@@ -2855,6 +2992,7 @@ static void rapp_open_task(void *arg)
         s_ap_blob_len = n;
         snprintf(s_ap_app, sizeof(s_ap_app), "%s", name);
         s_ap_remote = 1;
+        s_gen_last = -1;                                     /* the first counter seen is only noted, then it is a change when it moves */
         purr_ui_service_run(rapp_open_cb, NULL, NULL);
     }
     s_srv_busy = 0;
@@ -2873,6 +3011,7 @@ static void rapp_clicked(lv_event_t *e)
         return;
     }
     snprintf(copy, PURR_APP_NAME_LEN, "%s", s_rapps[i]);
+    copy[PURR_APP_NAME_LEN - 1] = (char)s_rapps_inst[i];
     s_srv_busy = 1;
     if (xTaskCreatePinnedToCore(rapp_open_task, "ipod-rapp", 4096, copy, 4, NULL, tskNO_AFFINITY) != pdPASS) {
         s_srv_busy = 0;
@@ -2901,8 +3040,10 @@ static void *srv_apps_done(void *arg)
     while (*p && s_rapps_n < 6) {
         char *nl = strchr(p, '\n');
         size_t n = nl != NULL ? (size_t)(nl - p) : strlen(p);
-        if (n > 0 && n < PURR_APP_NAME_LEN) {
-            snprintf(s_rapps[s_rapps_n++], PURR_APP_NAME_LEN, "%.*s", (int)n, p);
+        int inst = n > 0 && p[0] == '?';
+        if (n > (size_t)inst && n - (size_t)inst < PURR_APP_NAME_LEN - 1) {
+            s_rapps_inst[s_rapps_n] = (uint8_t)inst;
+            snprintf(s_rapps[s_rapps_n++], PURR_APP_NAME_LEN, "%.*s", (int)(n - (size_t)inst), p + inst);
         }
         if (nl == NULL) {
             break;

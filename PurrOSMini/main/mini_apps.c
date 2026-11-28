@@ -209,9 +209,21 @@ static int show(purr_rdc_t *c, const char *screen, const char *args, char *next_
     return 2;
 }
 
-static int open_app(purr_rdc_t *c, const char *name)
+static int open_app(purr_rdc_t *c, const char *name, int start)
 {
     size_t n = 0;
+    if (start) {                                          /* installed there but not running: the host starts it, and says whether it serves views */
+        mini_ui_status(name, "Starting it on the server...", "");
+        int orc = purr_rdv_open(c, name);
+        if (orc <= -1000) {
+            return -1;
+        }
+        if (orc != 0) {
+            mini_ui_status(name, orc == -3 ? "It draws its own screen:" : "It could not be started", orc == -3 ? "open it on the server" : "on the server");
+            pause_ms(2200);
+            return 0;
+        }
+    }
     snprintf(s_app, sizeof(s_app), "%s", name);
     mini_ui_status(name, "Asking the server for its screens...", "");
     int rc = purr_rdv_desc(c, name, "ipod-mini", s_blob, sizeof(s_blob), &n);
@@ -251,6 +263,7 @@ int mini_apps_run(mini_shell_io_t *io)
     purr_rdv_hello(&c, "ipod-mini");
     static char list[300];
     static char names[AP_ROWS][24];
+    static uint8_t inst[AP_ROWS];
     static const char *np[AP_ROWS], *sp[AP_ROWS];
     for (;;) {
         list[0] = '\0';
@@ -262,8 +275,10 @@ int mini_apps_run(mini_shell_io_t *io)
         for (char *p = list; *p && n < AP_ROWS;) {
             char *nl = strchr(p, '\n');
             size_t l = nl != NULL ? (size_t)(nl - p) : strlen(p);
-            if (l > 0 && l < sizeof(names[0])) {
-                snprintf(names[n], sizeof(names[n]), "%.*s", (int)l, p);
+            int q = l > 0 && p[0] == '?';                  /* "?name": installed on the server, not running */
+            if (l > (size_t)q && l - (size_t)q < sizeof(names[0])) {
+                inst[n] = (uint8_t)q;
+                snprintf(names[n], sizeof(names[n]), "%.*s", (int)(l - (size_t)q), p + q);
                 np[n] = names[n];
                 sp[n] = "";
                 n++;
@@ -280,7 +295,7 @@ int mini_apps_run(mini_shell_io_t *io)
         if (pick < 0) {
             return 0;
         }
-        if (open_app(&c, names[pick]) != 0) {
+        if (open_app(&c, names[pick], inst[pick]) != 0) {
             return -1;
         }
     }

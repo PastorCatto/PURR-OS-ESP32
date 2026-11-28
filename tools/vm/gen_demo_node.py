@@ -50,7 +50,20 @@ static int d_action(void *c, const char *app, const char *action, const char *ar
     snprintf(out, cap, "%%s", strcmp(action, "note") == 0 ? "noted on PURR-DEMO" : "unknown action");
     return strcmp(action, "note") == 0 ? 0 : -1;
 }
-static const purr_rdv_host_t k_host = {d_apps, d_desc, d_count, d_row, d_action};
+static int d_image(void *c, const char *app, const char *id, uint16_t *px, uint32_t cap, int *w, int *h)
+{
+    static const uint16_t colour[4] = {0xF5A5, 0x5D7F, 0x9E64, 0xC38F};
+    (void)c;
+    if (strcmp(app, "demo") != 0 || id[0] != 'p' || id[1] != 'e' || id[2] != 't' || id[3] < '1' || id[3] > '4' || cap < 24 * 24) return -1;
+    for (int y = 0; y < 24; y++)
+        for (int x = 0; x < 24; x++) {
+            int dx = 2 * x - 23, dy = 2 * y - 23;
+            px[y * 24 + x] = dx * dx + dy * dy <= 22 * 22 ? colour[id[3] - '1'] : 0xFFFF;
+        }
+    *w = 24; *h = 24;
+    return 0;
+}
+static const purr_rdv_host_t k_host = {d_apps, d_desc, d_count, d_row, d_action, NULL, NULL, d_image};
 
 int purr_demo_node_view(const uint8_t *frame, int n, int (*send)(void *sctx, const uint8_t *f, int len), void *sctx)
 {

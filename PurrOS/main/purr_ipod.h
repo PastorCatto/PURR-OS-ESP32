@@ -25,6 +25,9 @@ void ipod_set_nav(const ipod_nav_t *nav);
 int ipod_signed_in(void);                    /* for the d-pad layer: it is idle until somebody is signed in */
 int ipod_modal(void);                        /* ... and while the lock screen covers everything */
 
+/* The pretend node of a virtual device answers view requests with this (built-in shell only). */
+void ipod_set_demo_view(int (*fn)(const uint8_t *frame, int n, int (*send)(void *sctx, const uint8_t *f, int len), void *sctx));
+
 esp_err_t purr_ipod_start(void);
 esp_err_t purr_ipod_set_orientation(int degrees);
 esp_err_t purr_ipod_lock(void);

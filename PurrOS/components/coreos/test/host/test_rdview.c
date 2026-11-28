@@ -37,7 +37,18 @@ static int h_action(void *c, const char *app, const char *act, const char *args,
     snprintf(o, cap, "sent");
     return 0;
 }
-static const purr_rdv_host_t HOST = {h_apps, h_desc, h_count, h_row, h_action};
+static int s_gen, s_opened;
+static int h_open(void *c, const char *app) { (void)c; if (strcmp(app, "messages") == 0) { s_opened = 1; return 0; } return strcmp(app, "plain") == 0 ? -3 : -2; }
+static int h_gen(void *c, const char *app) { (void)c; return strcmp(app, "messages") == 0 ? s_gen : -1; }
+static int h_image(void *c, const char *app, const char *id, uint16_t *px, uint32_t cap, int *w, int *h)
+{
+    (void)c; (void)app;
+    if (strcmp(id, "avatar") != 0 || cap < 32 * 32) return -1;
+    *w = 32; *h = 32;
+    for (int i = 0; i < 1024; i++) px[i] = (uint16_t)(i * 31 + 7);
+    return 0;
+}
+static const purr_rdv_host_t HOST = {h_apps, h_desc, h_count, h_row, h_action, h_open, h_gen, h_image};
 
 static int to_client(void *s, const uint8_t *f, int n) { (void)s; memcpy(q[qn], f, (size_t)n); ql[qn++] = n; return 0; }
 static uint32_t l_now(void *c) { (void)c; return clock_ms; }
@@ -107,6 +118,29 @@ int main(void)
     CHECK_EQ(purr_rdv_count(&c, "messages", "threads", ""), -1000);
     reset(); close_it = 1;
     CHECK_EQ(purr_rdv_count(&c, "messages", "threads", ""), -1002);
+
+    reset();                                                                            /* open: the host starts an app, or says it does not serve views */
+    CHECK_EQ(purr_rdv_open(&c, "messages"), 0);
+    CHECK_EQ(s_opened, 1);
+    CHECK_EQ(purr_rdv_open(&c, "plain"), -3);
+    CHECK_EQ(purr_rdv_open(&c, "nope"), -2);
+
+    reset(); s_gen = 5;                                                                 /* the change counter: it moves, the client sees it move */
+    CHECK_EQ(purr_rdv_gen(&c, "messages"), 5);
+    s_gen = 40000;
+    CHECK_EQ(purr_rdv_gen(&c, "messages"), 40000 & 0x7fff);
+    CHECK_EQ(purr_rdv_gen(&c, "nope"), -1);
+
+    reset();                                                                            /* a picture: 2052 bytes over eleven frames, pixel for pixel */
+    uint16_t px[1024];
+    int w = 0, ht = 0;
+    CHECK_EQ(purr_rdv_image(&c, "messages", "avatar", px, 1024, &w, &ht), 0);
+    CHECK(w == 32 && ht == 32);
+    int same = 1;
+    for (int i = 0; i < 1024; i++) if (px[i] != (uint16_t)(i * 31 + 7)) same = 0;
+    CHECK(same);
+    CHECK_EQ(purr_rdv_image(&c, "messages", "missing", px, 1024, &w, &ht), -1);
+    CHECK_EQ(purr_rdv_image(&c, "messages", "avatar", px, 100, &w, &ht), -1003);       /* does not fit the caller's buffer */
 
     uint8_t junk[3] = {PURR_RDT_LINE, 0, 0};                                            /* not a request */
     CHECK_EQ(purr_rdv_serve(&HOST, NULL, junk, 3, to_client, NULL), -1);

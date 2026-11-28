@@ -32,6 +32,10 @@ extern "C" {
 #define PURR_RDV_OP_ROW   4                /* [app][view][args][index] -> the record */
 #define PURR_RDV_OP_ACT   5                /* [app][action][args] -> rc, and the app's answer text */
 #define PURR_RDV_OP_HELLO 6                /* [profile name] -> rc 0; tells the host what is painting (it can pick what to offer) */
+#define PURR_RDV_OP_OPEN  7                /* [app] -> rc 0 once the app is running and serves views (the host starts it), -3 if it does not serve views, other negative: could not start */
+#define PURR_RDV_OP_GEN   8                /* [app] -> rc = a counter (15 bits) that moves whenever the app says a view changed: a client that sees it move asks for its rows again */
+#define PURR_RDV_OP_IMAGE 9                /* [app][id] -> data = width (u16), height (u16), then RGB565 little endian, at most PURR_RDV_MAX_PX pixels */
+#define PURR_RDV_MAX_PX   1024             /* 32 x 32 */
 
 /* What the host offers. Each returns >= 0 / 0, or a negative error as the app runtime does. Strings are NUL-terminated and bounded by the caller. */
 typedef struct {
@@ -40,6 +44,9 @@ typedef struct {
     int (*count)(void *ctx, const char *app, const char *view, const char *args);
     int (*row)(void *ctx, const char *app, const char *view, const char *args, int index, char *out, size_t cap);   /* length or negative */
     int (*action)(void *ctx, const char *app, const char *action, const char *args, char *out, size_t cap);        /* rc; the answer text in out */
+    int (*open)(void *ctx, const char *app);                                                          /* starts it if it is not running; 0 when it serves views */
+    int (*gen)(void *ctx, const char *app);                                                           /* the change counter, >= 0, or negative */
+    int (*image)(void *ctx, const char *app, const char *id, uint16_t *px, uint32_t cap_px, int *w, int *h);       /* 0 and the size, or negative */
 } purr_rdv_host_t;
 
 typedef int (*purr_rdv_send_fn)(void *sctx, const uint8_t *frame, int n);                              /* 0 on success */
@@ -55,6 +62,9 @@ int purr_rdv_desc(purr_rdc_t *c, const char *app, const char *profile, uint8_t *
 int purr_rdv_count(purr_rdc_t *c, const char *app, const char *view, const char *args);
 int purr_rdv_row(purr_rdc_t *c, const char *app, const char *view, const char *args, int index, char *out, size_t cap);
 int purr_rdv_action(purr_rdc_t *c, const char *app, const char *action, const char *args, char *out, size_t cap);
+int purr_rdv_open(purr_rdc_t *c, const char *app);
+int purr_rdv_gen(purr_rdc_t *c, const char *app);                                   /* the counter, or a negative error */
+int purr_rdv_image(purr_rdc_t *c, const char *app, const char *id, uint16_t *px, uint32_t cap_px, int *w, int *h);   /* 0, or the host's error */
 
 #ifdef __cplusplus
 }

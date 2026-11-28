@@ -104,6 +104,30 @@ int purr_rdv_serve(const purr_rdv_host_t *h, void *hctx, const uint8_t *req, int
             len = strnlen(buf, 1024);
             rc = 0;
         }
+    } else if (op == PURR_RDV_OP_OPEN && h->open != NULL && k >= 1) {
+        rc = h->open(hctx, s[0]);
+    } else if (op == PURR_RDV_OP_GEN && h->gen != NULL && k >= 1) {
+        rc = h->gen(hctx, s[0]);
+        if (rc >= 0) {
+            rc &= 0x7fff;
+        }
+    } else if (op == PURR_RDV_OP_IMAGE && h->image != NULL && k >= 2) {
+        static uint16_t px[PURR_RDV_MAX_PX];
+        int w = 0, ht = 0;
+        rc = h->image(hctx, s[0], s[1], px, PURR_RDV_MAX_PX, &w, &ht);
+        if (rc == 0 && w > 0 && ht > 0 && (unsigned)w * (unsigned)ht <= PURR_RDV_MAX_PX) {
+            buf[0] = (char)(w & 0xff);
+            buf[1] = (char)(w >> 8);
+            buf[2] = (char)(ht & 0xff);
+            buf[3] = (char)(ht >> 8);
+            for (int i = 0; i < w * ht; i++) {
+                buf[4 + 2 * i] = (char)(px[i] & 0xff);
+                buf[5 + 2 * i] = (char)(px[i] >> 8);
+            }
+            len = 4 + 2 * (size_t)(w * ht);
+        } else if (rc == 0) {
+            rc = -2;
+        }
     } else if (op == PURR_RDV_OP_ACT && h->action != NULL && k >= 3) {
         rc = h->action(hctx, s[0], s[1], s[2], buf, 256);
         len = strnlen(buf, 256);
@@ -209,4 +233,26 @@ int purr_rdv_row(purr_rdc_t *c, const char *app, const char *view, const char *a
 int purr_rdv_action(purr_rdc_t *c, const char *app, const char *action, const char *args, char *out, size_t cap)
 {
     return call(c, PURR_RDV_OP_ACT, app, action, args ? args : "", NULL, (uint8_t *)out, cap, NULL);
+}
+
+int purr_rdv_open(purr_rdc_t *c, const char *app) { return call(c, PURR_RDV_OP_OPEN, app, NULL, NULL, NULL, NULL, 0, NULL); }
+int purr_rdv_gen(purr_rdc_t *c, const char *app) { return call(c, PURR_RDV_OP_GEN, app, NULL, NULL, NULL, NULL, 0, NULL); }
+int purr_rdv_image(purr_rdc_t *c, const char *app, const char *id, uint16_t *px, uint32_t cap_px, int *w, int *h)
+{
+    static uint8_t raw[4 + 2 * PURR_RDV_MAX_PX + 1];
+    size_t n = 0;
+    int rc = call(c, PURR_RDV_OP_IMAGE, app, id, NULL, NULL, raw, sizeof(raw), &n);
+    if (rc != 0) {
+        return rc;
+    }
+    int iw = raw[0] | (raw[1] << 8), ih = raw[2] | (raw[3] << 8);
+    if (n < 4 || iw <= 0 || ih <= 0 || n != 4 + 2 * (size_t)iw * (size_t)ih || (uint32_t)(iw * ih) > cap_px) {
+        return -1003;
+    }
+    for (int i = 0; i < iw * ih; i++) {
+        px[i] = (uint16_t)(raw[4 + 2 * i] | (raw[5 + 2 * i] << 8));
+    }
+    *w = iw;
+    *h = ih;
+    return 0;
 }

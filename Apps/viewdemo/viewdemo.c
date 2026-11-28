@@ -116,14 +116,22 @@ static int on_action(const char *action, const char *args, char *out, uint32_t c
     return -1;
 }
 
+/* A round picture in the colour of the pet: "pet1".."pet4" (a stand-in for an avatar a real app would serve). */
 static int on_image(const char *id, uint16_t *px, uint32_t cap_px, int *w, int *h)
 {
-    (void)id;
-    (void)px;
-    (void)cap_px;
-    (void)w;
-    (void)h;
-    return -1;
+    static const uint16_t colour[4] = {0xF5A5, 0x5D7F, 0x9E64, 0xC38F};
+    if (id[0] != 'p' || id[1] != 'e' || id[2] != 't' || id[3] < '1' || id[3] > '4' || cap_px < 24 * 24) {
+        return -1;
+    }
+    for (int y = 0; y < 24; y++) {
+        for (int x = 0; x < 24; x++) {
+            int dx = 2 * x - 23, dy = 2 * y - 23;
+            px[y * 24 + x] = dx * dx + dy * dy <= 22 * 22 ? colour[id[3] - '1'] : 0xFFFF;
+        }
+    }
+    *w = 24;
+    *h = 24;
+    return 0;
 }
 
 static const purr_app_table3_t s_table = {

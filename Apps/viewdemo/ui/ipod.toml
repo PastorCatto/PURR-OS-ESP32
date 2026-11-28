@@ -6,7 +6,7 @@ title = "View demo"
 source = "items"
 row_title = "{name}"
 row_value = "{when}"
-row_icon = "{name}"
+row_icon = "@pet{id}"
 tap = "open:detail?id={id}"
 
 [screen.detail]

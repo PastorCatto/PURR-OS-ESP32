@@ -104,6 +104,10 @@ int purr_catrt_view_count(const char *app, const char *view, const char *args);
 int purr_catrt_view_row(const char *app, const char *view, const char *args, int index, char *out, size_t cap);
 int purr_catrt_view_action(const char *app, const char *action, const char *args, char *out, size_t cap);
 /* The compiled UI description of an app for a profile ("ipod"), or its "default" when it has none of that name; NULL when it has no description at all. Valid while the app is loaded. */
+/* A picture a record names (RGB565, at most cap_px pixels): 0 and the size, or negative. */
+int purr_catrt_view_image(const char *app, const char *id, uint16_t *px, uint32_t cap_px, int *w, int *h);
+/* A counter that moves whenever the running app says a view changed (0 for an app that is not running): a remote painter polls it. */
+uint32_t purr_catrt_view_gen(const char *app);
 const uint8_t *purr_catrt_ui_desc(const char *app, const char *profile, uint32_t *len);
 /* The shell is told when an app's view changed (the app called env->view_changed); one listener. Called on the app's task: it must only post to the UI. */
 void purr_catrt_set_view_listener(void (*fn)(const char *app, const char *view));
