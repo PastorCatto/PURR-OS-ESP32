@@ -55,6 +55,8 @@ int mini_ui_vgpu(const char *host);
 void mini_ui_touch_test(void);
 /* A list of up to seven items (a name and a line under it), a Back button: the index tapped, or -1 for Back. */
 int mini_ui_menu(const char *title, const char *const *names, const char *const *subs, int n);
+/* The same list with a value at the right of each row (a time, a count; "" for none): what an app's list screen is painted with. */
+int mini_ui_list(const char *title, const char *const *names, const char *const *values, int n);
 /* Text on the screen, wrapped and scrollable (Up, Down, Back): the output of a server command. */
 void mini_ui_view(const char *title, const char *text);
 int mini_ui_settings(bool have_paired);

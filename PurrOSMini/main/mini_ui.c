@@ -575,7 +575,7 @@ void mini_ui_touch_test(void)
     }
 }
 
-int mini_ui_menu(const char *title, const char *const *names, const char *const *subs, int n)
+static int menu_impl(const char *title, const char *const *names, const char *const *values, int n)
 {
     if (n > 7) {
         n = 7;
@@ -585,7 +585,11 @@ int mini_ui_menu(const char *title, const char *const *names, const char *const 
     for (int i = 0; i < n; i++) {
         int y = BAR_H + i * 27;
         mini_fill(0, y + 26, MINI_W, 1, MINI_HAIR);
-        mini_draw_text_in(12, y + 5, MINI_W - 40, 0, &mini_font_row, names[i], MINI_INK, MINI_WHITE);
+        int vw = values != NULL && values[i][0] ? 96 : 0;           /* a value (a time, a count) takes the right of the row: the name is cut short for it */
+        mini_draw_text_in(12, y + 5, MINI_W - 40 - vw, 0, &mini_font_row, names[i], MINI_INK, MINI_WHITE);
+        if (vw > 0) {
+            mini_draw_text_in(MINI_W - 28 - vw, y + 5, vw, 2, &mini_font_row, values[i], MINI_DIM, MINI_WHITE);
+        }
         mini_draw_text_in(MINI_W - 24, y + 5, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
     }
     button(MINI_W / 2 - 60, 120, "Back");
@@ -600,6 +604,17 @@ int mini_ui_menu(const char *title, const char *const *names, const char *const 
             return i;
         }
     }
+}
+
+int mini_ui_menu(const char *title, const char *const *names, const char *const *subs, int n)
+{
+    (void)subs;                                              /* the tool lists have no summaries on the Mini */
+    return menu_impl(title, names, NULL, n);
+}
+
+int mini_ui_list(const char *title, const char *const *names, const char *const *values, int n)
+{
+    return menu_impl(title, names, values, n);
 }
 
 /* Wraps text into lines of at most `cols` characters (a newline ends one). Returns how many lines; line i starts at starts[i] and has lens[i] characters. */

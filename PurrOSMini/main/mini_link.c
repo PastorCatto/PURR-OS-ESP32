@@ -15,6 +15,7 @@
 #include "lwip/sockets.h"
 #include "nvs.h"
 
+#include "mini_apps.h"
 #include "mini_board.h"
 #include "mini_gfx.h"
 #include "mini_lcd.h"
@@ -22,6 +23,7 @@
 #include "mini_ui.h"
 #include "mini_px.h"
 #include "purr_rdisp.h"
+#include "purr_rdclient.h"
 #include "purr_rdterm.h"
 #include "purr_px_pair.h"
 
@@ -482,6 +484,46 @@ static int node_line(mini_shell_io_t *io, const char *line, void (*out)(void *ct
             return -1;                                            /* "not signed in" */
         }
     }
+}
+
+/* The link of a shell session, as purr_rdclient.h's table: the client of purr_rdview.h runs on it. For the TCP stream the receive looks first (so "nothing waiting" costs no wait); for a node it is
+ * the radio session's terminal channel. */
+static uint32_t rdc_now(void *c) { (void)c; return (uint32_t)(esp_timer_get_time() / 1000); }
+static void rdc_sleep(void *c, uint32_t ms) { (void)c; vTaskDelay(pdMS_TO_TICKS(ms)); }
+static int rdc_send(void *c, const uint8_t id[8], uint8_t ch, const uint8_t *d, size_t n)
+{
+    const mini_shell_io_t *io = c;
+    (void)id;
+    return io->sock >= 0 ? send_msg(io->sock, PURR_RD_T_SHELL, d, (int)n) : mini_px_send(s_node_id, ch, d, n);
+}
+static int rdc_recv(void *c, const uint8_t id[8], uint8_t *ch, uint8_t *b, size_t cap)
+{
+    const mini_shell_io_t *io = c;
+    (void)id;
+    if (io->sock < 0) {
+        return mini_px_recv(s_node_id, ch, b, cap);
+    }
+    uint8_t peek;
+    if (recv(io->sock, &peek, 1, MSG_PEEK | MSG_DONTWAIT) <= 0) {
+        return 0;
+    }
+    purr_rd_hdr_t h;
+    uint8_t body[256];
+    if (rx_msg(io->sock, &h, body, sizeof(body)) != 0 || h.type != PURR_RD_T_SHELL || h.len < 1 || h.len > cap) {
+        return 0;
+    }
+    memcpy(b, body, h.len);
+    *ch = PURR_PX_CH_TERMINAL;
+    return (int)h.len;
+}
+static const purr_rdc_link_t s_rdc_link = {rdc_now, rdc_sleep, rdc_send, rdc_recv};
+
+void mini_link_rdc_init(mini_shell_io_t *io, purr_rdc_t *r)
+{
+    memset(r, 0, sizeof(*r));
+    r->link = &s_rdc_link;
+    r->ctx = io;
+    memcpy(r->peer, s_node_id, 8);
 }
 
 int mini_link_node_shell(const uint8_t id[8], void (*run)(mini_shell_io_t *io, void *ctx), void *ctx)

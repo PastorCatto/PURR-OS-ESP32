@@ -7,6 +7,11 @@
 #include "mini_lcd.h"
 #include "mini_touch.h"
 #include "mini_gfx.h"
+#include "mini_apps.h"
+#include "purr_rdview.h"
+#include "purr_px_pair.h"
+#include "purr_rdterm.h"
+int purr_demo_node_view(const uint8_t *frame, int n, int (*send)(void *sctx, const uint8_t *f, int len), void *sctx);   /* the pretend node of the VM (PurrOS/main/purr_demo_node.c) */
 #define W 320
 #define H 240
 static uint16_t fb[W * H];
@@ -37,6 +42,16 @@ void mini_touch_read(mini_touch_t *t)
 esp_err_t mini_touch_init(void) { return 0; }
 void mini_touch_read_raw(bool *d, int *x, int *y) { *d = false; *x = *y = 0; }
 bool mini_touch_cal_load(void) { return true; }
+
+// a pretend server for the apps scene: the kernel's pretend node answers the view requests, through a queue
+static uint8_t rq[16][PURR_RDT_MAX_TEXT + 8]; static int rl[16], rn, rh;
+static int rpush(void *c, const uint8_t *f, int n) { (void)c; memcpy(rq[rn], f, n); rl[rn++] = n; return 0; }
+static uint32_t f_now(void *c) { (void)c; return (uint32_t)(clk / 1000); }
+static void f_sleep(void *c, uint32_t ms) { (void)c; (void)ms; clk += 1000; }
+static int f_send(void *c, const uint8_t id[8], uint8_t ch, const uint8_t *d, size_t n) { (void)c; (void)id; (void)ch; rn = rh = 0; purr_demo_node_view(d, (int)n, rpush, NULL); return 0; }
+static int f_recv(void *c, const uint8_t id[8], uint8_t *ch, uint8_t *b, size_t cap) { (void)c; (void)id; if (rh >= rn) return 0; int n = rl[rh]; memcpy(b, rq[rh++], n < (int)cap ? n : (int)cap); *ch = PURR_PX_CH_TERMINAL; return n; }
+static const purr_rdc_link_t fake_link = {f_now, f_sleep, f_send, f_recv};
+void mini_link_rdc_init(mini_shell_io_t *io, purr_rdc_t *c) { (void)io; memset(c, 0, sizeof(*c)); c->link = &fake_link; }
 int main(int argc, char **argv)
 {
     const char *what = argc > 1 ? argv[1] : "home";
@@ -52,6 +67,11 @@ int main(int argc, char **argv)
     } else if (strcmp(what, "settings") == 0) {
         static tap_t s[] = {{10, 230, "settings"}};
         script = s; nscript = 1; mini_ui_settings(true);
+    } else if (strcmp(what, "apps") == 0) {
+        static tap_t s[] = {{60, 22 + 27 * 0 + 10, "apps-list"}, {60, 22 + 27 * 1 + 10, "app-home"}, {10, 5, "app-detail"}, {10, 5, "app-home2"}, {10, 5, "apps-list2"}};
+        script = s; nscript = 5;
+        mini_shell_io_t io = {0}; io.sock = -1;
+        mini_apps_run(&io);
     } else if (strcmp(what, "code") == 0) {
         static tap_t s[] = {{10, 5, "pair"}};
         script = s; nscript = 1; mini_ui_code("PURR-3F2A", 482916, 0);

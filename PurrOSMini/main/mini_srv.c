@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "mini_apps.h"
 #include "mini_link.h"
 #include "mini_px.h"
 #include "mini_ui.h"
@@ -179,9 +180,14 @@ static void session(mini_shell_io_t *io, void *ctx)
             rc = run_lines(io, l, 2);
             break;
         }
-        case 3: {
-            const char *l[1] = {"apps"};
-            rc = run_lines(io, l, 1);
+        case 3: {                                                 /* the apps the server serves, painted here; else the plain list */
+            int ar = mini_apps_run(io);
+            if (ar == 1) {
+                const char *l[1] = {"apps"};
+                rc = run_lines(io, l, 1);
+            } else {
+                rc = ar;
+            }
             break;
         }
         case 4: {
