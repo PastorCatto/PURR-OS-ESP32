@@ -623,3 +623,5 @@ Messages: emoji and attachments stay out until the transport carries them. Apps 
 - **Lists (p. 22):** a list row is two lines (a bold name, a small grey second line "6 Episodes") with a square picture at the left, a chevron at the right, and a **blue dot at the left for something unplayed or unread**: this is the pattern for Messages threads (unread dot), Contacts, Store entries, Server Tools pages.
 - **Status icons (p. 7):** play (blue triangle), pause (two bars), radio playing, steps being counted (shoe), battery with charging bolt. The lock and the radio ones follow the same order and size.
 - **Not found in the guide:** the exact icon size and grid spacing as numbers; they come from the owner's device (a photo with the screen filling the frame is enough to measure) or a measured figure in the 7th generation guide.
+
+**Owner's decisions, 2026-12-01:** the T-Deck Plus follows the iPod classic (the "fat boy", landscape split screen); the shell takes inspiration from every generation, touch ones included, but **prefers the click-wheel generations** where they disagree. The owner's nano is the 5th generation; photos of its screens come when it is charged.
