@@ -91,7 +91,11 @@ int purr_theme_wheel_look(void) { return s_wheel; }
 /* The hairline under a list row in the Type look (the other looks draw their rows without one, or through the row role). */
 void purr_theme_row_divider(lv_obj_t *obj)
 {
-    if (s_type) {
+    if (s_wheel) {                                      /* the iPod's hairline between rows */
+        lv_obj_set_style_border_side(obj, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(obj, 1, 0);
+        lv_obj_set_style_border_color(obj, lv_color_hex(s_dark ? 0x3C4048 : 0xDADDE2), 0);
+    } else if (s_type) {
         lv_obj_set_style_border_side(obj, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_width(obj, 1, 0);
         lv_obj_set_style_border_color(obj, c_dim(), 0);
@@ -397,6 +401,50 @@ static void fill_styles_type(void)
     lv_style_set_border_color(&s_dd_list, ink);
     lv_style_set_border_color(&s_ta, ink);
     lv_style_set_bg_color(&s_ta, s_dark ? c_surface() : (s_wheel ? lv_color_white() : lv_color_hex(0xFBF9F4)));
+
+    if (s_wheel) {                                      /* the iPod look over the Type layout: rounded, glossy, one hairline, no heavy outlines */
+        lv_color_t hi = lv_color_lighten(acc, 70), lo = lv_color_darken(acc, 25);
+        lv_style_set_radius(&s_btn, 6);
+        lv_style_set_border_width(&s_btn, 1);
+        lv_style_set_border_color(&s_btn, lv_color_darken(acc, 60));
+        lv_style_set_bg_color(&s_btn, hi);
+        lv_style_set_bg_grad_color(&s_btn, lo);
+        lv_style_set_bg_grad_dir(&s_btn, LV_GRAD_DIR_VER);
+        lv_style_set_bg_main_stop(&s_btn, 118);
+        lv_style_set_bg_grad_stop(&s_btn, 138);
+        lv_style_set_text_color(&s_btn, lv_color_white());
+        lv_style_set_bg_color(&s_btn_pr, lv_color_darken(acc, 40));
+        lv_style_set_bg_grad_color(&s_btn_pr, lv_color_darken(acc, 60));
+
+        lv_style_set_radius(&s_sw, LV_RADIUS_CIRCLE);
+        lv_style_set_border_width(&s_sw, 1);
+        lv_style_set_border_color(&s_sw, lv_color_hex(0x9AA0AA));
+        lv_style_set_radius(&s_sw_ind, LV_RADIUS_CIRCLE);
+        lv_style_set_radius(&s_sw_knob, LV_RADIUS_CIRCLE);
+        lv_style_set_bg_color(&s_sw_knob, lv_color_white());
+        lv_style_set_border_width(&s_sw_knob, 1);
+        lv_style_set_border_color(&s_sw_knob, lv_color_hex(0x9AA0AA));
+        lv_style_set_radius(&s_sl, LV_RADIUS_CIRCLE);
+        lv_style_set_radius(&s_sl_ind, LV_RADIUS_CIRCLE);
+        lv_style_set_radius(&s_sl_knob, LV_RADIUS_CIRCLE);
+        lv_style_set_bg_color(&s_sl_knob, lv_color_white());
+        lv_style_set_border_width(&s_sl_knob, 1);
+        lv_style_set_border_color(&s_sl_knob, lv_color_hex(0x9AA0AA));
+
+        lv_style_set_radius(&s_dd, 5);
+        lv_style_set_border_width(&s_dd, 1);
+        lv_style_set_border_color(&s_dd, lv_color_hex(0x9AA0AA));
+        lv_style_set_radius(&s_dd_list, 5);
+        lv_style_set_border_width(&s_dd_list, 1);
+        lv_style_set_border_color(&s_dd_list, lv_color_hex(0x9AA0AA));
+        lv_style_set_radius(&s_ta, 5);
+        lv_style_set_border_width(&s_ta, 1);
+        lv_style_set_border_color(&s_ta, lv_color_hex(0x9AA0AA));
+
+        lv_style_set_bg_color(&s_st[PURR_TH_ROW_PRESSED], lv_color_mix(lv_color_white(), acc, 190));   /* a row under the finger: a light tint of the accent, the text stays dark */
+        lv_style_set_border_width(&s_st[PURR_TH_SURFACE], 1);
+        lv_style_set_border_color(&s_st[PURR_TH_SURFACE], lv_color_hex(0xC9CED7));
+    }
 }
 
 static void fill_styles(void)
