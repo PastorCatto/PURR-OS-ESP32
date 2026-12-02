@@ -11,6 +11,7 @@
 #include "purr_shell_headers.h"
 
 #include "purr_ipod.h"
+#include "purr_ipod_fonts.h"
 #include "purr_link.h"
 #include "purr_net.h"
 #include "purr_px_pair.h"
@@ -542,7 +543,7 @@ static void clock_tick(lv_timer_t *t)
 static void set_title(const char *t)
 {
     int long_title = strlen(t) > 8;                     /* a long title is set smaller and the Wi-Fi mark steps aside, so nothing overlaps */
-    lv_obj_set_style_text_font(s_title, long_title ? &lv_font_montserrat_12 : &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(s_title, IPOD_F_TITLE, 0);
     if (long_title) {
         lv_obj_add_flag(s_wifi, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -595,8 +596,8 @@ static void build_strip(void)
     lv_obj_add_event_cb(s_back, home_held, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_t *arrow = label(s_back, LV_SYMBOL_LEFT, &lv_font_montserrat_14, C_INK);
     lv_obj_center(arrow);
-    s_title = label(s_hdr, "", &lv_font_montserrat_14, C_INK);
-    s_clock = label(s_hdr, "", &lv_font_montserrat_12, C_INK);
+    s_title = label(s_hdr, "", IPOD_F_TITLE, C_INK);
+    s_clock = label(s_hdr, "", IPOD_F_SMALL, C_INK);
     lv_obj_align(s_clock, LV_ALIGN_RIGHT_MID, -40, 0);
     s_wifi = label(s_hdr, LV_SYMBOL_WIFI, &lv_font_montserrat_12, C_INK);
     lv_obj_align(s_wifi, LV_ALIGN_RIGHT_MID, -74, 0);
@@ -658,13 +659,28 @@ static void row_paint(lv_obj_t *row, int focused)
         focused = 1;
     }
     if (focused) {
-        grad(row, accent_hi(), accent());
+        /* the chosen row of an iPod list: a lighter upper half, a deeper lower half, a soft step at the middle (the two-stop gradient of this LVGL build cannot hold four stops) */
+        lv_color_t a = accent();
+        lv_obj_set_style_bg_color(row, lv_color_lighten(a, 70), 0);
+        lv_obj_set_style_bg_grad_color(row, lv_color_darken(a, 25), 0);
+        lv_obj_set_style_bg_grad_dir(row, LV_GRAD_DIR_VER, 0);
+        lv_obj_set_style_bg_main_stop(row, 118, 0);
+        lv_obj_set_style_bg_grad_stop(row, 138, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     } else {
         flat(row, lv_color_white());
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
         lv_obj_t *c = lv_obj_get_child(row, (int32_t)i);
-        lv_obj_set_style_text_color(c, focused ? lv_color_white() : (i == 0 ? ink() : lv_color_hex(C_DIM)), 0);
+        intptr_t tag = (intptr_t)lv_obj_get_user_data(c);       /* 1: the value at the right (the accent colour, white on the chosen row), 2: the chevron (shown on the chosen row only) */
+        if (tag == 2) {
+            if (focused) {
+                lv_obj_remove_flag(c, LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+        lv_obj_set_style_text_color(c, focused ? lv_color_white() : (tag == 1 ? accent() : (i == 0 ? ink() : lv_color_hex(C_DIM))), 0);
     }
 }
 
@@ -699,7 +715,7 @@ static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *va
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     int x = 10;
-    lv_obj_t *l = label(row, text, &lv_font_montserrat_14, C_INK);                 /* the label is child 0: row_paint colours it first */
+    lv_obj_t *l = label(row, text, IPOD_F_ROW, C_INK);                 /* the label is child 0: row_paint colours it first */
     lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
     if (icon != NULL) {
         const lv_image_dsc_t *pic = icon[0] == '@' ? ap_pic_find(icon + 1) : NULL;      /* "@id": a picture the app serves (an avatar), not a letter tile */
@@ -722,10 +738,12 @@ static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *va
     }
     lv_obj_set_width(l, w - x - 22 - vw);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, x, 0);
-    lv_obj_t *v = label(row, value != NULL ? value : "", &lv_font_montserrat_12, C_DIM);
+    lv_obj_t *v = label(row, value != NULL ? value : "", IPOD_F_VAL, C_DIM);
+    lv_obj_set_user_data(v, (void *)(intptr_t)1);
     lv_obj_align(v, LV_ALIGN_RIGHT_MID, chevron ? -22 : -10, 0);
     if (chevron) {
         lv_obj_t *c = label(row, LV_SYMBOL_RIGHT, &lv_font_montserrat_12, C_DIM);
+        lv_obj_set_user_data(c, (void *)(intptr_t)2);
         lv_obj_align(c, LV_ALIGN_RIGHT_MID, -8, 0);
     }
     row_paint(row, 0);
@@ -762,10 +780,10 @@ static void add_strip2(const char *text, const char *right)
     lv_obj_set_style_border_color(row, lv_color_hex(0x9AA0AA), 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *l = label(row, text, &lv_font_montserrat_12, C_INK);
+    lv_obj_t *l = label(row, text, IPOD_F_TITLE, C_INK);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
     if (right != NULL) {
-        lv_obj_t *r = label(row, right, &lv_font_montserrat_12, C_DIM);
+        lv_obj_t *r = label(row, right, IPOD_F_VAL, C_DIM);
         lv_obj_align(r, LV_ALIGN_RIGHT_MID, -10, 0);
     }
     s_rowname[s_nrows][0] = '\0';

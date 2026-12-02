@@ -100,3 +100,6 @@ The launcher icon of the Meshtastic app (`UI/android-assets/fr_meshtastic.png`) 
 ## MiniWin (the Mini PDA desktop)
 
 The window manager of the PURR OS Mini's PDA desktop (`PurrOSMini/miniwin/MiniWin/`, plan1.md "Mini PDA desktop = MiniWin") is **MiniWin**, an embedded window manager by **John Blaiklock** (copyright 2020), under the **MIT licence** (the licence text is at the top of each of its source files). It is vendored from `archive/ui_backends_v1/modules/miniwin/MiniWin/`; only one include line in `miniwin.c` (a PURR hook, now a prototype), the hardware layer (`PurrOSMini/miniwin/hal_mini.c`) and the configuration (`PurrOSMini/miniwin/miniwin_config.h`) are PURR's. Its font renderer **mcufont** (Petteri Aimonen, copyright 2013) is also **MIT**; the licence is `PurrOSMini/miniwin/MiniWin/gl/fonts/truetype/mcufont/LICENSE`.
+
+## Typeface of the iPod shell (Liberation Sans)
+- **Liberation Sans** Bold and Regular, 2.x, digitized data copyright 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine; copyright 2012 Red Hat, Inc. with Reserved Font Name Liberation, <https://github.com/liberationfonts>. SIL Open Font License 1.1. Licence text: [`UI/fonts/OFL-LiberationSans.txt`](UI/fonts/OFL-LiberationSans.txt). Used as fixed-size bitmap renderings (`PurrOS/main/ipodfonts/`), see `UI/fonts/README.md`.

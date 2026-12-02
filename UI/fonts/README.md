@@ -46,3 +46,16 @@ G=tools/ui/gen_lvgl_font.py; O=PurrOS/main/whfonts   # B, S, R = the Bold, Semib
 /tmp/fontenv/bin/python $G --ttf $S --size 14 --bpp 4 --range 0x20-0x7E --name wh_font_date  --out $O/wh_font_date.c
 /tmp/fontenv/bin/python $G --ttf $R --size 12 --bpp 4 --range 0x20-0x7E --name wh_font_small --out $O/wh_font_small.c
 ```
+
+## The iPod shell's typeface (2026-12-01)
+
+The iPod Video shell (plan7.md, "a more faithful redraft") sets its rows, titles and values in **Liberation Sans** (2.x, the Arimo-derived design, metric-compatible with Helvetica and Arial), **SIL Open Font License 1.1**: licence text in `OFL-LiberationSans.txt` (the Debian packaging's copyright file, which carries the licence). Bold is used for rows and titles, regular for values and small print. The TrueType files are not in the repository; the firmware uses bitmap renderings in `PurrOS/main/ipodfonts/` (names `ipod_font_*`, not the font's own), made like the others:
+
+```sh
+python3 -m venv /tmp/fontenv && /tmp/fontenv/bin/pip install freetype-py
+G=tools/ui/gen_lvgl_font.py; O=PurrOS/main/ipodfonts; L=/usr/share/fonts/truetype/liberation; RG="0x20-0x7E,0xA0-0xFF,0x2026"
+/tmp/fontenv/bin/python $G --ttf $L/LiberationSans-Bold.ttf    --size 14 --bpp 4 --range $RG --name ipod_font_bold_14 --out $O/ipod_font_bold_14.c
+/tmp/fontenv/bin/python $G --ttf $L/LiberationSans-Bold.ttf    --size 12 --bpp 4 --range $RG --name ipod_font_bold_12 --out $O/ipod_font_bold_12.c
+/tmp/fontenv/bin/python $G --ttf $L/LiberationSans-Regular.ttf --size 11 --bpp 4 --range $RG --name ipod_font_reg_11  --out $O/ipod_font_reg_11.c
+/tmp/fontenv/bin/python $G --ttf $L/LiberationSans-Regular.ttf --size 10 --bpp 4 --range $RG --name ipod_font_reg_10  --out $O/ipod_font_reg_10.c
+```

@@ -32,6 +32,9 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
             # The iPod Video shell (plan7.md "iPod Video build"): the built-in shell of the bigger boards, in place of Froyo. The remote setup wizard and the message builders it uses
             # live with the proximity code (Modules/proximity).
             list(APPEND main_srcs "purr_ipod.c" "purr_demo_node.c" "purr_ipod_slot.c" "purr_wh_kbd.c" "purr_wh_nav.c" "purr_wh_shim.c" "../../Modules/proximity/purr_rsetup.c" "../../Modules/proximity/purr_px_setup.c" "../../Modules/vdisplay/purr_rdclient.c")
+            # the iPod typefaces (UI/fonts/README.md): generated bitmap fonts, one file per size
+            file(GLOB ipod_font_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/ipodfonts/*.c")
+            list(APPEND main_srcs ${ipod_font_srcs})
         elseif(CONFIG_PURR_SHELL_WHEEL)
             # The Click Wheel shell (plan7.md "The Click Wheel shell"): the iPod-style one, with files of its own (purr_wh*.c). It shares no source file with the Type shell
             # or the Android shell (owner's rule, 2026-11-25: the shells are never merged); only one is compiled per image.
