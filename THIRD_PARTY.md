@@ -103,3 +103,12 @@ The window manager of the PURR OS Mini's PDA desktop (`PurrOSMini/miniwin/MiniWi
 
 ## Typeface of the iPod shell (Liberation Sans)
 - **Liberation Sans** Bold and Regular, 2.x, digitized data copyright 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine; copyright 2012 Red Hat, Inc. with Reserved Font Name Liberation, <https://github.com/liberationfonts>. SIL Open Font License 1.1. Licence text: [`UI/fonts/OFL-LiberationSans.txt`](UI/fonts/OFL-LiberationSans.txt). Used as fixed-size bitmap renderings (`PurrOS/main/ipodfonts/`), see `UI/fonts/README.md`.
+
+## esp32-ws154 and InkBoy (the fast e-paper driver of the Waveshare 1.54)
+
+The Waveshare ESP32-S3-ePaper-1.54 runs the display library of **InkBoy** by **kuslota**: **esp32-ws154**, <https://github.com/kuslota/esp32-ws154> (part of InkBoy, <https://github.com/kuslota/InkBoy>), under the **MIT licence**, copyright (c) 2026 kuslota. It is vendored in `PurrOS/components/third_party/esp32-ws154/` at commit `48f3219b8b07af6f147858bc3b3ebe8c7856e54e` (2026-12-03), unchanged in its first commit, with `UPSTREAM.md` (where it comes from) and `PURR-PATCHES.md` (every change PURR OS makes, each in its own commit). Taken: `ssd1681_fast`, `epd_fast`, `ws154_pins`, `ws154_power`. Not taken: `game_audio` (it carries Apache-2.0 esp_codec_dev, which PURR OS does not use).
+
+- **Changed by PURR OS:** patch 1 (the manifests ask for ESP-IDF 5.3 or newer instead of 5.5), patch 2 (a version guard around a per-transfer SPI clock field that ESP-IDF 5.3.5 does not have). Both are temporary and are removed at the ESP-IDF 6.1 bump (1.3).
+- **Waveshare's waveform tables.** The two 159-byte SSD1681 tables in `ssd1681_vendor_tables.h` are byte-identical to `WF_Full_1IN54` and `WF_PARTIAL_1IN54_0` in Waveshare's e-Paper library, <https://github.com/waveshareteam/e-Paper>, under the permission notice in the file header; the notice is reproduced in `PurrOS/components/third_party/esp32-ws154/THIRD_PARTY_NOTICES.md` and must accompany every copy.
+- **The idea it builds on:** PaperBoy by Wenting Zhang (Zephray), <https://gitlab.com/zephray/paperboy>. No PaperBoy code is in InkBoy or in PURR OS.
+- **The authors' warning, passed on:** the fast display modes drive the panel with custom waveforms; use at your own risk; they may cause permanent image retention or panel damage; long-term panel life has not been validated.
