@@ -1,4 +1,5 @@
 #include "ssd1681_fast.h"
+#include "esp_idf_version.h"
 #include <stdlib.h>
 #include <limits.h>
 #include <string.h>
@@ -103,7 +104,12 @@ static esp_err_t transmit(struct ssd1681_device *d, bool data,
     spi_transaction_t tx = {.length = length * 8, .tx_buffer = bytes};
     const unsigned hz = d->fast_transport ? 20000000 : d->cfg.spi_hz;
     /* IDF retains the override. Pay its setup cost only when changing mode. */
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
     if (hz != d->active_spi_hz) tx.override_freq_hz = hz;
+#else
+    /* PURR patch 2: ESP-IDF before 5.5 has no per-transaction clock (spi_transaction_t.override_freq_hz). The device keeps the clock it was created with;
+     * the caller sets cfg.spi_hz to 20 MHz, the controller's write maximum, for everything. */
+#endif
 #ifdef CONFIG_SSD1681_EXPERIMENTAL_INTERRUPT_FRAME_TX
     esp_err_t err = length >= IRQ_TX_MIN_BYTES ? spi_device_transmit(d->spi, &tx)
                                                : spi_device_polling_transmit(d->spi, &tx);
