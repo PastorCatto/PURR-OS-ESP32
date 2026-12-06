@@ -339,6 +339,7 @@ Specifications, one per area:
 |---|---|
 | The documentation (start here) | [docs/README.md](docs/README.md), [docs/start-here.md](docs/start-here.md), [docs/runbook.md](docs/runbook.md) |
 | Security overview | [SECURITY.md](SECURITY.md) |
+| What is proven, what we changed in other people's work, what went wrong | [TRANSPARENCY.md](TRANSPARENCY.md) |
 | Bootloader and boot package | [bootloader/SPEC.md](bootloader/SPEC.md) |
 | The system | [PurrOS/SPEC.md](PurrOS/SPEC.md) |
 | Recovery system and loader | [KittenOS/SPEC.md](KittenOS/SPEC.md), [RecoveryLoader/SPEC.md](RecoveryLoader/SPEC.md) |
