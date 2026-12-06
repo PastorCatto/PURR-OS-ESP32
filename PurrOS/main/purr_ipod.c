@@ -532,7 +532,7 @@ static void clock_tick(lv_timer_t *t)
     strftime(buf, sizeof(buf), "%H:%M", &tm);
     lv_label_set_text(s_clock, buf);
     int pct = -1, mv = 0;
-    if (purr_battery_get(&pct, &mv) == 0 && pct >= 0 && s_batt_fill != NULL) {
+    if (purr_battery_get(&pct, &mv) && pct >= 0 && s_batt_fill != NULL) {
         lv_obj_set_width(s_batt_fill, 15 * (pct > 100 ? 100 : pct) / 100 + 1);
     }
     purr_net_status_t ns;
