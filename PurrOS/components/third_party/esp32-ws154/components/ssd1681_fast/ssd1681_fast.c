@@ -107,8 +107,17 @@ static esp_err_t transmit(struct ssd1681_device *d, bool data,
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
     if (hz != d->active_spi_hz) tx.override_freq_hz = hz;
 #else
-    /* PURR patch 2: ESP-IDF before 5.5 has no per-transaction clock (spi_transaction_t.override_freq_hz). The device keeps the clock it was created with;
-     * the caller sets cfg.spi_hz to 20 MHz, the controller's write maximum, for everything. */
+    /* PURR patch 2: ESP-IDF before 5.5 has no per-transaction clock (spi_transaction_t.override_freq_hz). The device is removed and added again at the
+     * new clock instead. That happens only when the transport mode changes (fast transport on or off), never between the transfers of a frame. */
+    if (hz != d->active_spi_hz) {
+        spi_device_interface_config_t device = {
+            .clock_speed_hz = (int)hz, .mode = 0, .spics_io_num = d->cfg.cs, .queue_size = 1,
+        };
+        esp_err_t cerr = spi_bus_remove_device(d->spi);
+        d->spi = NULL;
+        if (cerr == ESP_OK) cerr = spi_bus_add_device(d->cfg.spi_host, &device, &d->spi);
+        if (cerr != ESP_OK) { d->fault = true; return cerr; }
+    }
 #endif
 #ifdef CONFIG_SSD1681_EXPERIMENTAL_INTERRUPT_FRAME_TX
     esp_err_t err = length >= IRQ_TX_MIN_BYTES ? spi_device_transmit(d->spi, &tx)
