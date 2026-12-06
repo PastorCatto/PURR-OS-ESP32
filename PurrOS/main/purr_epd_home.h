@@ -34,6 +34,8 @@ typedef struct {
     void (*set_mode)(int mode);
     void (*clean)(void);                /* a clean full refresh */
     int (*forced)(void);                /* purr_epd_forced_standard() */
+    int (*first_run)(void);             /* 1 until the first-run Display question has been answered (may be NULL: never asked) */
+    void (*first_done)(void);           /* the question was answered: remember it */
 } epd_home_ops_t;
 
 void epd_home_start(const epd_home_ops_t *ops);     /* shows the home list */

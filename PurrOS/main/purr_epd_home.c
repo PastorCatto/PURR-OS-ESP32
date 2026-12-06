@@ -17,7 +17,7 @@
 #define ROW_H    26
 #define FOOT_H   20
 
-enum { PAGE_HOME, PAGE_STATUS, PAGE_DISPLAY, PAGE_ABOUT };
+enum { PAGE_HOME, PAGE_STATUS, PAGE_DISPLAY, PAGE_ABOUT, PAGE_FIRST };
 
 static const epd_home_ops_t *s_ops;
 static int s_page, s_sel;
@@ -27,7 +27,7 @@ static const char *const k_modes[] = {"Fast", "Grayscale", "Standard", "Clean th
 
 static int count(void)
 {
-    return s_page == PAGE_HOME ? 3 : s_page == PAGE_DISPLAY ? 4 : 0;
+    return s_page == PAGE_HOME ? 3 : s_page == PAGE_DISPLAY ? 4 : s_page == PAGE_FIRST ? 3 : 0;
 }
 
 /* a small chevron, five rows high */
@@ -173,6 +173,19 @@ void epd_home_draw(void)
         footer("BOOT choose  PWR hold: back");
         break;
     }
+    case PAGE_FIRST: {                                  /* the first start: how should the screen be driven? Fast is chosen; Standard is one press away */
+        title("Welcome");
+        static const char *const names[] = {"Fast (recommended)", "Grayscale", "Standard (safest)"};
+        for (int i = 0; i < 3; i++) {
+            row(TITLE_H + i * ROW_H, names[i], i == s_sel, 0, 0);
+        }
+        int y = TITLE_H + 3 * ROW_H + 6;
+        line(y, "Fast and gray use custom", K);
+        line(y + 14, "waveforms: your own risk.", K);
+        line(y + 28, "Change it later in Display.", K);
+        footer("PWR next   BOOT choose");
+        break;
+    }
     case PAGE_ABOUT: {
         epd_home_status_t st;
         memset(&st, 0, sizeof(st));
@@ -202,6 +215,9 @@ void epd_home_start(const epd_home_ops_t *ops)
     s_ops = ops;
     s_page = PAGE_HOME;
     s_sel = 0;
+    if (ops != NULL && ops->first_run != NULL && ops->first_run()) {
+        s_page = PAGE_FIRST;
+    }
     mini_fill(0, 0, SCREEN, SCREEN, W);
     epd_home_draw();
 }
@@ -226,6 +242,9 @@ int epd_home_event(int ev)
         }
         return 1;
     case EPD_EV_BACK:
+        if (s_page == PAGE_FIRST) {
+            return 0;                                       /* the question is answered first (BOOT tap); a hold does nothing */
+        }
         if (s_page != PAGE_HOME) {
             s_sel = s_page == PAGE_STATUS ? 0 : s_page == PAGE_DISPLAY ? 1 : 2;
             s_page = PAGE_HOME;
@@ -233,6 +252,15 @@ int epd_home_event(int ev)
         }
         return 0;
     case EPD_EV_SELECT:
+        if (s_page == PAGE_FIRST) {
+            s_ops->set_mode(s_sel);
+            if (s_ops->first_done != NULL) {
+                s_ops->first_done();
+            }
+            s_page = PAGE_HOME;
+            s_sel = 0;
+            return 1;
+        }
         if (s_page == PAGE_HOME) {
             s_page = s_sel == 0 ? PAGE_STATUS : s_sel == 1 ? PAGE_DISPLAY : PAGE_ABOUT;
             s_sel = s_page == PAGE_DISPLAY ? s_ops->get_mode() : 0;

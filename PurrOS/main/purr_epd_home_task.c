@@ -73,7 +73,15 @@ static void set_mode_cb(int m)
 static void clean_cb(void) { purr_epd_clean(); }
 static int forced_cb(void) { return purr_epd_forced_standard(); }
 
-static const epd_home_ops_t s_ops = {status_cb, get_mode_cb, set_mode_cb, clean_cb, forced_cb};
+/* the first start asks once how the screen is to be driven (plan3.md W8): "display.epd_asked" is set when it has been answered; the boot key held at power-up never shows a question (standard) */
+static int first_run_cb(void)
+{
+    char v[4];
+    return purr_settings_kv_get("display.epd_asked", v, sizeof(v)) != 0 && !purr_epd_forced_standard();
+}
+static void first_done_cb(void) { purr_settings_kv_set("display.epd_asked", "1"); }
+
+static const epd_home_ops_t s_ops = {status_cb, get_mode_cb, set_mode_cb, clean_cb, forced_cb, first_run_cb, first_done_cb};
 
 typedef struct {
     int pin;

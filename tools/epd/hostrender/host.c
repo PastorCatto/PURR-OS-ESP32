@@ -26,7 +26,10 @@ static int get_mode(void) { return mode; }
 static void set_mode(int m) { mode = m; }
 static void clean(void) { cleans++; }
 static int forced(void) { return 0; }
-static const epd_home_ops_t ops = {status, get_mode, set_mode, clean, forced};
+static int asked = 0;
+static int first_run(void) { return !asked; }
+static void first_done(void) { asked = 1; }
+static const epd_home_ops_t ops = {status, get_mode, set_mode, clean, forced, first_run, first_done};
 
 static void dump(const char *prefix, const char *name)
 {
@@ -48,6 +51,14 @@ int main(int argc, char **argv)
     const char *prefix = argc > 1 ? argv[1] : "out";
     memset(packed, 0xFF, sizeof(packed));
     epd_home_start(&ops);
+    dump(prefix, "00-welcome");                 // the first start: the Display question
+    if (epd_home_event(EPD_EV_BACK)) { return 3; }      // a hold does not skip it
+    epd_home_event(EPD_EV_NEXT); epd_home_event(EPD_EV_NEXT);   // Standard (safest)
+    epd_home_draw(); dump(prefix, "00-welcome-standard");
+    epd_home_event(EPD_EV_SELECT);
+    if (mode != 2 || !asked) { return 4; }
+    mode = 0;
+    epd_home_draw();
     dump(prefix, "01-home");
     // the script: events, and a shot name where a picture is wanted
     struct { int ev; const char *shot; } script[] = {
