@@ -96,6 +96,8 @@ def main(argv):
     # dependency -- matching/pin-ownership logic tested here with fake drivers and a fake
     # board, the real drivers' own ESP-IDF-coupled internals untouched by any of it.
     src.append(os.path.join(KERNEL, "src", "purr_driver.c"))
+    # The four shades of the Waveshare e-paper screen (plan3.md, Release 1.2): plain C, no ESP-IDF.
+    src.append(os.path.join(KERNEL, "src", "purr_epd_quant.c"))
     # The account store (accounts and their backup copy) is plain C over purr_fs: tested with read failures injected.
     src.append(os.path.join(KERNEL, "src", "purr_userstore.c"))
     common = ["-std=c11", "-D_POSIX_C_SOURCE=200809L", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
