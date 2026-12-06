@@ -98,7 +98,7 @@ target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/.
 if(CONFIG_PURR_EPD_FAST)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../PurrOSMini/main")     # mini_gfx.h and the fonts of the e-paper home
 endif()
-if((NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL) OR CONFIG_PURR_SHELL_IPOD)
+if(CONFIG_PURR_PROFILE_FULL)      # every full image: purr_shell_headers.h names the pairing and remote-display headers whichever shell is built in
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/proximity")   # the node side of remote setup (purr_node_setup.c)
 endif()
 

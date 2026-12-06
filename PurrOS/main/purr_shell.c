@@ -315,7 +315,12 @@ esp_err_t purr_shell_notify(const char *title, const char *text) { return s_mod 
 esp_err_t purr_shell_refresh_apps(void) { return s_mod != NULL ? s_mod->refresh_apps() : purr_android_refresh_apps(); }
 int purr_shell_abi_level(void) { return s_mod != NULL ? (int)s_mod->abi_version : PURR_SHELL_ABI_VERSION; }
 int purr_shell_compat_mode(void) { return purr_shell_abi_level() < PURR_SHELL_ABI_VERSION; }
-const char *purr_shell_name(void) { return s_mod != NULL ? s_mod->id : (CONFIG_PURR_SHELL_IPOD ? "ipod" : "android"); }
+#if CONFIG_PURR_SHELL_IPOD
+#define PURR_BUILTIN_SHELL "ipod"
+#else
+#define PURR_BUILTIN_SHELL "android"                    /* (the option is not defined at all when it is off, so it cannot sit in a C expression) */
+#endif
+const char *purr_shell_name(void) { return s_mod != NULL ? s_mod->id : PURR_BUILTIN_SHELL; }
 
 /* ---------------------------------------------------------------- the shared interface (purr_w10m_priv.h, purr_notify.h) */
 
