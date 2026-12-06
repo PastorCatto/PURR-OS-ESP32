@@ -28,8 +28,8 @@ void ipod_set_demo_view(int (*fn)(const uint8_t *, int, int (*)(void *, const ui
 #define TAG "ipod"
 
 #define HDR_H     W10M_STATUS_H                 /* the shared sheets (Settings, windows) start below this: 22 px here (purr_theme_set_status_h) */
-#define ROW_H     27
-#define STRIP_H   18
+#define ROW_H     30                            /* the nano's row pitch (plan7.md, measured: about 30 px) */
+#define STRIP_H   20
 #define MAX_ROWS  24
 #define ROW_NAME  40
 #define ROLE_SETUP (1u << 5)                    /* PURR_PX_ROLE_SETUP (purr_prox.h): a device that asks to be set up */
@@ -57,6 +57,10 @@ static char s_rowname[MAX_ROWS][ROW_NAME];
 static lv_obj_t *s_ta_user, *s_ta_pass, *s_msg;
 static lv_group_t *s_group;
 static int s_nrows, s_signed_in, s_locked, s_busy;
+static int s_extra;                             /* the pixels the two-line rows above add to the plain pitch (ROW_H) */
+static const char *s_row_sub;                   /* set just before add_row_icon: a second line under the row's name (a two-line row) */
+static int s_row_dot;                           /* ... and a blue dot at the left (unread) */
+#define ROW2_H    51                            /* a two-line row (the nano's Podcasts and Videos lists) */
 static int s_server;                            /* 1: the Server Tools look (teal), 0: iPod Video */
 static lv_obj_t *s_primary;                    /* the filled button of a page (Sign in, Unlock): accent and white whether or not it has the focus */
 static int s_list_w;                            /* the width of the current row list, kept here: LVGL has not laid a new object out yet when its width is read back */
@@ -625,7 +629,7 @@ static void page_begin(const char *title, int list_w)
     s_list = NULL;
     s_prev = s_prev_c = NULL;
     s_ta_user = s_ta_pass = s_msg = NULL;
-    s_nrows = 0;
+    s_nrows = 0; s_extra = 0;
     s_primary = NULL;
     set_title(title);
     ESP_LOGI(TAG, "page: %s", title);                   /* the emulator tours wait for these lines */
@@ -672,7 +676,12 @@ static void row_paint(lv_obj_t *row, int focused)
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
         lv_obj_t *c = lv_obj_get_child(row, (int32_t)i);
-        intptr_t tag = (intptr_t)lv_obj_get_user_data(c);       /* 1: the value at the right (the accent colour, white on the chosen row), 2: the chevron (shown on the chosen row only) */
+        intptr_t tag = (intptr_t)lv_obj_get_user_data(c);
+        if (tag == 4) {                                         /* the unread dot: the accent, white on the chosen row */
+            lv_obj_set_style_bg_color(c, focused ? lv_color_white() : accent(), 0);
+            continue;
+        }
+        /* 1: the value at the right (the accent colour, white on the chosen row), 2: the chevron (shown on the chosen row only) */
         if (tag == 2) {
             if (focused) {
                 lv_obj_remove_flag(c, LV_OBJ_FLAG_HIDDEN);
@@ -708,13 +717,20 @@ static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *va
         return NULL;
     }
     int w = s_list_w;
+    const char *sub = s_row_sub != NULL && s_row_sub[0] != '\0' ? s_row_sub : NULL;
+    int dot = s_row_dot;
+    int rh = sub != NULL ? ROW2_H : ROW_H;
+    s_row_sub = NULL;
+    s_row_dot = 0;
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, w, ROW_H - 1);
-    lv_obj_set_pos(row, 0, s_nrows * ROW_H);
+    lv_obj_set_size(row, w, rh - 1);
+    lv_obj_set_pos(row, 0, (s_nrows * ROW_H + s_extra));
+    s_extra += rh - ROW_H;
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    int x = 10;
+    int x = dot ? 16 : 10;
+    int ty = sub != NULL ? -9 : 0;                                      /* a two-line row: the name above the middle, the second line below it */
     lv_obj_t *l = label(row, text, IPOD_F_ROW, C_INK);                 /* the label is child 0: row_paint colours it first */
     lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
     if (icon != NULL) {
@@ -732,12 +748,22 @@ static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *va
         lv_obj_align(ic, LV_ALIGN_LEFT_MID, ix, 0);
         x = 34;
     }
+    if (sub != NULL) {
+        lv_obj_t *sl = label(row, sub, IPOD_F_VAL, C_DIM);
+        lv_label_set_long_mode(sl, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(sl, w - x - 22);
+        lv_obj_align(sl, LV_ALIGN_LEFT_MID, x, 10);
+    }
+    if (dot) {
+        lv_obj_t *d = box(row, 4, rh / 2 - 4, 8, 8, 4, accent());
+        lv_obj_set_user_data(d, (void *)(intptr_t)4);
+    }
     int vw = (value != NULL && value[0] != '\0') ? (int)strlen(value) * 6 + 10 : 0;
     if (vw > w * 62 / 100) {
         vw = w * 62 / 100;
     }
     lv_obj_set_width(l, w - x - 22 - vw);
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, x, 0);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, x, ty);
     lv_obj_t *v = label(row, value != NULL ? value : "", IPOD_F_VAL, C_DIM);
     lv_obj_set_user_data(v, (void *)(intptr_t)1);
     lv_obj_align(v, LV_ALIGN_RIGHT_MID, chevron ? -22 : -10, 0);
@@ -774,7 +800,7 @@ static void add_strip2(const char *text, const char *right)
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, w, STRIP_H);
-    lv_obj_set_pos(row, 0, s_nrows * ROW_H);
+    lv_obj_set_pos(row, 0, (s_nrows * ROW_H + s_extra) + (ROW_H - STRIP_H) / 2);
     grad(row, lv_color_hex(0xF6F7F9), lv_color_hex(0xDDE1E8));
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_color(row, lv_color_hex(0x9AA0AA), 0);
@@ -1032,7 +1058,7 @@ static void signin_rows(int y0, lv_event_cb_t sign_cb, const char *first)
     flat(holder, lv_color_hex(C_LINE));
     s_list = holder;
     s_list_w = w;
-    s_nrows = 0;
+    s_nrows = 0; s_extra = 0;
     lv_obj_t *r = add_row(first, NULL, 0, sign_cb, NULL);
     if (r != NULL) {
         lv_obj_t *l = lv_obj_get_child(r, 0);                      /* the draft centres the label of the filled button */
@@ -1261,7 +1287,7 @@ static void *modal_show(void *arg)
         lv_obj_align(holder, LV_ALIGN_BOTTOM_MID, 0, 0);
         s_list = holder;
         s_list_w = disp_w();
-        s_nrows = 0;
+        s_nrows = 0; s_extra = 0;
         add_row(s_modal.yes, NULL, 0, m_ok, NULL);
         add_row(s_modal.no, NULL, 0, m_cancel, NULL);
         lv_group_focus_obj(s_m_ta != NULL ? s_m_ta : s_rows[0]);
@@ -1537,7 +1563,7 @@ static void fill_peers(int setup)
     }
     lv_obj_clean(s_list);
     lv_group_remove_all_objs(s_group);
-    s_nrows = 0;
+    s_nrows = 0; s_extra = 0;
     s_primary = NULL;
     int np = 0;
     if (!setup && purr_vm_info()->present) {              /* a VM has no radio: the pretend server stands in, so the pages can be tried */
@@ -1842,7 +1868,7 @@ static void add_swatches(void)
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, w, ROW_H + 8);
-    lv_obj_set_pos(row, 0, s_nrows * ROW_H);
+    lv_obj_set_pos(row, 0, (s_nrows * ROW_H + s_extra));
     flat(row, lv_color_white());
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     int gap = (w - n * d) / (n + 1), x = gap;
@@ -1966,7 +1992,7 @@ static void palette_row(const uint32_t *cols, int n, uint32_t chosen, int has_ch
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, w, ROW_H + 8);
-    lv_obj_set_pos(row, 0, s_nrows * ROW_H);
+    lv_obj_set_pos(row, 0, (s_nrows * ROW_H + s_extra));
     flat(row, lv_color_white());
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     int gap = (w - n * d) / (n + 1), x = gap;
@@ -2579,7 +2605,7 @@ static void ap_link_clicked(lv_event_t *e)
 static void ap_paint_chat(const purr_uid_screen_t *s)
 {
     int w = s_list_w;
-    int y = s_nrows * ROW_H + 6;
+    int y = (s_nrows * ROW_H + s_extra) + 6;
     int last_mine = -1;
     char prev_when[16] = "";
     for (int i = 0; i < s_ap_n; i++) {
@@ -2632,7 +2658,7 @@ static void *ap_render_cb(void *arg)
     }
     lv_obj_clean(s_list);
     lv_group_remove_all_objs(s_group);
-    s_nrows = 0;
+    s_nrows = 0; s_extra = 0;
     if (s.links != NULL) {                                /* "Label|tap;Label|tap": rows above the list (New message, Write) */
         const char *p = s.links;
         for (int k = 0; k < 8 && *p; k++) {
@@ -2684,7 +2710,12 @@ static void *ap_render_cb(void *arg)
         purr_uid_expand(s.row_value, ap_field, &c, value, sizeof(value));
         purr_uid_expand(s.row_badge, ap_field, &c, badge, sizeof(badge));
         purr_uid_expand(s.row_icon, ap_field, &c, icon, sizeof(icon));
-        lv_obj_t *row = add_row_icon(title, icon[0] != '\0' ? icon : NULL, badge[0] != '\0' && strcmp(badge, "0") != 0 ? badge : value, s.tap != NULL, ap_row_clicked, (void *)(intptr_t)i);
+        char sub[64];
+        purr_uid_expand(s.row_sub, ap_field, &c, sub, sizeof(sub));
+        int unread = badge[0] != '\0' && strcmp(badge, "0") != 0;
+        s_row_sub = sub;
+        s_row_dot = sub[0] != '\0' && unread;                    /* two-line rows show an unread dot where a plain row shows the count */
+        lv_obj_t *row = add_row_icon(title, icon[0] != '\0' ? icon : NULL, unread && sub[0] == '\0' ? badge : value, s.tap != NULL, ap_row_clicked, (void *)(intptr_t)i);
         (void)row;
     }
     if (s_nrows == links) {

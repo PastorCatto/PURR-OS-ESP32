@@ -20,6 +20,7 @@ static lv_obj_t *s_scrim, *s_card, *s_text, *s_deny_label;
 static lv_obj_t *s_btn_parent;                  /* where the three buttons go: the card (stacked) or a row of their own (the Android skin) */
 static int s_never;                             /* the third button currently means "don't ask again" */
 static lv_obj_t *s_btns[3];                     /* the three buttons, for a board with no touch screen (w10m_perm_key) */
+static int s_built_look = -1;                   /* the look the card was built in: it is built again when the look changes */
 static int s_nbtn, s_focus = 2;                 /* which one the d-pad has highlighted: it starts on "Don't allow" */
 
 static void perm_focus(int i)
@@ -62,6 +63,32 @@ static lv_obj_t *button(const char *text, int choice, lv_obj_t **label_out)
 {
     int android = purr_theme_skin() == PURR_SKIN_ANDROID;
     lv_obj_t *b = lv_button_create(s_btn_parent);
+    if (purr_theme_look() == PURR_LOOK_IPOD) {          /* the choice sheet's rows: centred bold text, light grey, hairlines; the chosen one is the blue gradient */
+        lv_obj_remove_style_all(b);
+        lv_obj_set_size(b, LV_PCT(100), 30);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0xF1F2F5), 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(b, 1, 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(0xC9CDD4), 0);
+        lv_obj_set_style_border_side(b, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_bg_color(b, purr_theme_accent_color(), LV_STATE_FOCUSED);
+        lv_obj_set_style_bg_grad_color(b, lv_color_darken(purr_theme_accent_color(), 50), LV_STATE_FOCUSED);
+        lv_obj_set_style_bg_grad_dir(b, LV_GRAD_DIR_VER, LV_STATE_FOCUSED);
+        lv_obj_set_style_text_color(b, lv_color_hex(0x15171C), 0);
+        lv_obj_set_style_text_color(b, lv_color_white(), LV_STATE_FOCUSED);
+        lv_obj_t *il = lv_label_create(b);
+        lv_label_set_text(il, text);
+        lv_obj_set_style_text_font(il, &lv_font_montserrat_14, 0);
+        lv_obj_center(il);
+        lv_obj_add_event_cb(b, answered, LV_EVENT_CLICKED, (void *)(intptr_t)choice);
+        if (s_nbtn < 3) {
+            s_btns[s_nbtn++] = b;
+        }
+        if (label_out) {
+            *label_out = il;
+        }
+        return b;
+    }
     if (android) {                                      /* three across, side by side */
         lv_obj_set_flex_grow(b, 1);
         lv_obj_set_height(b, 26);
@@ -94,8 +121,45 @@ static lv_obj_t *button(const char *text, int choice, lv_obj_t **label_out)
     return b;
 }
 
+/* The iPod look: the question drops from the top as a sheet over the dimmed page (a light strip with the question, then the three answers), "Don't allow" chosen first. */
+static void build_ipod(void)
+{
+    s_scrim = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(s_scrim);
+    lv_obj_set_size(s_scrim, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_scrim, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_scrim, LV_OPA_40, 0);
+    lv_obj_clear_flag(s_scrim, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_scrim, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_scrim, LV_OBJ_FLAG_HIDDEN);
+    s_card = lv_obj_create(s_scrim);
+    lv_obj_remove_style_all(s_card);
+    lv_obj_set_width(s_card, LV_PCT(100));
+    lv_obj_set_height(s_card, LV_SIZE_CONTENT);
+    lv_obj_align(s_card, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_bg_color(s_card, lv_color_hex(0xF1F2F5), 0);
+    lv_obj_set_style_bg_opa(s_card, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(s_card, LV_OBJ_FLAG_SCROLLABLE);
+    s_btn_parent = s_card;
+    s_text = lv_label_create(s_card);
+    lv_label_set_long_mode(s_text, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_text, LV_PCT(100));
+    lv_obj_set_style_pad_all(s_text, 8, 0);
+    lv_obj_set_style_text_align(s_text, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(s_text, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(s_text, lv_color_hex(0x4A515D), 0);
+    button("Allow always", PURR_ANSWER_ALWAYS, NULL);
+    button("Just once", PURR_ANSWER_ONCE, NULL);
+    button("Don't allow", PURR_ANSWER_DENY, &s_deny_label);
+}
+
 static void build(void)
 {
+    if (purr_theme_look() == PURR_LOOK_IPOD) {
+        build_ipod();
+        return;
+    }
     s_scrim = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_scrim);
     lv_obj_set_size(s_scrim, LV_PCT(100), LV_PCT(100));
@@ -182,7 +246,13 @@ typedef struct {
 static void *show_cb(void *arg)
 {
     ask_t *a = arg;
+    if (s_scrim != NULL && s_built_look != (int)purr_theme_look() && lv_obj_has_flag(s_scrim, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_delete(s_scrim);                         /* the look changed since it was built */
+        s_scrim = NULL;
+        s_nbtn = 0;
+    }
     if (s_scrim == NULL) {
+        s_built_look = (int)purr_theme_look();
         build();
     }
     fill(a->app, a->perm, a->denials);
