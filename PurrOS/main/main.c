@@ -41,6 +41,9 @@ void purr_node_logo(int progress, const char *line);
 #include "recovery_screen.h"
 #include "purr_cli.h"
 #include "purr_console.h"
+#if CONFIG_PURR_EPD_FAST
+#include "purr_epd_home.h"
+#endif
 #include "purr_kernel.h"
 #include "recovery_loader.h"
 #include "sdkconfig.h"
@@ -401,6 +404,9 @@ void app_main(void)
 #endif
 
     rs_end();
+#if CONFIG_PURR_EPD_FAST && CONFIG_PURR_PROFILE_FULL
+    purr_epd_home_start();                  /* the Waveshare e-paper board: its home screen on the two buttons (purr_epd_home.c); the text shell on the serial port stays */
+#endif
 #if CONFIG_PURR_PROFILE_FULL && !CONFIG_PURR_BOARD_COLOR_LCD
     /* A board with no colour screen (the Heltec V3 mesh node) has no shell to sign in to: with automatic sign-in set (developer mode only, as everywhere) the session starts
      * here, which loads the drivers and starts the carried apps (the Meshtastic app answers its administrator), and the text shell on the serial port stays available. */

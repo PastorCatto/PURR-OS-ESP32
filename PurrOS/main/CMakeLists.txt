@@ -14,6 +14,10 @@ set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
 if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     # boards without a colour screen: the hooks of the shell/UI/Store the shared code still names (purr_headless.c)
     list(APPEND main_srcs "purr_headless.c" "purr_link.c")
+    # the Waveshare e-paper board's home: its own screen code on the Mini's drawing code (small, no LVGL) and the two buttons
+    if(CONFIG_PURR_EPD_FAST)
+        list(APPEND main_srcs "purr_epd_home.c" "purr_epd_home_task.c" "../../PurrOSMini/main/mini_gfx.c" "../../PurrOSMini/main/mini_fonts.c")
+    endif()
     # the node side (remote setup, the terminal and the pages a node serves) is for the server-class device only (the Heltec: CONFIG_PURR_NODE_SERVICE_SESSION); the Waveshare e-paper board
     # has no colour screen either, but it is not a node
     if(CONFIG_PURR_NODE_SERVICE_SESSION)
@@ -91,6 +95,9 @@ if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
 endif()
 # the remote display core lives with the module-side code (Modules/vdisplay); it is compiled into the kernel only until the virtual display driver takes purr_rd_host.c over
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/vdisplay")
+if(CONFIG_PURR_EPD_FAST)
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../PurrOSMini/main")     # mini_gfx.h and the fonts of the e-paper home
+endif()
 if((NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL) OR CONFIG_PURR_SHELL_IPOD)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/proximity")   # the node side of remote setup (purr_node_setup.c)
 endif()

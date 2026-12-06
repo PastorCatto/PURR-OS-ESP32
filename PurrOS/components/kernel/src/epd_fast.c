@@ -264,7 +264,7 @@ int purr_epd1in54_probe(const purr_device_t *dev, const purr_board_t *board, voi
     memset(s.snap, 0xFF, PURR_EPD_PACKED_BYTES);
     memset(s.frame, 0xFF, PURR_EPD_MONO_BYTES);
     s.mode = PURR_EPD_MODE_FAST;                     /* the default (owner, 2026-12-06); Settings > Display and the OOBE change it */
-    s.invert = 1;                                    /* the console is white on black; a UI drawn black on white clears this */
+    s.invert = 0;                                    /* a UI drawn black on white (the home); purr_epd_set_invert(1) draws a white-on-black console as black on white */
 
     /* the boot key, held at power-up, forces the standard mode for this start */
     gpio_config_t key = {.pin_bit_mask = 1ULL << BOOT_KEY_PIN, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
