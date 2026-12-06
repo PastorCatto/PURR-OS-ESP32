@@ -35,7 +35,7 @@ This page is the overview. Every section ends with links to the detailed specifi
 - [A map of the repository](#a-map-of-the-repository)
 - [Where to read next](#where-to-read-next)
 - [Licence](#licence)
-- [Thanks and credits](#thanks-and-credits)
+- [Special thanks and credits](#special-thanks-and-credits)
 
 ## Where the project stands
 
@@ -284,7 +284,7 @@ More: [OTA/SPEC.md](OTA/SPEC.md), [Install/SPEC.md](Install/SPEC.md), [RecoveryL
 
 The shell draws with LVGL 9 on the 320 by 240 display, and the keyboard and trackball work throughout.
 
-- **The Android-style shell** follows the look of Android 2.2 (Froyo): a launcher with a dock, a status strip with signal, Wi-Fi and battery, a notification shade, a lock screen with a slide-to-unlock control, a first-run wizard, and an app grid. Its icons come from the Android Open Source Project (see [Thanks and credits](#thanks-and-credits)).
+- **The Android-style shell** follows the look of Android 2.2 (Froyo): a launcher with a dock, a status strip with signal, Wi-Fi and battery, a notification shade, a lock screen with a slide-to-unlock control, a first-run wizard, and an app grid. Its icons come from the Android Open Source Project (see [Special thanks and credits](#special-thanks-and-credits)).
 - **The Windows 10 Mobile style shell** recreates the feel of that interface with tiles and a sign-in screen.
 - **The picture pack** (icons, wallpapers) lives in its own partition and is installed by the setup wizard, so the firmware itself stays small.
 
@@ -365,18 +365,55 @@ The Android 2.2 (Froyo) style shell is released under the **Apache License, Vers
 
 Third-party material that the system uses, with its licence and what was changed, is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-## Thanks and credits
+## Special thanks and credits
 
-Thank you to everyone who has helped: the people who tested on real hardware, who reported what broke, and who shared what they knew. Much appreciated.
+This project is built on other people's work, and it would be a poorer thing without it. This section is meant to be more than a footnote: **a list of everyone who made something that PURR OS forked, pulled in, learned from or simply could not have done without, and a way to go and find more of what they do.** If something here looks interesting, follow the links. Many of these are small projects by one or two people, and they deserve to be found.
 
-Particular thanks to the projects this one stands on, each used under its own licence:
+Each entry says **who**, **what they made** (with its official link), **where to find more of their work**, **what PURR OS took or learned**, **under which licence**, and **what we changed**. Our changes to anyone else's code are listed in full in the [transparency report](TRANSPARENCY.md) and, for each vendored library, in the `PURR-PATCHES.md` file that sits with it. The long form of every licence is in [THIRD_PARTY.md](THIRD_PARTY.md). If something you wrote or made is used here and is not credited properly, or you would like your credit worded differently, say so and it will be fixed.
 
-- **The Android Open Source Project.** The icons of the Android-style shell are theirs, from Android 2.2 (Froyo), under the Apache License 2.0, copyright The Android Open Source Project. The shell is licensed under Apache 2.0 as well, out of respect for the project whose design it follows. Android's decision to be open is the reason a project like this can exist.
-- **Espressif Systems.** ESP-IDF 5.3.5 and the components it carries (FreeRTOS, lwIP, mbed TLS and others, each under its own licence, most of them Apache 2.0 or MIT), and the ESP32-S3 itself. The emulator is built around Espressif's fork of QEMU (QEMU is GPL version 2).
-- **LVGL**, the graphics library behind every screen (MIT), version 9.2.
-- **Felix Biego**, for windows-10-mobile-lvgl (MIT), which the Windows 10 Mobile style shell is modelled on. Some of the imagery in that project belongs to others and is placeholder art in this repository, as [THIRD_PARTY.md](THIRD_PARTY.md) says plainly; it is to be replaced before any release.
-- **littlefs**, the power-loss-safe file system (BSD 3-clause, copyright Arm Limited and the littlefs authors).
-- **LilyGO**, for the T-Deck Plus hardware.
-- **The Rust and Python communities**, whose libraries the build tool, the developer kit and the emulator rely on, each under its own licence.
+### Displays and e-paper
 
-If something you wrote or made is used here and is not credited properly, please say so and it will be fixed.
+- **kuslota, InkBoy and esp32-ws154.** A Game Boy for the Waveshare e-paper board that runs at about 30 frames a second, and the display library underneath it. This is the fast e-paper driver the Waveshare 1.54 uses in PURR OS. [InkBoy](https://github.com/kuslota/InkBoy) · [esp32-ws154](https://github.com/kuslota/esp32-ws154) · [the custom InkBoy controller](https://github.com/kuslota/inkboy-controller) · [more from kuslota](https://github.com/kuslota). *Licence:* MIT. *Taken:* the display driver, scheduler and planner, the board pins and power helpers, unchanged, in `PurrOS/components/third_party/esp32-ws154/`. *Changed by us:* two small patches that are listed in `PURR-PATCHES.md` and are removed again in 1.3.
+- **Wenting Zhang (Zephray), PaperBoy.** Showed that a fast e-paper display can be driven pixel by pixel, which is the idea InkBoy builds on. [PaperBoy](https://gitlab.com/zephray/paperboy) · [more from Zephray](https://gitlab.com/zephray). *Taken:* the idea only; no PaperBoy code is in PURR OS.
+- **Waveshare**, for the ESP32-S3-ePaper-1.54 board, its [e-Paper library](https://github.com/waveshareteam/e-Paper) (the two SSD1681 waveform tables and their permission notice travel with the driver) and the [official board example](https://github.com/waveshareteam/ESP32-S3-ePaper-1.54) that PURR OS's stock e-paper driver was first ported from. [Waveshare](https://www.waveshare.com).
+
+### Looks and design
+
+- **Felix Biego, windows-10-mobile-lvgl.** The Windows 10 Mobile style shell, the Lumia-style theme, is modelled on this project. [windows-10-mobile-lvgl](https://github.com/fbiego/windows-10-mobile-lvgl) · [more from Felix Biego](https://github.com/fbiego). *Licence:* MIT. *Taken:* the design and, for now, its packed images. *Be aware:* some of that imagery (the Windows logo, Lumia art) is Microsoft's, not Felix's to license; it is placeholder art and [THIRD_PARTY.md](THIRD_PARTY.md) says so plainly.
+- **The Android Open Source Project.** The icons of the Android 2.2 (Froyo) style shell. [source.android.com](https://source.android.com). *Licence:* Apache 2.0, and the shell itself is Apache 2.0 out of respect for them. *Changed by us:* each icon resampled once, offline.
+- **Inspiration only, no code or artwork taken.** The iPod shell follows the look and behaviour of Apple's iPod nano and, for message bubbles, iOS 6, which were studied from Apple's published user guides and a real iPod nano; the Lumia look follows Windows Phone. All the art in PURR OS is our own. iPod and iOS are trademarks of Apple Inc.; Windows and Lumia are trademarks of Microsoft; Android is a trademark of Google LLC. PURR OS is not affiliated with or endorsed by any of them.
+
+### Type
+
+- **Liberation Sans** (Red Hat, with digitized data from Google's Arimo), the iPod shell's typeface. [Liberation fonts](https://github.com/liberationfonts). *Licence:* SIL OFL 1.1.
+- **Roboto** (The Roboto Project Authors). [roboto-3-classic](https://github.com/googlefonts/roboto-3-classic). SIL OFL 1.1. **Noto Emoji** (Google). [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji). SIL OFL 1.1.
+- **Space Grotesk** (The Space Grotesk Project Authors) · [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and **Space Mono** · [Space Mono](https://github.com/googlefonts/spacemono), the Type shell's typefaces. SIL OFL 1.1.
+- **Source Sans 3** (Adobe), the Click Wheel shell's typeface. [source-sans](https://github.com/adobe-fonts/source-sans). SIL OFL 1.1.
+
+### The system underneath
+
+- **Espressif Systems.** ESP-IDF, the components it carries (FreeRTOS, lwIP, mbed TLS and others) and the ESP32 chips themselves; and the QEMU fork the emulator is built on. [ESP-IDF](https://github.com/espressif/esp-idf) · [QEMU for Espressif chips](https://github.com/espressif/qemu) · [Espressif](https://www.espressif.com). *Licence:* mostly Apache 2.0 and MIT; QEMU is GPL-2.0, with our device models added and the source offered with every emulator build.
+- **LVGL**, the graphics library behind every screen. [lvgl.io](https://lvgl.io) · [github.com/lvgl/lvgl](https://github.com/lvgl/lvgl). MIT, version 9.2.
+- **littlefs**, the power-loss-safe file system (copyright Arm Limited and the littlefs authors). [littlefs](https://github.com/littlefs-project/littlefs). BSD 3-clause.
+- **Kenneth MacKay, micro-ecc**, the elliptic-curve code in the proximity driver. [micro-ecc](https://github.com/kmackay/micro-ecc) · [more from Kenneth MacKay](https://github.com/kmackay). BSD 2-clause; the same copy ESP-IDF ships, with the curves we do not use switched off.
+- **John Blaiklock, MiniWin**, the window manager of the Mini's PDA desktop. [MiniWin](https://github.com/miniwinwm/miniwinwm). MIT; one include line changed.
+- **The Rust and Python communities**, whose libraries the build tool, the developer kit and the emulator rely on, each under its own licence ([the full list](sdk/NOTICES-emulator.md)). [Rust](https://www.rust-lang.org) · [Python](https://www.python.org) · [QEMU](https://www.qemu.org).
+
+### Radio and messaging
+
+- **Meshtastic.** The mesh radio project PURR OS talks to, and its app icon. [meshtastic.org](https://meshtastic.org) · [the design repository](https://github.com/meshtastic/design). Meshtastic® is a registered trademark of Meshtastic LLC; its software components carry various licences, see GitHub for details.
+- **Reticulum** (Mark Qvist) and **MeshCore**, the next messaging services PURR OS plans a front end for (Messages is built so that any service that announces itself in its manifest can plug in). Not built yet. [Reticulum](https://reticulum.network) · [Mark Qvist](https://github.com/markqvist) · [MeshCore](https://github.com/meshcore-dev).
+
+### Boards
+
+- **LilyGO**, for the T-Deck Plus, the reference board. [LilyGO](https://www.lilygo.cc) · [T-Deck](https://github.com/Xinyuan-LilyGO/T-Deck).
+- **Heltec**, for the Heltec V3 node. [Heltec](https://heltec.org) · [WiFi LoRa 32 V3](https://heltec.org/project/wifi-lora-32-v3/).
+- **Waveshare**, for the ESP32-S3-ePaper-1.54 (above).
+
+### The people who helped
+
+Thank you to everyone who tested on real hardware, who reported what broke, and who shared what they knew. If that was you and you would like your name or handle here, say so and it goes in, worded as you like.
+
+### Special guest
+
+- **PocketByte.** An open-source, modular pocket computer built around the ESP32-S3, and the partner PURR OS has been working with: a QEMU board configuration and a branded PURR OS image for their hardware, all free and open source. Pre-orders are open and the first dev kits are almost ready to ship. If you like small open hardware you can build on, have a look. [pocketbyte.co](https://pocketbyte.co) · [docs](https://docs.pocketbyte.co) · [GitHub](https://github.com/pocketbytetechnology).
