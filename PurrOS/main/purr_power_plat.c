@@ -12,10 +12,21 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "commands.h"
+#include "purr_battery.h"
 #include "purr_display.h"
+#include "purr_fs.h"
 #include "purr_kernel.h"
 #include "purr_power.h"
 #include "purr_settings.h"
+#include "sdkconfig.h"
+#if CONFIG_PURR_BOARD_COLOR_LCD
+#include "purr_lvgl.h"
+#include "purr_ui_service.h"
+#endif
+#if CONFIG_PM_ENABLE
+#include "esp_pm.h"
+#endif
 
 static const char *TAG = "power";
 
@@ -32,7 +43,8 @@ static SemaphoreHandle_t s_mu;
 static int s_started;
 static purr_power_wake_fn s_wake_hook;
 static purr_power_notify_fn s_notify_hook;
-static int s_lightsleep;                        /* power.lightsleep: stored now, acted on in plan10 phase 5 */
+static int s_lightsleep;                        /* power.lightsleep: the CPU may light-sleep when the policy allows it (apply_cpu) */
+static volatile int s_screen_on = 1;            /* what apply_screen last did */
 
 static uint32_t plat_now(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
@@ -43,6 +55,14 @@ static int user_brightness(void)
     int b = purr_settings_kv_int("display.brightness", 255);
     return b < 1 ? 255 : (b > 255 ? 255 : b);
 }
+
+#if CONFIG_PURR_BOARD_COLOR_LCD
+static void *input_rate_cb(void *arg)
+{
+    purr_lvgl_set_input_period((uint32_t)(intptr_t)arg);
+    return NULL;
+}
+#endif
 
 static void (*s_repaint)(void);
 static void (*s_screen_hook)(int on);
@@ -85,7 +105,13 @@ static void apply_screen(int on)
             d->set_brightness((uint8_t)user_brightness());
         }
     }
+#if CONFIG_PURR_BOARD_COLOR_LCD
+    /* Screen off: the UI loop and the input polling slow to 100 ms (the loop woke every 5 ms and the keyboard, touch and trackball were polled every 30 ms for nobody to see) */
+    purr_ui_service_set_idle(!on);
+    purr_ui_service_run(input_rate_cb, (void *)(intptr_t)(on ? 0 : 100), NULL);
+#endif
     purr_kbdlight_screen(on);                   /* the keys follow the screen */
+    s_screen_on = on != 0;
     ESP_LOGI(TAG, "screen %s%s", on ? "on" : "off", panel ? " (panel)" : "");
 }
 
@@ -105,10 +131,38 @@ static void plat_screen(int on)
     }
 }
 
+static int s_cpu_ok;                            /* the last decision of the policy: nothing holds the CPU awake */
+static void batlog_tick(void);                  /* the battery log, below */
+
+/* Light sleep (plan10 phase 5), behind `power.lightsleep` (off until it has been measured on a unit): when the policy says the CPU may sleep and the setting is on, the
+ * CPU scales down to the crystal and sleeps between the (now 100 ms) wakes of the UI loop; otherwise it runs flat out as before. Wi-Fi keeps its association (modem sleep)
+ * and the radio and the keyboard are noticed at the next wake. Needs CONFIG_PM_ENABLE (sdkconfig.defaults); without it only the decision is logged. */
+static void apply_cpu(void)
+{
+    int sleep = s_cpu_ok && s_lightsleep;
+#if CONFIG_PM_ENABLE
+    static int s_state = -1;
+    if (s_state != sleep) {
+        esp_pm_config_t cfg = {
+            .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+            .min_freq_mhz = sleep ? 40 : CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+            .light_sleep_enable = sleep != 0,
+        };
+        esp_err_t e = esp_pm_configure(&cfg);
+        if (e == ESP_OK) {
+            s_state = sleep;
+        }
+        ESP_LOGI(TAG, "cpu %s (%s)", sleep ? "dynamic, light sleep on" : "flat out", e == ESP_OK ? "ok" : esp_err_to_name(e));
+    }
+#else
+    ESP_LOGI(TAG, "cpu may sleep: %s%s", s_cpu_ok ? "yes" : "no", sleep ? " (this build has no power management: CONFIG_PM_ENABLE)" : (s_cpu_ok ? " (light sleep is off)" : ""));
+#endif
+}
+
 static void plat_cpu(int ok)
 {
-    /* Light sleep itself comes with the hardware phase (esp_pm); the decision is already made and logged. */
-    ESP_LOGI(TAG, "cpu may sleep: %s%s", ok ? "yes" : "no", ok && !s_lightsleep ? " (light sleep is off)" : "");
+    s_cpu_ok = ok != 0;
+    apply_cpu();
 }
 
 /* The hooks run outside the lock: they post to an app's queue and must never be able to deadlock against a
@@ -164,6 +218,7 @@ static void tick_task(void *arg)
         if (want >= 0) {
             apply_screen(want);
         }
+        batlog_tick();
         fired_t out[8];
         int n;
         lock();
@@ -177,6 +232,100 @@ static void tick_task(void *arg)
                 s_wake_hook(out[i].owner, out[i].alarm, out[i].why);
             }
         }
+    }
+}
+
+
+/* ---------------------------------------------------------------------------------- the battery log
+ * Light sleep has to be judged on a unit (plan3.md Release 1.2, W1) and there is no meter: the gauge over a fixed time. With `power batlog on` the device writes one line a minute
+ * (seconds up, percent, millivolts, screen on or off, light sleep on or off) to /etc/batlog.csv (kept every five minutes and when it is turned off), so a run on the battery,
+ * with no cable to a computer, can be read afterwards with `power batlog show`. The percent is a voltage model and coarse: only large differences count. */
+#define BAT_MAX 720                              /* twelve hours */
+typedef struct {
+    uint32_t up_s;
+    int16_t pct;
+    uint16_t mv;
+    uint8_t screen, ls;
+} bat_row_t;
+static bat_row_t *s_bat;
+static int s_bat_n, s_bat_on;
+static uint32_t s_bat_next_ms;
+#define BAT_FILE "/etc/batlog.csv"
+
+static void batlog_save(void)
+{
+    purr_fs_t *fs = purr_login_fs();
+    if (fs == NULL || !purr_fs_mounted(fs) || s_bat == NULL) {
+        return;
+    }
+    char *out = malloc((size_t)s_bat_n * 32 + 64);
+    if (out == NULL) {
+        return;
+    }
+    int n = snprintf(out, 64, "up_s,percent,mv,screen,lightsleep\n");
+    for (int i = 0; i < s_bat_n; i++) {
+        n += snprintf(out + n, 32, "%u,%d,%u,%u,%u\n", (unsigned)s_bat[i].up_s, s_bat[i].pct, s_bat[i].mv, s_bat[i].screen, s_bat[i].ls);
+    }
+    purr_fs_write(fs, BAT_FILE, out, (uint32_t)n);
+    free(out);
+}
+
+static void batlog_tick(void)
+{
+    if (!s_bat_on) {
+        return;
+    }
+    uint32_t now = plat_now();
+    if ((int32_t)(now - s_bat_next_ms) < 0 || s_bat == NULL) {
+        return;
+    }
+    s_bat_next_ms = now + 60000;
+    int pct = -1, mv = 0;
+    if (!purr_battery_get(&pct, &mv)) {
+        pct = -1;
+        mv = 0;
+    }
+    if (s_bat_n < BAT_MAX) {
+        s_bat[s_bat_n++] = (bat_row_t){.up_s = now / 1000, .pct = (int16_t)pct, .mv = (uint16_t)mv, .screen = (uint8_t)s_screen_on, .ls = (uint8_t)(s_cpu_ok && s_lightsleep)};
+        if (s_bat_n % 5 == 0) {
+            batlog_save();
+        }
+    }
+}
+
+static void batlog_set(int on)
+{
+    if (on && !s_bat_on) {
+        if (s_bat == NULL) {
+            s_bat = malloc(BAT_MAX * sizeof(bat_row_t));
+        }
+        if (s_bat == NULL) {
+            return;
+        }
+        s_bat_n = 0;
+        s_bat_next_ms = plat_now();                  /* the first line at once */
+    } else if (!on && s_bat_on) {
+        batlog_save();
+    }
+    s_bat_on = on;
+}
+
+static void batlog_show(purr_cli_t *cli)
+{
+    purr_cli_printf(cli, "battery log: %s, %d line(s)\n", s_bat_on ? "on" : "off", s_bat_n);
+    if (s_bat_n < 1) {
+        return;
+    }
+    int step = s_bat_n > 20 ? s_bat_n / 20 : 1;
+    for (int i = 0; i < s_bat_n; i += step) {
+        purr_cli_printf(cli, "  %5u min  %3d%%  %u mV  screen %s  light sleep %s\n", (unsigned)((s_bat[i].up_s - s_bat[0].up_s) / 60), s_bat[i].pct, s_bat[i].mv,
+                        s_bat[i].screen ? "on" : "off", s_bat[i].ls ? "on" : "off");
+    }
+    const bat_row_t *a = &s_bat[0], *z = &s_bat[s_bat_n - 1];
+    uint32_t mins = (z->up_s - a->up_s) / 60;
+    if (mins > 0 && a->pct >= 0 && z->pct >= 0) {
+        purr_cli_printf(cli, "from %d%% to %d%% in %u min: %d.%d%% an hour (a voltage model: only big differences count)\n", a->pct, z->pct, (unsigned)mins,
+                        (int)((a->pct - z->pct) * 60 / (int)mins), (int)(((a->pct - z->pct) * 600 / (int)mins) % 10));
     }
 }
 
@@ -227,6 +376,7 @@ static int light_set(const char *v, char *e, size_t c)
         return -1;
     }
     s_lightsleep = on;
+    apply_cpu();
     return purr_settings_kv_set("power.lightsleep", on ? "1" : "0") == 0 ? 0 : (snprintf(e, c, "could not save"), -1);
 }
 
@@ -390,8 +540,23 @@ int purr_power_cmd(purr_cli_t *cli, int argc, char **argv)
         }
         return 0;
     }
+    if (argc >= 2 && strcmp(argv[1], "batlog") == 0) {
+        if (argc >= 3 && strcmp(argv[2], "show") != 0) {
+            int on;
+            if (strcmp(argv[2], "clear") == 0) {
+                s_bat_n = 0;
+            } else if (purr_settings_parse_bool(argv[2], &on) == 0) {
+                batlog_set(on);
+            } else {
+                purr_cli_printf(cli, "usage: power batlog [on|off|show|clear]\n");
+                return 1;
+            }
+        }
+        batlog_show(cli);
+        return 0;
+    }
     if (argc >= 2) {
-        purr_cli_printf(cli, "usage: power [screen on|off | timeout <seconds|never>]\n");
+        purr_cli_printf(cli, "usage: power [screen on|off | timeout <seconds|never> | batlog on|off|show|clear]\n");
         return 1;
     }
     purr_power_sys_status(buf, sizeof(buf));

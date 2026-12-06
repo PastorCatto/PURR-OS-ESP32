@@ -60,3 +60,8 @@ CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 # recovered from instead of a device that has to be power-cycled.
 # CONFIG_LV_USE_ASSERT_NULL is not set
 # CONFIG_LV_USE_ASSERT_MALLOC is not set
+
+# Power management (plan10 phase 5, plan3.md Release 1.2 W1): the CPU can scale and light-sleep when the power policy allows it AND the setting power.lightsleep is on (off by default
+# until it has been measured). Without a call to esp_pm_configure() nothing changes.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
