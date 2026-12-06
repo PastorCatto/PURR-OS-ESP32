@@ -71,7 +71,7 @@ PROXIMITY_DIR = os.path.join(os.path.dirname(os.path.dirname(HERE)), "Modules", 
 
 
 def module_flags(kflags):
-    return ["-I" + PROXIMITY_DIR] + ["-O2", "-std=gnu11", "-ffreestanding", "-fno-builtin", "-mlongcalls", "-mtext-section-literals", "-ffunction-sections", "-fdata-sections",
+    return ["-I" + PROXIMITY_DIR] + ["-DPURR_SHELL_MODULE_BUILD=1", "-O2", "-std=gnu11", "-ffreestanding", "-fno-builtin", "-mlongcalls", "-mtext-section-literals", "-ffunction-sections", "-fdata-sections",
             "-fno-tree-loop-distribute-patterns", "-Wall", "-Wno-unused-parameter", "-Wno-sign-compare", "-Wno-unused-function", "-Wno-unused-variable"] + kflags
 
 

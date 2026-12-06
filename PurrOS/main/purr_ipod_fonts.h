@@ -7,7 +7,7 @@
 
 #include "lvgl.h"
 
-#if defined(CONFIG_PURR_SHELL_IPOD) && CONFIG_PURR_SHELL_IPOD
+#if defined(CONFIG_PURR_SHELL_IPOD) && CONFIG_PURR_SHELL_IPOD && !defined(PURR_SHELL_MODULE_BUILD)
 extern const lv_font_t ipod_font_bold_14;      /* row text */
 extern const lv_font_t ipod_font_bold_12;      /* title strip, section strips */
 extern const lv_font_t ipod_font_reg_12;      /* body text, a text box */
