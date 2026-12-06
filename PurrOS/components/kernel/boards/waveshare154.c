@@ -14,6 +14,8 @@
  */
 #include <stddef.h>
 
+#include "sdkconfig.h"                      /* CONFIG_PURR_EPD_FAST below: without this include the option is silently undefined here (the first flash on the board found the bus already opened by the kernel) */
+
 #include "purr_board.h"
 #include "purr_driver.h"
 
