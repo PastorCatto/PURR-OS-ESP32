@@ -13,7 +13,12 @@ set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
 # something to force through now.
 if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     # boards without a colour screen: the hooks of the shell/UI/Store the shared code still names (purr_headless.c)
-    list(APPEND main_srcs "purr_headless.c" "purr_link.c" "purr_node_setup.c" "purr_node_term.c" "purr_node_views.c" "purr_node_views_ui.c" "../../Modules/vdisplay/purr_rdview.c" "../../Modules/vdisplay/purr_rdterm.c" "purr_node_logo.c" "../../Modules/proximity/purr_px_setup.c")
+    list(APPEND main_srcs "purr_headless.c" "purr_link.c")
+    # the node side (remote setup, the terminal and the pages a node serves) is for the server-class device only (the Heltec: CONFIG_PURR_NODE_SERVICE_SESSION); the Waveshare e-paper board
+    # has no colour screen either, but it is not a node
+    if(CONFIG_PURR_NODE_SERVICE_SESSION)
+        list(APPEND main_srcs "purr_node_setup.c" "purr_node_term.c" "purr_node_views.c" "purr_node_views_ui.c" "../../Modules/vdisplay/purr_rdview.c" "../../Modules/vdisplay/purr_rdterm.c" "purr_node_logo.c" "../../Modules/proximity/purr_px_setup.c")
+    endif()
 endif()
 if(CONFIG_PURR_BOARD_COLOR_LCD)
     list(APPEND main_srcs "purr_node_views.c" "purr_node_views_ui.c" "purr_catrt_msg.c" "purr_catrt_link.c" "purr_catrt_settings.c" "purr_notify.c" "purr_lvgl.c" "purr_ui_config.c" "purr_ui_assets.c" "purr_ui_service.c"

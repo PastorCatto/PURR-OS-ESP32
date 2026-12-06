@@ -42,4 +42,16 @@ int purr_repo_dev_discover(purr_repo_server_t *out, int max, int wait_ms) { (voi
 int purr_repo_dev_last(purr_repo_server_t *out) { (void)out; return -1; }
 void purr_repo_dev_remember(const purr_repo_server_t *s) { (void)s; }
 
+#if !CONFIG_PURR_NODE_SERVICE_SESSION
+/* A board with no colour screen that is not a node (the Waveshare e-paper board): the node side (purr_node_logo.c, purr_node_setup.c: the Heltec's OLED status page and the remote
+ * setup channel) is not compiled, and the shared code's calls to it do nothing. */
+void purr_node_logo(int progress, const char *line)
+{
+    (void)progress;
+    (void)line;
+}
+void purr_node_setup_poll(void) {}
+int purr_node_console_on;                 /* set by the link pump when a node's terminal opens; nothing reads it here */
+#endif
+
 #endif

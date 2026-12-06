@@ -4938,7 +4938,9 @@ static int cmd_node(purr_cli_t *cli, int argc, char **argv)
     purr_cli_printf(cli, "up %ld:%02ld:%02ld\n", up / 3600, (up / 60) % 60, up % 60);
     purr_cli_printf(cli, "memory: %u KB free, largest block %u KB\n", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
                     (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+#if CONFIG_PURR_NODE_SERVICE_SESSION
     purr_cli_printf(cli, "set up: %s\n", purr_login_node_is_set_up() ? "yes" : "no (setup mode)");
+#endif
     purr_cli_printf(cli, "meshtastic: %s\n", v[0] == '1' ? "on" : "off");
     return 0;
 }
