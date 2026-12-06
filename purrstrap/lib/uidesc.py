@@ -18,7 +18,7 @@ HDR = 16
 REC = 30
 NONE = 0xFFFF
 MAX_SCREENS = 32
-KINDS = {"list": 1, "detail": 2, "compose": 3}
+KINDS = {"list": 1, "detail": 2, "compose": 3, "chat": 4}
 # the twelve string fields of a screen record, in the order the reader expects them
 FIELDS = ("title", "source", "row_title", "row_sub", "row_badge", "row_icon", "row_value", "tap", "actions", "send", "hint", "back", "links")
 # The accent names a screen may ask for (`accent = "Teal"`): the order of the shell's accent table (purr_w10m_theme.c), stored in the record's flags byte as index + 1 (0 = the system accent).
@@ -88,7 +88,7 @@ def check_profile(views, actions, doc, profile):
             continue
         src = s.get("source")
         fields = set()
-        if kind in ("list", "detail"):
+        if kind in ("list", "detail", "chat"):
             if src is None:
                 errs.append("%s: a %s screen needs a source (a view)" % (where, kind))
             elif src.split("?")[0] not in views:

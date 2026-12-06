@@ -6,6 +6,7 @@ row_title = "{name}"
 row_sub = "{sub}"
 row_value = "{when}"
 tap = "open:detail?id={id}"
+links = ["Chat demo|open:chat"]
 
 [screen.detail]
 kind = "detail"
@@ -18,3 +19,13 @@ kind = "compose"
 title = "Add a note"
 hint = "A note"
 send = "note"
+
+[screen.chat]
+kind = "chat"
+title = "Alex"
+source = "chat"
+row_title = "{text}"
+row_sub = "{link}"
+row_badge = "{mine}"
+row_value = "{when}"
+back = "View demo"

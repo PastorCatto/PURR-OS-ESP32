@@ -25,6 +25,7 @@ extern "C" {
 #define PURR_UID_LIST     1                  /* rows from a view */
 #define PURR_UID_DETAIL   2                  /* one record, field by field */
 #define PURR_UID_COMPOSE  3                  /* a text entry and a send action */
+#define PURR_UID_CHAT     4                  /* rows from a view painted as message bubbles: row_title the text, row_badge "1" for a sent one, row_sub the link (its colour), row_value the time; a shell without bubbles paints it as a list */
 
 #define PURR_UID_OK        0
 #define PURR_UID_E_SHORT  -1

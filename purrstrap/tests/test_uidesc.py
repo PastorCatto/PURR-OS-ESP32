@@ -48,6 +48,13 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(problems(DEFAULT.replace("open:thread?thread={id}", "{id}")), "")
         self.assertIn("which the view does not give", problems(DEFAULT.replace("open:thread?thread={id}", "{nope}")))
 
+    def test_a_chat_screen_is_a_list_painted_as_bubbles(self):
+        chat = DEFAULT.replace('[screen.home]', '[screen.zero]\nkind = "chat"\nsource = "threads"\nrow_title = "{last}"\nrow_badge = "{unread}"\nrow_sub = "{name}"\n\n[screen.home]')
+        blob = uidesc.compile_project(VIEWS, {"p": chat})["p"]
+        kinds = [blob[uidesc.HDR + k * uidesc.REC + 2] for k in range(struct.unpack_from("<H", blob, 6)[0])]
+        self.assertIn(4, kinds)
+        self.assertIn("needs a source", problems(chat.replace('kind = "chat"\nsource = "threads"', 'kind = "chat"')))
+
     def test_home_is_the_first_screen(self):
         blob = uidesc.compile_project(VIEWS, {"p": DEFAULT.replace("[screen.home]", "[screen.zero]\nkind = \"compose\"\nsend = \"send\"\n\n[screen.home]")})["p"]
         n, soff = struct.unpack_from("<HI", blob, 6)[0], struct.unpack_from("<I", blob, 8)[0]

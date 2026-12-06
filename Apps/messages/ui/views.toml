@@ -5,7 +5,7 @@ fields = ["id", "name", "last", "unread", "when", "avatar"]
 
 [view.messages]
 args = ["thread"]
-fields = ["id", "from", "text", "when", "mine", "state"]
+fields = ["id", "from", "text", "when", "mine", "state", "link"]
 
 [view.message]
 args = ["thread", "id"]

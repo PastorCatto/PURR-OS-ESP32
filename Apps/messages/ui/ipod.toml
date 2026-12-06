@@ -12,10 +12,12 @@ tap = "open:thread?thread={id}"
 links = ["New message|open:people"]
 
 [screen.thread]
-kind = "list"
+kind = "chat"
 title = "Conversation"
 source = "messages"
-row_title = "{from}: {text}"
+row_title = "{text}"
+row_sub = "{link}"
+row_badge = "{mine}"
 row_value = "{when}"
 tap = "open:msg?thread={thread}&id={id}"
 links = ["Write|open:compose?thread={thread}"]

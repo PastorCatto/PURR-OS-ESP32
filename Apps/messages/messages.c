@@ -214,7 +214,9 @@ NO_OPT static int view_messages_row(const char *args, int index, char *out, uint
     num[0] = '\0';
     append_num(num, m->id, sizeof(num));
     line(out, (int)cap, "id", num);
-    line(out, (int)cap, "from", m->dir == PURR_MSGCC_OUT ? "Me" : (find_thread(th, &t) && (t.name[0] || t.peer[0]) ? (t.name[0] ? t.name : t.peer) : "Them"));
+    int have = find_thread(th, &t);
+    line(out, (int)cap, "from", m->dir == PURR_MSGCC_OUT ? "Me" : (have && (t.name[0] || t.peer[0]) ? (t.name[0] ? t.name : t.peer) : "Them"));
+    line(out, (int)cap, "link", have ? t.service : "");
     line(out, (int)cap, "text", m->text);
     fmt_time(m->time, when, sizeof(when));
     line(out, (int)cap, "when", when);

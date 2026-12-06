@@ -7,3 +7,6 @@ fields = ["id", "name", "sub", "when", "owner"]
 
 [action.note]
 args = ["text"]
+
+[view.chat]
+fields = ["id", "text", "mine", "when", "link", "state"]

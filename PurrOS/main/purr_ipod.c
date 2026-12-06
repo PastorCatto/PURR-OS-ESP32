@@ -1913,6 +1913,7 @@ static void reset_colours_clicked(lv_event_t *e)
 /* ---- colours: a free colour for the whole system, and one per app ---- */
 
 static char s_colour_app[PURR_APP_NAME_LEN];             /* "": the palette sets the system colour; else the colour of this app */
+static int s_colour_link = -1;                       /* the messaging link whose colour the palette page is picking, or -1 */
 
 static void appcolour_key(const char *app, char *key, size_t cap) { snprintf(key, cap, "ui.appcolour.%s", app); }
 
@@ -1946,7 +1947,9 @@ static void app_accent_set(int screen_flags)             /* on the UI task, befo
 static void palette_clicked(lv_event_t *e)
 {
     uint32_t rgb = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    if (s_colour_app[0] != '\0') {
+    if (s_colour_link >= 0) {
+        purr_theme_set_link_color(s_colour_link, rgb);
+    } else if (s_colour_app[0] != '\0') {
         char key[64], v[12];
         appcolour_key(s_colour_app, key, sizeof(key));
         snprintf(v, sizeof(v), "%06X", (unsigned)rgb);
@@ -1998,14 +2001,17 @@ static void show_custom_colour(void)
 {
     poll_stop();
     char nm[PURR_APP_NAME_LEN];
-    page_begin(s_colour_app[0] ? shown(s_colour_app, nm, sizeof(nm)) : "Custom colour", disp_w());
+    page_begin(s_colour_link >= 0 ? purr_theme_link_name(s_colour_link) : (s_colour_app[0] ? shown(s_colour_app, nm, sizeof(nm)) : "Custom colour"), disp_w());
     uint32_t have = 0;
-    int has = s_colour_app[0] ? appcolour_get(s_colour_app, &have) : purr_theme_accent() == purr_theme_accent_count() - 1;
-    if (!s_colour_app[0] && has) {
+    int has = s_colour_link >= 0 ? 1 : (s_colour_app[0] ? appcolour_get(s_colour_app, &have) : purr_theme_accent() == purr_theme_accent_count() - 1);
+    if (s_colour_link >= 0) {
+        have = purr_theme_link_rgb(s_colour_link);
+    }
+    if (s_colour_link < 0 && !s_colour_app[0] && has) {
         have = purr_theme_accent_at(purr_theme_accent_count() - 1)->color;
     }
     static const struct { uint8_t s, v; } k_tone[3] = {{45, 100}, {90, 85}, {100, 60}};
-    add_strip(s_colour_app[0] ? "Pick a colour for this app" : "Pick any colour");
+    add_strip(s_colour_link >= 0 ? "Pick a colour for these messages" : (s_colour_app[0] ? "Pick a colour for this app" : "Pick any colour"));
     for (int t = 0; t < 3; t++) {
         uint32_t cols[8];
         for (int h = 0; h < 8; h++) {
@@ -2019,7 +2025,7 @@ static void show_custom_colour(void)
         greys[g] = ((uint32_t)l << 16) | ((uint32_t)l << 8) | l;
     }
     palette_row(greys, 8, have, has);
-    if (s_colour_app[0]) {
+    if (s_colour_app[0] && s_colour_link < 0) {
         add_row("Use the system accent", NULL, 0, use_system_clicked, NULL);
     }
     focus_first();
@@ -2029,7 +2035,33 @@ static void custom_colour_clicked(lv_event_t *e)
 {
     (void)e;
     s_colour_app[0] = '\0';
+    s_colour_link = -1;
     go(show_custom_colour);
+}
+
+static void show_msgcolours(void);
+static void msgcolours_clicked(lv_event_t *e) { (void)e; go(show_msgcolours); }
+static void link_colour_clicked(lv_event_t *e)
+{
+    s_colour_app[0] = '\0';
+    s_colour_link = (int)(intptr_t)lv_event_get_user_data(e);
+    go(show_custom_colour);
+}
+
+/* The colour of a sent message is the colour of the link it travels on; each can be changed here. */
+static void show_msgcolours(void)
+{
+    poll_stop();
+    s_colour_link = -1;
+    page_begin("Message colours", disp_w());
+    add_strip("A sent message takes its link's colour");
+    for (int i = 0; i < purr_theme_link_count(); i++) {
+        char hex[12];
+        snprintf(hex, sizeof(hex), "#%06X", (unsigned)purr_theme_link_rgb(i));
+        lv_obj_t *r = add_row(purr_theme_link_name(i), hex, 1, link_colour_clicked, (void *)(intptr_t)i);
+        (void)r;
+    }
+    focus_first();
 }
 
 static void app_colour_clicked(lv_event_t *e)
@@ -2039,6 +2071,7 @@ static void app_colour_clicked(lv_event_t *e)
         return;
     }
     snprintf(s_colour_app, sizeof(s_colour_app), "%s", s_app_names[i]);
+    s_colour_link = -1;
     go(show_custom_colour);
 }
 
@@ -2056,6 +2089,7 @@ static void show_colours(void)
         uint32_t own;
         add_row(shown(s_app_names[i], nm, sizeof(nm)), appcolour_get(s_app_names[i], &own) ? "Its own colour" : "System accent", 1, app_colour_clicked, (void *)(intptr_t)i);
     }
+    add_row("Message colours", NULL, 1, msgcolours_clicked, NULL);
     add_row("Reset all colours", NULL, 0, reset_colours_clicked, NULL);
     focus_first();
 }
@@ -2539,6 +2573,55 @@ static void ap_link_clicked(lv_event_t *e)
     }
 }
 
+
+/* A "chat" screen (PURR_UID_CHAT): the rows of its view as bubbles, the iPod look's glossy ones, coloured by the link (the user's colours, theme.link.*). A sent bubble is at the right in
+ * the link's colour, a received one at the left in grey; a small time shows when it changes; "Delivered" under the last sent one. */
+static void ap_paint_chat(const purr_uid_screen_t *s)
+{
+    int w = s_list_w;
+    int y = s_nrows * ROW_H + 6;
+    int last_mine = -1;
+    char prev_when[16] = "";
+    for (int i = 0; i < s_ap_n; i++) {
+        ap_ctx_t c = {s_ap_rec[i]};
+        char mine[8];
+        purr_uid_expand(s->row_badge, ap_field, &c, mine, sizeof(mine));
+        if (mine[0] == '1') {
+            last_mine = i;
+        }
+    }
+    for (int i = 0; i < s_ap_n; i++) {
+        ap_ctx_t c = {s_ap_rec[i]};
+        char text[96], mine[8], link[24], when[16], state[20];
+        purr_uid_expand(s->row_title, ap_field, &c, text, sizeof(text));
+        purr_uid_expand(s->row_badge, ap_field, &c, mine, sizeof(mine));
+        purr_uid_expand(s->row_sub, ap_field, &c, link, sizeof(link));
+        purr_uid_expand(s->row_value, ap_field, &c, when, sizeof(when));
+        state[0] = '\0';
+        line_get(s_ap_rec[i], '\n', "state", state, sizeof(state));
+        int out = mine[0] == '1';
+        if (when[0] != '\0' && strcmp(when, prev_when) != 0) {
+            lv_obj_t *tl = label(s_list, when, IPOD_F_SMALL, 0x8A9099);
+            lv_obj_set_pos(tl, (w - (int)strlen(when) * 5) / 2, y);
+            y += 14;
+            snprintf(prev_when, sizeof(prev_when), "%s", when);
+        }
+        lv_obj_t *b = purr_theme_bubble(s_list, text, out, purr_theme_link_color(link), w * 76 / 100);
+        lv_obj_update_layout(b);                          /* the size is read back below: LVGL has not laid the new object out yet */
+        lv_obj_set_pos(b, out ? w - lv_obj_get_width(b) - 14 : 14, y);
+        y += lv_obj_get_height(b) + 8;
+        if (i == last_mine && state[0] != '\0') {
+            lv_obj_t *sl = label(s_list, state, IPOD_F_SMALL, 0x8A9099);
+            lv_obj_set_pos(sl, w - (int)strlen(state) * 5 - 16, y - 5);
+            y += 10;
+        }
+    }
+    lv_obj_t *pad = lv_obj_create(s_list);                  /* room under the last bubble so it can scroll clear of the edge */
+    lv_obj_remove_style_all(pad);
+    lv_obj_set_size(pad, 1, 6);
+    lv_obj_set_pos(pad, 0, y);
+}
+
 static void *ap_render_cb(void *arg)
 {
     int gen = (int)(intptr_t)arg;
@@ -2569,6 +2652,11 @@ static void *ap_render_cb(void *arg)
         }
     }
     int links = s_nrows;
+    if (s.kind == PURR_UID_CHAT && s_ap_n > 0) {
+        ap_paint_chat(&s);
+        focus_first();
+        return NULL;
+    }
     for (int i = 0; i < s_ap_n; i++) {
         ap_ctx_t c = {s_ap_rec[i]};
         char title[64], value[40], badge[12], icon[32];

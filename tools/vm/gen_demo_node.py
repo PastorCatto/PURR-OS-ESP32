@@ -17,6 +17,10 @@ static const uint8_t k_desc[] = {%s};
 static const char *const k_name[4] = {"Mochi", "Biscuit", "Pixel", "Noodle"};
 static const char *const k_sub[4] = {"sleeping", "on the keyboard", "watching a bird", "asking for dinner"};
 static const char *const k_when[4] = {"now", "2m", "1h", "yesterday"};
+static const char *const k_ctext[6] = {"Did the Heltec come back up after the update?", "Yes, three hops now.", "Great. See you at the node tonight.", "I'll bring the spare antenna.", "Mina says the Reticulum link is up too.", "Nice, using it now."};
+static const char k_cmine[6] = {0, 1, 0, 1, 0, 1};
+static const char *const k_clink[6] = {"meshtastic", "meshtastic", "meshtastic", "meshtastic", "reticulum", "reticulum"};
+static const char *const k_cwhen[6] = {"13:58", "13:58", "14:02", "14:02", "14:10", "14:10"};
 
 static int d_apps(void *c, char *out, size_t cap) { (void)c; snprintf(out, cap, "demo\\nnode"); return 9; }      /* the pretend app, and the real pages of this device (purr_node_views.c) */
 static const uint8_t *d_desc(void *c, const char *app, const char *profile, uint32_t *len)
@@ -31,7 +35,7 @@ static int d_count(void *c, const char *app, const char *view, const char *args)
 {
     if (strcmp(app, "node") == 0) return purr_node_views_host()->count(c, app, view, args);
     (void)c; (void)args;
-    return strcmp(app, "demo") == 0 ? (strcmp(view, "items") == 0 ? 4 : strcmp(view, "item") == 0 ? 1 : -1) : -1;
+    return strcmp(app, "demo") == 0 ? (strcmp(view, "items") == 0 ? 4 : strcmp(view, "item") == 0 ? 1 : strcmp(view, "chat") == 0 ? 6 : -1) : -1;
 }
 static int d_row(void *c, const char *app, const char *view, const char *args, int index, char *out, size_t cap)
 {
@@ -39,6 +43,10 @@ static int d_row(void *c, const char *app, const char *view, const char *args, i
     if (strcmp(app, "node") == 0) return purr_node_views_host()->row(c, app, view, args, index, out, cap);
     (void)c;
     if (strcmp(app, "demo") != 0) return -1;
+    if (strcmp(view, "chat") == 0) {
+        if (index < 0 || index > 5) return -1;
+        return snprintf(out, cap, "text=%%s\\nmine=%%d\\nwhen=%%s\\nlink=%%s\\nstate=Delivered\\n", k_ctext[index], k_cmine[index], k_cwhen[index], k_clink[index]);
+    }
     if (strcmp(view, "item") == 0) {
         const char *p = strstr(args, "id=");
         i = p != NULL ? p[3] - '1' : -1;

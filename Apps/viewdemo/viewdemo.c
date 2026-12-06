@@ -40,6 +40,12 @@ static const char *const k_name[4] = {"Notes sync", "Backup", "Mesh relay", "Upd
 static const char *const k_sub[4] = {"ok, two minutes ago", "waiting for Wi-Fi", "three nodes heard", "nothing new"};
 static const char *const k_when[4] = {"09:41", "09:12", "08:55", "yesterday"};
 
+/* the chat demo: six messages on two links, so the bubbles show both colours */
+static const char *const k_ctext[6] = {"Did the Heltec come back up after the update?", "Yes, three hops now.", "Great. See you at the node tonight.", "I'll bring the spare antenna.", "Mina says the Reticulum link is up too.", "Nice, using it now."};
+static const char k_cmine[6] = {0, 1, 0, 1, 0, 1};
+static const char *const k_clink[6] = {"meshtastic", "meshtastic", "meshtastic", "meshtastic", "reticulum", "reticulum"};
+static const char *const k_cwhen[6] = {"13:58", "13:58", "14:02", "14:02", "14:10", "14:10"};
+
 /* "id=3&x=y" -> 3 (the number after id=), or -1 */
 NO_OPT static int arg_id(const char *args)
 {
@@ -73,6 +79,9 @@ static int on_view_count(const char *view, const char *args)
     if (same(view, "item")) {
         return 1;
     }
+    if (same(view, "chat")) {
+        return 6;
+    }
     return -1;
 }
 
@@ -80,6 +89,21 @@ NO_OPT static int on_view_row(const char *view, const char *args, int index, cha
 {
     int n = 0, i = index;
     out[0] = '\0';
+    if (same(view, "chat")) {
+        if (index < 0 || index > 5) {
+            return -1;
+        }
+        n = put(out, n, (int)cap, "text=");
+        n = put(out, n, (int)cap, k_ctext[index]);
+        n = put(out, n, (int)cap, "\nmine=");
+        n = put(out, n, (int)cap, k_cmine[index] ? "1" : "0");
+        n = put(out, n, (int)cap, "\nwhen=");
+        n = put(out, n, (int)cap, k_cwhen[index]);
+        n = put(out, n, (int)cap, "\nlink=");
+        n = put(out, n, (int)cap, k_clink[index]);
+        n = put(out, n, (int)cap, "\nstate=Delivered\n");
+        return n;
+    }
     if (same(view, "item")) {
         i = arg_id(args) - 1;
     } else if (!same(view, "items")) {
