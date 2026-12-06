@@ -23,6 +23,7 @@
 #include "purr_epd_home.h"
 #include "purr_kernel.h"
 #include "purr_net.h"
+#include "purr_settings.h"
 
 static const char *TAG = "epd_home";
 
@@ -60,7 +61,15 @@ static void status_cb(epd_home_status_t *o)
 }
 
 static int get_mode_cb(void) { return purr_epd_mode(); }
-static void set_mode_cb(int m) { purr_epd_set_mode(m); }
+/* the choice is kept in the settings store (display.epd_mode: fast, gray or standard) and read back at the next start */
+static const char *const k_mode_names[3] = {"fast", "gray", "standard"};
+static void set_mode_cb(int m)
+{
+    purr_epd_set_mode(m);
+    if (m >= 0 && m <= 2) {
+        purr_settings_kv_set("display.epd_mode", k_mode_names[m]);
+    }
+}
 static void clean_cb(void) { purr_epd_clean(); }
 static int forced_cb(void) { return purr_epd_forced_standard(); }
 
@@ -101,6 +110,14 @@ static void home_task(void *arg)
     int hold_ms = b->btn_hold_ms > 0 ? b->btn_hold_ms : 500;
     int64_t last_live = 0;
     purr_epd_set_invert(0);                       /* the home is drawn black on white */
+    char saved[12];
+    if (purr_settings_kv_get("display.epd_mode", saved, sizeof(saved)) == 0) {
+        for (int m = 0; m < 3; m++) {
+            if (strcmp(saved, k_mode_names[m]) == 0) {
+                purr_epd_set_mode(m);                 /* a start with the boot key held stays standard (the driver ignores this then) */
+            }
+        }
+    }
     epd_home_start(&s_ops);
     for (;;) {
         int64_t now = esp_timer_get_time();
