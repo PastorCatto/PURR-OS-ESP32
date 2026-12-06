@@ -53,11 +53,12 @@ The boot chain, the signed image format, recovery over Wi-Fi, the app runtime an
 
 ## Supported devices
 
-| Board | Chip, flash, PSRAM | State in 1.1 |
+| Board | Chip, flash, PSRAM | State |
 |---|---|---|
 | LilyGO T-Deck Plus (`tdeck_plus`) | ESP32-S3, 16 MB, 8 MB | The reference board. Everything in this document has been run here unless the text says otherwise. |
 | LilyGO T-Deck (`tdeck`) | ESP32-S3, 16 MB, 8 MB | The same hardware without GPS. Its configuration was brought in step with the Plus for 1.1 and a signed set is published next to the Plus set; check the plans for what has been run on a unit. |
-| Waveshare ESP32-S3-ePaper-1.54 (`waveshare154`) | ESP32-S3, 8 MB, 8 MB | Board file and a flash map v2 style partition table. The recovery loader and KittenOS compile; the full system does not link for it yet and there is no e-paper shell. Not run on a device. |
+| Waveshare ESP32-S3-ePaper-1.54 (`waveshare154`) | ESP32-S3, 8 MB, 8 MB | Board file and a flash map v3 partition table. **For 1.2** the full system links for it (it did not before) and it runs a fast e-paper driver (up to 30 updates a second, four shades; [Special thanks and credits](#special-thanks-and-credits)) with a home screen on its two buttons. Compiled and tested on the host (the drawing is rendered there); **not yet run on the board** (the fast driver is tried on the V2 board only). |
+| Heltec WiFi LoRa 32 V3 (`heltec_v3`) | ESP32-S3, 8 MB, none | A server-class node: no shell, an OLED status page, remote setup and administration over the proximity link. Ships in 1.2; see [plan9.md](plan9.md) for what has been run on the bench. |
 | CYD 2.4C | ESP32 | Named in the build tool only. No board file. |
 
 Drivers are not tied to one board. A driver file carries only the chip it was built for (ESP32-S3), and takes its pins from the board's device table, so the same signed file serves any ESP32-S3 board that lists a matching device. Drivers that talk to a board's own parts (the T-Deck keyboard controller) are labelled for those boards. Adding a board means adding data, not changing code: see [docs/19-boards.md](docs/19-boards.md).
@@ -286,6 +287,7 @@ The shell draws with LVGL 9 on the 320 by 240 display, and the keyboard and trac
 
 - **The Android-style shell** follows the look of Android 2.2 (Froyo): a launcher with a dock, a status strip with signal, Wi-Fi and battery, a notification shade, a lock screen with a slide-to-unlock control, a first-run wizard, and an app grid. Its icons come from the Android Open Source Project (see [Special thanks and credits](#special-thanks-and-credits)).
 - **The Windows 10 Mobile style shell** recreates the feel of that interface with tiles and a sign-in screen.
+- **The iPod shell** (1.2, built into the T-Deck Plus image) draws the look of an iPod: a silver title strip, plain full-width lists with the chosen row in the accent, bold Liberation Sans, a preview pane, a lock screen with an analog clock. Inside apps it uses **grouped lists** (rounded white groups with hairlines, as in iOS 6 Settings), and **Messages** shows its threads as glossy rounded bubbles coloured by the link they travel on (Meshtastic green, Reticulum purple, Wi-Fi and local blue; each colour can be changed). The theme is a table of **looks** (Windows, Android, Type, iPod): apps ask for roles (heading, row, group, button, bubble) and the look in use paints them; `settings set theme.look` chooses one.
 - **The picture pack** (icons, wallpapers) lives in its own partition and is installed by the setup wizard, so the firmware itself stays small.
 
 More: [UI/SPEC.md](UI/SPEC.md), [UI/SHELL-OPTIMIZATION.md](UI/SHELL-OPTIMIZATION.md), [plan7.md](plan7.md).

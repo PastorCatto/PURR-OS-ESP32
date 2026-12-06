@@ -1,4 +1,4 @@
-# 11. The UI stack and the three shells
+# 11. The UI stack and the shells
 
 *Current as of PURR OS 1.1 (2026-11-08).*
 
@@ -88,6 +88,16 @@ Limits: 48 widgets per app, 2048 bytes in one text area. Widgets are **handles**
 
 `purr_w10m_theme.c` holds both skins and the roles (`PURR_TH_BUTTON`, `PURR_TH_LIST_ROW`, `PURR_TH_TITLE_BAR` and the older ones). The accent defaults to Amber under Android (Froyo orange). `settings set theme.accent` works in both. Apps can draw on their own canvas but cannot restyle standard widgets (owner design, 2026-10-26).
 
+### The looks, grouped lists and bubbles (1.2)
+
+`purr_w10m_theme.c` now holds a **table of looks** (`purr_look_t`: Windows 10 Mobile, Android 2.2, Type, iPod), each a function that fills the styles of the roles. The shell that runs picks its look (`purr_theme_set_skin`, `purr_theme_set_type_look`, `purr_theme_set_wheel_look`); the user can choose another with `settings set theme.look auto|w10m|type|ipod` (Android is the skin of its own shell and cannot be chosen from another). Apps never name a look: they ask for roles and the look paints them.
+
+In the **iPod look** the shared widget helpers (`purr_w10m_widgets.c`) draw a section heading as a small capital label above a **grouped list**: the rows and switches that follow on the same parent are gathered into one rounded white card with hairlines between them and a grey chevron on rows that open something (any other widget on that parent, or another child, closes the card; no caller changed). The iPod shell's own menus stay plain full-width lists. Rows and titles are set in **Liberation Sans** (bold, bitmap renderings in `PurrOS/main/ipodfonts/`; a loadable shell falls back to Montserrat).
+
+`purr_theme_bubble()` draws a **message bubble** as a role: the iPod look draws the glossy rounded one with a tail, the other looks a flat rounded one; the colour of a sent bubble is the colour of its link (`purr_theme_link_color()`: Meshtastic green, Reticulum purple, Wi-Fi and local blue, anything else orange; the user changes each in Settings > Colours > Message colours, or `settings set theme.link.meshtastic #RRGGBB`). In a UI description a screen of kind `chat` paints its view's rows as bubbles (`row_title` the text, `row_badge` "1" for a sent message, `row_sub` the link, `row_value` the time); a shell without bubbles paints it as a list.
+
+**Not run on a device:** the grouped cards and the Message colours page were built and compiled but not seen on a screen; the chat screen was seen in the emulator.
+
 ### The Windows 10 Mobile shell
 
 Ported from an MIT-licensed reference project, laid out for 320x240 landscape and also portrait. It has a start screen of tiles from the installed apps, an app list, a pull-down control center, a lock screen, a sign-in screen and a task manager (a list with an End button, built in 1.0.16 and later). Owner decisions of 2026-10-26: the navigation bar is hidden and shows only inside apps; art stays as is until the owner swaps it. The design is original apart from the reference's layout: no Microsoft imagery is added (owner, 2026-11-01).
@@ -118,7 +128,7 @@ The VM and device builds are covered in [chapter 18](18-emulator-and-vm.md) and 
 
 ## What is not finished
 
-- **iOS-style shell:** not written (plan7: "the iOS-style shell"). The guide has a scenario for it ([SHELL-OPTIMIZATION.md](../UI/SHELL-OPTIMIZATION.md), Scenario 2).
+- **iOS-style shell:** the iPod shell (`purr_ipod.c`) is the nearest thing, and the iOS 6 bubbles and grouped lists are in the looks above; a full iOS-style shell is not written. The guide has a scenario for it ([SHELL-OPTIMIZATION.md](../UI/SHELL-OPTIMIZATION.md), Scenario 2).
 - **Live tiles:** plan7 designed a `tile` catcall; I found no tile table in `purr_catcalls.h`, and the Android shell ignores tile updates.
 - **Android drawer:** text tiles with raw app ids and no icons (found 2026-11-06). Part E of [showtime1.md](../showtime1.md) closes it.
 - **W10M parity** with the Android shell (lock-screen notifications, `bubble`, a side-list sign-in) is Part E, not started.
