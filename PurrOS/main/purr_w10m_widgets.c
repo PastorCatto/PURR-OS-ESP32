@@ -4,8 +4,85 @@
 #include "purr_w10m_theme.h"
 #include "purr_ipod_fonts.h"
 
+/* The grouped list (the iPod look inside apps, plan7.md "looks table"): a section heading (w10m_title) is a small capital label, and the rows and switches that follow it on the same
+ * parent are gathered in one rounded white card with hairlines between them. Nothing in the callers changes: any other widget on that parent closes the card, and so does a
+ * parent that has grown another child since. In the other looks none of this exists and every helper builds straight on the parent. */
+static lv_obj_t *s_grp;                 /* the card being filled */
+static lv_obj_t *s_grp_parent;
+static lv_obj_t *s_label_parent;        /* a heading just made on this parent: the next row opens a card under it */
+
+static void grp_close(lv_obj_t *parent)
+{
+    if (s_grp_parent == parent) {
+        s_grp = NULL;
+        s_grp_parent = NULL;
+    }
+    if (s_label_parent == parent) {
+        s_label_parent = NULL;
+    }
+}
+
+/* Where a row goes: the card, or the parent itself. *in_card says which; *first is set for the first row of a card. */
+static lv_obj_t *grp_for(lv_obj_t *parent, int *in_card, int *first)
+{
+    *in_card = 0;
+    *first = 0;
+    if (!purr_theme_wheel_look()) {
+        return parent;
+    }
+    uint32_t n = lv_obj_get_child_count(parent);
+    lv_obj_t *last = n > 0 ? lv_obj_get_child(parent, (int32_t)n - 1) : NULL;
+    if (s_grp != NULL && s_grp_parent == parent && last == s_grp) {
+        *in_card = 1;
+        return s_grp;
+    }
+    if (s_label_parent == parent && last != NULL) {
+        lv_obj_t *card = lv_obj_create(parent);
+        lv_obj_remove_style_all(card);
+        lv_obj_set_width(card, LV_PCT(100));
+        lv_obj_set_height(card, LV_SIZE_CONTENT);
+        lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_bg_color(card, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(card, 8, 0);
+        lv_obj_set_style_border_width(card, 1, 0);
+        lv_obj_set_style_border_color(card, lv_color_hex(0xB6BCC6), 0);
+        lv_obj_set_style_clip_corner(card, true, 0);
+        lv_obj_set_style_pad_all(card, 0, 0);
+        lv_obj_set_style_pad_row(card, 0, 0);
+        s_grp = card;
+        s_grp_parent = parent;
+        s_label_parent = NULL;
+        *in_card = 1;
+        *first = 1;
+        return card;
+    }
+    return parent;                      /* a row on its own: white, edge to edge */
+}
+
+/* The look of a row in the iPod look: inside a card a hairline above every row but the first; on its own a white bar with a hairline below. */
+static void grp_row_look(lv_obj_t *row, int in_card, int first)
+{
+    if (!purr_theme_wheel_look()) {
+        return;
+    }
+    if (in_card) {
+        if (!first) {
+            lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
+            lv_obj_set_style_border_width(row, 1, 0);
+            lv_obj_set_style_border_color(row, lv_color_hex(0xDCDFE4), 0);
+        }
+    } else {
+        lv_obj_set_style_bg_color(row, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+        purr_theme_row_divider(row);
+    }
+}
+
 lv_obj_t *w10m_text(lv_obj_t *parent, const char *text)
 {
+    grp_close(parent);
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_font(l, purr_theme_wheel_look() ? IPOD_F_ROW : &lv_font_montserrat_14, 0);
@@ -15,6 +92,7 @@ lv_obj_t *w10m_text(lv_obj_t *parent, const char *text)
 
 lv_obj_t *w10m_dim(lv_obj_t *parent, const char *text)
 {
+    grp_close(parent);
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
@@ -29,19 +107,22 @@ lv_obj_t *w10m_title(lv_obj_t *parent, const char *text)
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_16, 0);
-    if (purr_theme_wheel_look()) {                      /* the iPod look: a section heading is a light grey strip across the page, bold small text on it */
+    grp_close(parent);
+    if (purr_theme_wheel_look()) {                      /* the iPod look: a small capital label above a card (the rows that follow) */
+        char up[96];
+        size_t i = 0;
+        for (; text[i] != '\0' && i + 1 < sizeof(up); i++) {
+            up[i] = (char)((text[i] >= 'a' && text[i] <= 'z') ? text[i] - 32 : text[i]);
+        }
+        up[i] = '\0';
+        lv_label_set_text(l, up);
         lv_obj_set_style_text_font(l, IPOD_F_TITLE, 0);
         lv_obj_set_width(l, LV_PCT(100));
-        lv_obj_set_style_text_color(l, lv_color_hex(0x4A515D), 0);
-        lv_obj_set_style_bg_color(l, lv_color_hex(0xE6E9EE), 0);
-        lv_obj_set_style_bg_grad_color(l, lv_color_hex(0xC9CED7), 0);
-        lv_obj_set_style_bg_grad_dir(l, LV_GRAD_DIR_VER, 0);
-        lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
-        lv_obj_set_style_pad_hor(l, 8, 0);
-        lv_obj_set_style_pad_ver(l, 2, 0);
-        lv_obj_set_style_border_side(l, LV_BORDER_SIDE_BOTTOM, 0);
-        lv_obj_set_style_border_width(l, 1, 0);
-        lv_obj_set_style_border_color(l, lv_color_hex(0xAEB4BE), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(0x6B727C), 0);
+        lv_obj_set_style_pad_left(l, 10, 0);
+        lv_obj_set_style_pad_top(l, 8, 0);
+        lv_obj_set_style_pad_bottom(l, 3, 0);
+        s_label_parent = parent;
         return l;
     }
     if (purr_theme_type_look()) {                       /* ink, spaced, with a short rule in the accent under it (the accent as text may not read on paper) */
@@ -59,6 +140,7 @@ lv_obj_t *w10m_title(lv_obj_t *parent, const char *text)
 
 void w10m_space(lv_obj_t *parent, int h)
 {
+    grp_close(parent);
     lv_obj_t *s = lv_obj_create(parent);
     lv_obj_remove_style_all(s);
     lv_obj_set_size(s, 1, h);
@@ -66,15 +148,22 @@ void w10m_space(lv_obj_t *parent, int h)
 
 lv_obj_t *w10m_switch(lv_obj_t *parent, const char *text, int on, lv_event_cb_t cb)
 {
-    lv_obj_t *row = lv_obj_create(parent);
+    int wheel = purr_theme_wheel_look(), in_card, first;
+    lv_obj_t *cont = grp_for(parent, &in_card, &first);
+    lv_obj_t *row = lv_obj_create(cont);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, LV_PCT(100), purr_theme_wheel_look() ? 30 : (purr_theme_type_look() ? 36 : 30));
-    purr_theme_row_divider(row);
+    lv_obj_set_size(row, LV_PCT(100), wheel ? 32 : (purr_theme_type_look() ? 36 : 30));
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    if (wheel) {
+        grp_row_look(row, in_card, first);
+    } else {
+        purr_theme_row_divider(row);
+    }
     lv_obj_t *l = w10m_text(row, text);
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, wheel ? 10 : 0, 0);
     lv_obj_t *sw = lv_switch_create(row);
     lv_obj_set_size(sw, 44, 22);
-    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, wheel ? -10 : 0, 0);
     if (on) {
         lv_obj_add_state(sw, LV_STATE_CHECKED);
     }
@@ -84,6 +173,7 @@ lv_obj_t *w10m_switch(lv_obj_t *parent, const char *text, int on, lv_event_cb_t 
 
 lv_obj_t *w10m_slider(lv_obj_t *parent, int value, int min, int max, lv_event_code_t when, lv_event_cb_t cb)
 {
+    grp_close(parent);
     lv_obj_t *sl = lv_slider_create(parent);
     lv_obj_set_width(sl, LV_PCT(92));
     lv_obj_set_height(sl, 8);
@@ -96,6 +186,7 @@ lv_obj_t *w10m_slider(lv_obj_t *parent, int value, int min, int max, lv_event_co
 
 lv_obj_t *w10m_dropdown(lv_obj_t *parent, const char *options, int selected, int width, lv_event_cb_t cb)
 {
+    grp_close(parent);
     lv_obj_t *dd = lv_dropdown_create(parent);
     lv_dropdown_set_options(dd, options);
     lv_dropdown_set_selected(dd, (uint32_t)selected);
@@ -126,6 +217,7 @@ lv_obj_t *w10m_last_button(void)
 
 lv_obj_t *w10m_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *ud)
 {
+    grp_close(parent);
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_add_event_cb(b, last_button_cb, LV_EVENT_ALL, NULL);               /* so an error can be shown right under the button that failed */
     lv_obj_t *l = lv_label_create(b);
@@ -144,6 +236,7 @@ void w10m_button_text(lv_obj_t *b, const char *text)
 /* A one-line text box on the hardware keyboard; every box on a page joins the page's keypad group. */
 lv_obj_t *w10m_input(lv_obj_t *parent, lv_group_t *group, const char *placeholder, int secret)
 {
+    grp_close(parent);
     lv_obj_t *ta = lv_textarea_create(parent);
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_placeholder_text(ta, placeholder);
@@ -159,7 +252,9 @@ lv_obj_t *w10m_input(lv_obj_t *parent, lv_group_t *group, const char *placeholde
 /* A tappable row: title over a dim line, optional right-hand text. */
 lv_obj_t *w10m_row(lv_obj_t *parent, const char *title, const char *sub, int enabled, lv_event_cb_t cb, void *ud)
 {
-    lv_obj_t *row = lv_obj_create(parent);
+    int wheel = purr_theme_wheel_look(), in_card, first;
+    lv_obj_t *cont = grp_for(parent, &in_card, &first);
+    lv_obj_t *row = lv_obj_create(cont);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_PCT(100), 38);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -170,11 +265,10 @@ lv_obj_t *w10m_row(lv_obj_t *parent, const char *title, const char *sub, int ena
         lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, ud);
     }
     lv_obj_set_style_opa(row, enabled ? LV_OPA_COVER : LV_OPA_40, 0);
-    int wheel = purr_theme_wheel_look();
     int type = purr_theme_type_look() && !wheel;
-    if (wheel) {                                        /* the iPod look: 30 px for a name, 42 with a second line, a hairline under it, no chevron (the iPod draws it on the chosen row only) */
-        lv_obj_set_height(row, sub != NULL ? 42 : 30);
-        purr_theme_row_divider(row);
+    if (wheel) {                                        /* the iPod look: 32 px for a name, 44 with a second line; a grey chevron on a row that opens something */
+        lv_obj_set_height(row, sub != NULL ? 44 : 32);
+        grp_row_look(row, in_card, first);
     }
     if (type) {                                         /* the Type layout: taller, the title larger, a hairline under it and a chevron when it opens something */
         lv_obj_set_height(row, 46);
@@ -184,20 +278,22 @@ lv_obj_t *w10m_row(lv_obj_t *parent, const char *title, const char *sub, int ena
     if (type) {
         lv_obj_set_style_text_font(t, &lv_font_montserrat_16, 0);
     }
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, wheel ? 8 : (type ? 6 : 2), sub ? (wheel ? -8 : (type ? -9 : -8)) : 0);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, wheel ? 10 : (type ? 6 : 2), sub ? (wheel ? -9 : (type ? -9 : -8)) : 0);
     if (sub != NULL) {
         lv_obj_t *d = lv_label_create(row);
         lv_label_set_text(d, sub);
         lv_obj_set_style_text_font(d, wheel ? IPOD_F_VAL : &lv_font_montserrat_12, 0);
         purr_theme_apply(d, PURR_TH_DIM);
-        lv_obj_align(d, LV_ALIGN_LEFT_MID, wheel ? 8 : (type ? 6 : 2), wheel ? 9 : (type ? 10 : 9));
+        lv_obj_align(d, LV_ALIGN_LEFT_MID, wheel ? 10 : (type ? 6 : 2), wheel ? 10 : (type ? 10 : 9));
     }
-    if (type && cb != NULL && enabled) {
+    if ((type || (wheel && in_card)) && cb != NULL && enabled) {
         lv_obj_t *c = lv_label_create(row);
         lv_label_set_text(c, LV_SYMBOL_RIGHT);
         lv_obj_set_style_text_font(c, &lv_font_montserrat_14, 0);
-        lv_obj_align(c, LV_ALIGN_RIGHT_MID, -6, 0);
+        if (wheel) {
+            lv_obj_set_style_text_color(c, lv_color_hex(0x8A919C), 0);
+        }
+        lv_obj_align(c, LV_ALIGN_RIGHT_MID, wheel ? -10 : -6, 0);
     }
     return row;
 }
-
