@@ -3,6 +3,7 @@
  */
 #include "purr_brand.h"
 #include "purr_w10m_theme.h"
+#include "purr_ipod_fonts.h"
 
 #include "sdkconfig.h"
 
@@ -49,7 +50,7 @@ static void (*s_on_change)(void);
 /* ---------------------------------------------------------------- colours */
 
 static lv_color_t c_accent(void) { return lv_color_hex(s_accents[s_accent].color); }
-static lv_color_t c_sheet(void)   { if (s_wheel) return lv_color_hex(s_dark ? 0x1A1D22 : 0xFFFFFF); if (s_type) return lv_color_hex(s_dark ? 0x14120F : 0xF4F1EA); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x000000 : 0xFFFFFF) : (s_dark ? 0x1A1A1A : 0xF2F2F2)); }
+static lv_color_t c_sheet(void)   { if (s_wheel) return lv_color_hex(s_dark ? 0x1A1D22 : 0xE4E7ED); if (s_type) return lv_color_hex(s_dark ? 0x14120F : 0xF4F1EA); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x000000 : 0xFFFFFF) : (s_dark ? 0x1A1A1A : 0xF2F2F2)); }
 static lv_color_t c_surface(void) { if (s_wheel) return lv_color_hex(s_dark ? 0x2B2F36 : 0xE9EDF3); if (s_type) return lv_color_hex(s_dark ? 0x26231E : 0xE7E2D5); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x1E1E1E : 0xE6E6E6) : (s_dark ? 0x2B2B2B : 0xDDDDDD)); }
 static lv_color_t c_hi(void)      { if (s_wheel) return lv_color_hex(s_dark ? 0x3C4048 : 0xD9DFE9); if (s_type) return lv_color_hex(s_dark ? 0x3F3B33 : 0xCFC9BA); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x3A3A3A : 0xBDBDBD) : (s_dark ? 0x404040 : 0xC4C4C4)); }
 static lv_color_t c_text(void)    { if (s_wheel) return lv_color_hex(s_dark ? 0xF2F4F7 : 0x15171C); if (s_type) return lv_color_hex(s_dark ? 0xF4F1EA : 0x14120F); return lv_color_hex(s_dark ? 0xFFFFFF : 0x000000); }
@@ -401,8 +402,15 @@ static void fill_styles_type(void)
     lv_style_set_border_color(&s_dd_list, ink);
     lv_style_set_border_color(&s_ta, ink);
     lv_style_set_bg_color(&s_ta, s_dark ? c_surface() : (s_wheel ? lv_color_white() : lv_color_hex(0xFBF9F4)));
+}
 
-    if (s_wheel) {                                      /* the iPod look over the Type layout: rounded, glossy, one hairline, no heavy outlines */
+/* The iPod look: the Type layout's roles repainted in white, silver and the accent (the colour functions above), then the iPod's own touches: rounded, glossy, one hairline,
+ * no heavy outlines. A look is a table entry (s_looks below); this is the one the iPod Video shell and the Click Wheel shell run. */
+static void fill_styles_ipod(void)
+{
+    fill_styles_type();
+    lv_color_t acc = c_accent();
+    {
         lv_color_t hi = lv_color_lighten(acc, 70), lo = lv_color_darken(acc, 25);
         lv_style_set_radius(&s_btn, 6);
         lv_style_set_border_width(&s_btn, 1);
@@ -447,20 +455,43 @@ static void fill_styles_type(void)
     }
 }
 
+typedef struct {
+    const char *id;
+    const char *name;
+    void (*fill)(void);
+} look_t;
+
+static const look_t s_looks[PURR_LOOK_COUNT] = {
+    {"w10m", "Windows 10 Mobile", fill_styles_w10m},
+    {"android", "Android 2.2", fill_styles_android},
+    {"type", "Type", fill_styles_type},
+    {"ipod", "iPod", fill_styles_ipod},
+};
+
+purr_look_t purr_theme_look(void) { return SKIN_ANDROID ? PURR_LOOK_ANDROID : (s_wheel ? PURR_LOOK_IPOD : (s_type ? PURR_LOOK_TYPE : PURR_LOOK_W10M)); }
+const char *purr_theme_look_name(purr_look_t look) { return look >= 0 && look < PURR_LOOK_COUNT ? s_looks[look].name : ""; }
+
 static void fill_styles(void)
 {
-    if (SKIN_ANDROID) {
-        fill_styles_android();
-    } else if (s_type) {
-        fill_styles_type();
-    } else {
-        fill_styles_w10m();
+    s_looks[purr_theme_look()].fill();
+}
+
+static int s_look_user;                                 /* 0: the shell's own look; else the user's choice + 1 */
+static purr_look_t s_shell_look = PURR_LOOK_W10M;       /* what the shell asked for (set_wheel_look, set_type_look) */
+
+static void look_flags(purr_look_t look)                /* the flags every painter reads; Android is the skin and never changes here */
+{
+    s_wheel = look == PURR_LOOK_IPOD;
+    s_type = look == PURR_LOOK_IPOD || look == PURR_LOOK_TYPE;
+    if (look == PURR_LOOK_IPOD || look == PURR_LOOK_TYPE) {
+        s_dark = 0;
     }
 }
 
 void purr_theme_set_wheel_look(int on)
 {
     s_wheel = on != 0;
+    s_shell_look = s_wheel ? PURR_LOOK_IPOD : s_shell_look;
     if (s_wheel) {
         s_type = 1;                                     /* the Type layout (rows, rules, outlines) in the Click Wheel's palette */
         s_dark = 0;
@@ -471,6 +502,7 @@ void purr_theme_set_type_look(int on)
 {
     s_type = on != 0;
     s_wheel = 0;
+    s_shell_look = s_type ? PURR_LOOK_TYPE : s_shell_look;
     if (s_type) {
         s_dark = 0;                                     /* paper by default; a saved choice (load_file in purr_theme_init) overrides it */
     }
@@ -574,6 +606,34 @@ static void theme_apply_cb(lv_theme_t *th, lv_obj_t *obj)
     }
 }
 
+
+/* ---------------------------------------------------------------- messaging link colours */
+
+static struct {
+    const char *name;
+    uint32_t rgb;
+} s_link[4] = {{"Meshtastic", 0x3FB232}, {"Reticulum", 0x8A4FD0}, {"Wi-Fi and local", 0x2B86E0}, {"Other links", 0xE8921F}};
+
+int purr_theme_link_count(void) { return 4; }
+const char *purr_theme_link_name(int i) { return i >= 0 && i < 4 ? s_link[i].name : ""; }
+uint32_t purr_theme_link_rgb(int i) { return i >= 0 && i < 4 ? s_link[i].rgb : 0x808080; }
+
+static int link_index(const char *service)
+{
+    char low[24];
+    size_t n = 0;
+    for (; service != NULL && service[n] != '\0' && n + 1 < sizeof(low); n++) {
+        low[n] = (char)((service[n] >= 'A' && service[n] <= 'Z') ? service[n] + 32 : service[n]);
+    }
+    low[n] = '\0';
+    if (strstr(low, "mesh") != NULL) return 0;
+    if (strstr(low, "ret") != NULL) return 1;
+    if (strstr(low, "wifi") != NULL || strstr(low, "lan") != NULL || strstr(low, "tcp") != NULL || strstr(low, "local") != NULL || strstr(low, "ip") != NULL) return 2;
+    return 3;
+}
+
+uint32_t purr_theme_link_color(const char *service) { return s_link[link_index(service)].rgb; }
+
 /* ---------------------------------------------------------------- saving */
 
 #define SYS_FILE "/etc/theme.conf"
@@ -611,6 +671,15 @@ static void parse(char *text)
                     s_accent = i;
                 }
             }
+        } else if (strcmp(k, "look") == 0) {
+            for (int i = 0; i < PURR_LOOK_COUNT; i++) {
+                if (i != PURR_LOOK_ANDROID && strcmp(v, s_looks[i].id) == 0 && !SKIN_ANDROID) {
+                    s_look_user = i + 1;
+                    look_flags((purr_look_t)i);
+                }
+            }
+        } else if (strncmp(k, "link", 4) == 0 && k[4] >= '0' && k[4] <= '3' && k[5] == '\0') {
+            s_link[k[4] - '0'].rgb = (uint32_t)strtoul(v, NULL, 16) & 0xFFFFFF;
         } else if (strcmp(k, "base") == 0) {
             s_dark = strcmp(v, "light") != 0;
         } else if (strcmp(k, "transparency") == 0) {
@@ -628,7 +697,7 @@ static void load_file(const char *path)
     if (fs == NULL || !purr_fs_mounted(fs)) {
         return;
     }
-    char buf[192];
+    char buf[320];
     rd_t r = {buf, sizeof(buf) - 1, 0};
     if (purr_fs_read(fs, path, rd_cb, &r) < 0) {
         return;                         /* no file: the defaults stand */
@@ -664,9 +733,15 @@ static void write_file(const char *path, const char *text)
 static void save(void)
 {
     int64_t began = esp_timer_get_time();
-    char text[160];
-    snprintf(text, sizeof(text), "custom=%06X\naccent=%s\nbase=%s\ntransparency=%d\ntile_opacity=%d\n",
-             (unsigned)s_accents[N_ACCENTS - 1].color, s_accents[s_accent].name, s_dark ? "dark" : "light", s_transparency, s_tile_opa);
+    char text[320];
+    int n = snprintf(text, sizeof(text), "custom=%06X\naccent=%s\nbase=%s\ntransparency=%d\ntile_opacity=%d\n",
+                     (unsigned)s_accents[N_ACCENTS - 1].color, s_accents[s_accent].name, s_dark ? "dark" : "light", s_transparency, s_tile_opa);
+    if (s_look_user > 0) {
+        n += snprintf(text + n, sizeof(text) - (size_t)n, "look=%s\n", s_looks[s_look_user - 1].id);
+    }
+    for (int i = 0; i < 4; i++) {
+        n += snprintf(text + n, sizeof(text) - (size_t)n, "link%d=%06X\n", i, (unsigned)s_link[i].rgb);
+    }
     write_file(SYS_FILE, text);         /* the sign-in screen reads this one */
     if (s_user[0] != '\0') {
         char path[80];
@@ -695,6 +770,100 @@ void purr_theme_set_accent(int i)
         changed();
         save();
     }
+}
+
+
+int purr_theme_set_look(purr_look_t look)
+{
+    if (SKIN_ANDROID || look == PURR_LOOK_ANDROID || look < 0 || look >= PURR_LOOK_COUNT) {
+        return -1;
+    }
+    s_look_user = (int)look + 1;
+    look_flags(look);
+    changed();
+    save();
+    return 0;
+}
+
+static void look_auto(void)                              /* back to the look the shell runs */
+{
+    s_look_user = 0;
+    look_flags(s_shell_look);
+    changed();
+    save();
+}
+
+int purr_theme_set_link_color(int i, uint32_t rgb)
+{
+    if (i < 0 || i >= 4) {
+        return -1;
+    }
+    s_link[i].rgb = rgb & 0xFFFFFF;
+    changed();
+    save();
+    return 0;
+}
+
+/* A message bubble: see purr_w10m_theme.h. The iPod look draws the glossy rounded one with a tail; every other look a flat rounded one. */
+lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32_t rgb, int max_w)
+{
+    int ipod = purr_theme_look() == PURR_LOOK_IPOD;
+    const lv_font_t *font = IPOD_F_BODY;
+    lv_point_t sz;
+    lv_text_get_size(&sz, text, font, 0, 0, max_w > 40 ? max_w - 20 : 20, LV_TEXT_FLAG_NONE);
+    int bw = sz.x + 20, bh = sz.y + 12;
+    lv_color_t c = lv_color_hex(rgb);
+    lv_color_t top = mine ? lv_color_mix(lv_color_white(), c, 110) : lv_color_hex(0xFFFFFF);
+    lv_color_t bot = mine ? c : lv_color_hex(0xDADDE3);
+
+    lv_obj_t *box = lv_obj_create(parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, bw, bh);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(box, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    if (ipod) {                                          /* the tail: a small square turned 45 degrees at the bottom corner, drawn first so the bubble covers its inner half */
+        lv_obj_t *tail = lv_obj_create(box);
+        lv_obj_remove_style_all(tail);
+        lv_obj_set_size(tail, 9, 9);
+        lv_obj_set_style_bg_color(tail, bot, 0);
+        lv_obj_set_style_bg_opa(tail, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(tail, 2, 0);
+        lv_obj_set_style_transform_pivot_x(tail, 4, 0);
+        lv_obj_set_style_transform_pivot_y(tail, 4, 0);
+        lv_obj_set_style_transform_rotation(tail, mine ? 450 : -450, 0);
+        lv_obj_set_pos(tail, mine ? bw - 7 : -2, bh - 12);
+    }
+    lv_obj_t *body = lv_obj_create(box);
+    lv_obj_remove_style_all(body);
+    lv_obj_set_size(body, bw, bh);
+    lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_radius(body, ipod ? 13 : 8, 0);
+    lv_obj_set_style_bg_color(body, ipod ? top : bot, 0);
+    if (ipod) {
+        lv_obj_set_style_bg_grad_color(body, bot, 0);
+        lv_obj_set_style_bg_grad_dir(body, LV_GRAD_DIR_VER, 0);
+    }
+    lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(body, 1, 0);
+    lv_obj_set_style_border_color(body, mine ? lv_color_darken(c, 60) : lv_color_hex(0xAEB3BC), 0);
+    lv_obj_t *l = lv_label_create(body);
+    lv_label_set_text(l, text);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, sz.x + 2);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, mine ? lv_color_white() : lv_color_hex(0x1A1A1A), 0);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 9, 5);
+    if (ipod) {                                          /* the gloss: a lighter band over the top half */
+        lv_obj_t *g = lv_obj_create(body);
+        lv_obj_remove_style_all(g);
+        lv_obj_set_size(g, bw - 8, bh / 2 - 1);
+        lv_obj_set_pos(g, 3, 1);
+        lv_obj_set_style_radius(g, 11, 0);
+        lv_obj_set_style_bg_color(g, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(g, mine ? LV_OPA_20 : LV_OPA_30, 0);
+        lv_obj_clear_flag(g, LV_OBJ_FLAG_CLICKABLE);
+    }
+    return box;
 }
 
 /* The user's own colour: sets it, makes it the accent and saves it. */
@@ -805,6 +974,46 @@ static void *th_set_cb(void *arg)
         else purr_theme_set_tile_opacity(n);
         break;
     }
+    case 4: {                           /* the look: auto (the shell's own), or one by id */
+        if (strcmp(j->value, "auto") == 0) {
+            look_auto();
+            break;
+        }
+        int found = -1;
+        for (int i = 0; i < PURR_LOOK_COUNT; i++) {
+            if (strcmp(j->value, s_looks[i].id) == 0) {
+                found = i;
+            }
+        }
+        if (found < 0 || purr_theme_set_look((purr_look_t)found) != 0) {
+            snprintf(j->err, sizeof(j->err), "expected auto, w10m, type or ipod (android is the shell's own)");
+            j->rc = -1;
+        }
+        break;
+    }
+    default:                            /* 5..8: the colour of a messaging link, as #RRGGBB or an accent name */
+        if (j->what >= 5 && j->what <= 8) {
+            uint32_t rgb = 0;
+            int ok = 0;
+            if (j->value[0] == '#' && strlen(j->value) == 7) {
+                rgb = (uint32_t)strtoul(j->value + 1, NULL, 16);
+                ok = 1;
+            } else {
+                for (int i = 0; i < N_ACCENTS - 1; i++) {
+                    if (strcasecmp(j->value, s_accents[i].name) == 0) {
+                        rgb = s_accents[i].color;
+                        ok = 1;
+                    }
+                }
+            }
+            if (!ok) {
+                snprintf(j->err, sizeof(j->err), "expected #RRGGBB or a colour name");
+                j->rc = -1;
+            } else {
+                purr_theme_set_link_color(j->what - 5, rgb);
+            }
+        }
+        break;
     }
     return NULL;
 }
@@ -831,6 +1040,17 @@ static int transp_get(char *o, size_t c) { snprintf(o, c, "%s", s_transparency ?
 static int transp_set(const char *v, char *e, size_t c) { return th_set(2, v, e, c); }
 static int tileopa_get(char *o, size_t c) { snprintf(o, c, "%d", s_tile_opa); return 0; }
 static int tileopa_set(const char *v, char *e, size_t c) { return th_set(3, v, e, c); }
+static int look_get(char *o, size_t c) { snprintf(o, c, "%s", s_look_user > 0 ? s_looks[s_look_user - 1].id : "auto"); return 0; }
+static int look_set(const char *v, char *e, size_t c) { return th_set(4, v, e, c); }
+static int link_get_i(int i, char *o, size_t c) { snprintf(o, c, "#%06X", (unsigned)s_link[i].rgb); return 0; }
+static int link0_get(char *o, size_t c) { return link_get_i(0, o, c); }
+static int link1_get(char *o, size_t c) { return link_get_i(1, o, c); }
+static int link2_get(char *o, size_t c) { return link_get_i(2, o, c); }
+static int link3_get(char *o, size_t c) { return link_get_i(3, o, c); }
+static int link0_set(const char *v, char *e, size_t c) { return th_set(5, v, e, c); }
+static int link1_set(const char *v, char *e, size_t c) { return th_set(6, v, e, c); }
+static int link2_set(const char *v, char *e, size_t c) { return th_set(7, v, e, c); }
+static int link3_set(const char *v, char *e, size_t c) { return th_set(8, v, e, c); }
 
 static const purr_setting_t s_keys[] = {
     {"theme.accent", "accent colour (yours; saved per user)",
@@ -839,6 +1059,11 @@ static const purr_setting_t s_keys[] = {
     {"theme.base", "light or dark background", "dark|light", 0, base_get, base_set},
     {"theme.transparency", "see-through status bar and sheets", "on|off", 0, transp_get, transp_set},
     {"theme.tile_opacity", "how solid the start tiles are", "40-255", 0, tileopa_get, tileopa_set},
+    {"theme.look", "the look every app is painted in (auto: the shell's own)", "auto|w10m|type|ipod", 0, look_get, look_set},
+    {"theme.link.meshtastic", "colour of Meshtastic messages", "#RRGGBB or a colour name", 0, link0_get, link0_set},
+    {"theme.link.reticulum", "colour of Reticulum messages", "#RRGGBB or a colour name", 0, link1_get, link1_set},
+    {"theme.link.local", "colour of Wi-Fi and local messages", "#RRGGBB or a colour name", 0, link2_get, link2_set},
+    {"theme.link.other", "colour of messages on any other link", "#RRGGBB or a colour name", 0, link3_get, link3_set},
 };
 
 void purr_theme_init(void)

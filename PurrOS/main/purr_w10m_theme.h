@@ -111,6 +111,30 @@ void purr_theme_on_change(void (*cb)(void));
  * The sign-in screen itself uses the system file, which holds whatever was saved last. */
 void purr_theme_load_user(const char *name);
 
+/* The looks (plan7.md, "looks table"): a look is a named set of painters for the roles above; the shell that runs picks it (purr_theme_set_skin, set_type_look, set_wheel_look) and
+ * the user can choose another in Settings (theme.look). Apps ask for roles and never name a look. Android is bound to its shell's layout: it cannot be chosen from another one. */
+typedef enum {
+    PURR_LOOK_W10M,
+    PURR_LOOK_ANDROID,
+    PURR_LOOK_TYPE,
+    PURR_LOOK_IPOD,
+    PURR_LOOK_COUNT
+} purr_look_t;
+purr_look_t purr_theme_look(void);
+const char *purr_theme_look_name(purr_look_t look);
+int purr_theme_set_look(purr_look_t look);               /* the user's choice over the shell's; -1 for Android */
+
+/* The colour of a messaging link (Meshtastic green, Reticulum purple, Wi-Fi and local blue, anything else orange; the user can change each): its RGB, by the link's service name. */
+int purr_theme_link_count(void);
+const char *purr_theme_link_name(int i);
+uint32_t purr_theme_link_rgb(int i);
+uint32_t purr_theme_link_color(const char *service);
+int purr_theme_set_link_color(int i, uint32_t rgb);
+
+/* A message bubble (a role: each look draws it its own way; the iPod look is the glossy rounded one with a tail). `rgb` is the colour of a sent bubble (the link's); a received one is
+ * light grey. The text is wrapped at max_w pixels, the bubble is as small as it can be; the caller places it. UI service task only. */
+lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32_t rgb, int max_w);
+
 #ifdef __cplusplus
 }
 #endif
