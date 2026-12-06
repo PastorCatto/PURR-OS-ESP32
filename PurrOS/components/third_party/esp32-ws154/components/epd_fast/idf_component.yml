@@ -1,0 +1,7 @@
+version: "0.1.0"
+description: Display scheduler, grayscale frame planner and game viewport helpers over the ssd1681_fast driver
+license: MIT
+dependencies:
+  idf: ">=5.5"
+  ssd1681_fast:
+    path: ../ssd1681_fast

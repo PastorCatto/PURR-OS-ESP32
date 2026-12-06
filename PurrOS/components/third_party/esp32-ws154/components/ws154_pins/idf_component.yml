@@ -1,0 +1,5 @@
+version: "0.1.0"
+description: GPIO map of the Waveshare ESP32-S3-ePaper-1.54 V2 board
+license: MIT
+dependencies:
+  idf: ">=5.5"

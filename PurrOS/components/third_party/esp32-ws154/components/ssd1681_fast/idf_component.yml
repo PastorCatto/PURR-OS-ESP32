@@ -1,0 +1,5 @@
+version: "0.1.0"
+description: SSD1681 e-paper panel driver with fast partial and four-level grayscale updates for ESP32-S3
+license: MIT
+dependencies:
+  idf: ">=5.5"

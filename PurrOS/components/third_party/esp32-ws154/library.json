@@ -1,0 +1,38 @@
+{
+  "name": "esp32-ws154",
+  "version": "0.1.0",
+  "description": "SSD1681 fast e-paper driver, display scheduler and grayscale planner, plus pin map, ES8311 game audio and power helpers for the Waveshare ESP32-S3-ePaper-1.54 V2",
+  "license": "MIT",
+  "frameworks": [
+    "arduino",
+    "espidf"
+  ],
+  "platforms": [
+    "espressif32"
+  ],
+  "headers": [
+    "ssd1681_fast.h",
+    "fast_display.h",
+    "ws154_pins.h",
+    "game_audio.h",
+    "ws154_power.h"
+  ],
+  "build": {
+    "srcDir": "components",
+    "includeDir": "components/ssd1681_fast/include",
+    "flags": [
+      "-Icomponents/epd_fast/include",
+      "-Icomponents/ssd1681_fast",
+      "-Icomponents/game_audio/include",
+      "-Icomponents/ws154_pins/include",
+      "-Icomponents/ws154_power/include",
+      "-Icomponents/game_audio/vendor/esp_codec_dev/device/es8311",
+      "-Icomponents/game_audio/vendor/esp_codec_dev/device/priv_include",
+      "-Icomponents/game_audio/vendor/esp_codec_dev/device/include",
+      "-Icomponents/game_audio/vendor/esp_codec_dev/interface",
+      "-Icomponents/game_audio/vendor/esp_codec_dev/include",
+      "-O3"
+    ],
+    "extraScript": "tools/pio_extra.py"
+  }
+}

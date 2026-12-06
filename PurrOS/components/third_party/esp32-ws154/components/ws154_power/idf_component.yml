@@ -1,0 +1,7 @@
+version: "0.1.0"
+description: Sleep, USB plug detection and battery latch helpers for the Waveshare ESP32-S3-ePaper-1.54 V2
+license: MIT
+dependencies:
+  idf: ">=5.5"
+  ws154_pins:
+    path: ../ws154_pins
