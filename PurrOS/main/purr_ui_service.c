@@ -18,6 +18,7 @@
 static const char *TAG = "ui_service";
 
 #define LVGL_TICK_PERIOD_MS 5
+#define IDLE_CAP_MS         100
 #define SERVICE_QUEUE_LEN   8
 
 typedef struct {
@@ -221,6 +222,11 @@ void purr_ui_service_pause(int on)
     purr_ui_service_run(pause_cb, (void *)(intptr_t)on, NULL);
 }
 
+/* The longest the loop sleeps between two LVGL passes: 5 ms while the screen is on. While it is off (plan10, light sleep) the passes that matter still come on time (lv_timer_handler()
+ * says when the next timer is due), but nothing wakes the CPU every 5 ms for nothing. */
+static volatile uint32_t s_cap_ms = LVGL_TICK_PERIOD_MS;
+void purr_ui_service_set_idle(int idle) { s_cap_ms = idle ? IDLE_CAP_MS : LVGL_TICK_PERIOD_MS; }
+
 static void service_task(void *arg)
 {
     (void)arg;
@@ -235,8 +241,9 @@ static void service_task(void *arg)
             }
         }
         uint32_t next_ms = s_paused ? LVGL_TICK_PERIOD_MS : lv_timer_handler();
-        if (next_ms == LV_NO_TIMER_READY || next_ms > LVGL_TICK_PERIOD_MS) {
-            next_ms = LVGL_TICK_PERIOD_MS;
+        uint32_t cap = s_cap_ms;
+        if (next_ms == LV_NO_TIMER_READY || next_ms > cap) {
+            next_ms = cap;
         }
         TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(next_ms);
         /* A do/while, not a for(;;) that checks the deadline BEFORE the first receive: when

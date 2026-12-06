@@ -68,6 +68,9 @@ int purr_dpad_key(uint32_t key);
 /* Called by the UI task before each LVGL pass: checks that the pointer and keypad devices still hold their own read callbacks and, if one was overwritten
  * (a bug seen only in the emulator so far, plan7.md), logs what it found, repairs it and counts it. Returns how many times that has happened. */
 int purr_lvgl_guard(void);
+
+/* The period of LVGL's polling of the input devices in ms (0: the normal one again). UI task only. */
+void purr_lvgl_set_input_period(uint32_t ms);
 int purr_lvgl_get_rotation(void);
 
 /* A swipe up from the bottom edge of the screen (a press in the bottom 18 px that moves up 36 px) calls this on the UI task and cancels the touch, so

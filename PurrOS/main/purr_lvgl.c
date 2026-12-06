@@ -15,6 +15,7 @@
 #include "purr_power_plat.h"
 #include "purr_ui_service.h"
 #include "indev/lv_indev_private.h"
+#include "misc/lv_timer_private.h"
 
 static const char *TAG = "lvgl";
 
@@ -430,6 +431,27 @@ void purr_lvgl_demo_screen(void)
     snprintf(req.widget.text, sizeof(req.widget.text), "PURR OS\nLVGL is alive.");
     req.widget.color = PURR_UI_COLOR_UNSET;
     purr_ui_service_request(&req, NULL);
+}
+
+/* How often LVGL polls the keyboard, the touch panel and the trackball: ms > 0 sets it (the first time the normal periods are remembered), 0 puts them back. UI task only
+ * (power: while the screen is off nothing needs the 30 ms rhythm, and every poll is an I2C transaction and a wake of the CPU). */
+void purr_lvgl_set_input_period(uint32_t ms)
+{
+    static uint32_t s_normal[4];
+    static int s_n, s_saved;
+    int k = 0;
+    for (lv_indev_t *i = lv_indev_get_next(NULL); i != NULL && k < 4; i = lv_indev_get_next(i), k++) {
+        lv_timer_t *t = lv_indev_get_read_timer(i);
+        if (t == NULL) {
+            continue;
+        }
+        if (!s_saved) {
+            s_normal[k] = t->period;
+            s_n = k + 1;
+        }
+        lv_timer_set_period(t, ms != 0 ? ms : (k < s_n ? s_normal[k] : 30));
+    }
+    s_saved = 1;
 }
 
 /* The service task (purr_ui_service.c) now owns lv_timer_handler() -- these just wait for a

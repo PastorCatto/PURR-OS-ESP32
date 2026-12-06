@@ -1,13 +1,15 @@
 # 15. Power
 
-*Current as of PURR OS 1.1 (2026-11-08).*
+*Current as of the 1.2 work (2026-12-06; the changes since 1.1 are built and compiled, not run on a device).*
 
 ## Short version
 
 - One policy object decides "is the device allowed to sleep now": `purr_power.c` in CoreOS. It has no ESP-IDF code, so a host test runs it with a fake clock.
 - What works in code: **screen timeout** (default 60 s), the **panel sleeps** with the backlight, **wake locks with leases**, **alarms with wake windows**, and the **permissions** that gate them.
-- **Light sleep is not implemented.** The setting `power.lightsleep` is stored and logged and nothing else. `CONFIG_PM_ENABLE` is not turned on by this code. It needs a real T-Deck.
-- Shell command: `power` (state, locks, alarms). Settings keys: `power.screen_timeout`, `power.lightsleep`.
+- **Light sleep is implemented behind the setting `power.lightsleep` (off by default) and has not been measured.** With the setting on and the policy saying the CPU may sleep, `apply_cpu()` calls `esp_pm_configure()` (the CPU scales between the 40 MHz crystal and full speed, automatic light sleep on); otherwise it runs flat out as before. `CONFIG_PM_ENABLE` and tickless idle are now on in `sdkconfig.defaults`, which changes nothing until `esp_pm_configure()` is called. It needs a real T-Deck to judge.
+- **While the screen is off the UI loop and the input polling slow down** (1.2): the UI service loop sleeps up to 100 ms between passes (it woke every 5 ms for nothing), and LVGL polls the keyboard, touch panel and trackball every 100 ms instead of 30. A press still wakes the screen (the press that wakes it is not delivered, as before).
+- **A battery log for measuring** (no meter needed): `power batlog on` writes one line a minute (seconds up, percent, millivolts, screen, light sleep) to `/etc/batlog.csv`; run the device on its battery, unplugged, for a fixed time with the light-sleep setting off and then on, and `power batlog show` prints the drop per hour. The percent comes from a voltage model, so only large differences count.
+- Shell command: `power` (state, locks, alarms, `batlog`). Settings keys: `power.screen_timeout`, `power.lightsleep`.
 - Read [plan10.md](../plan10.md). Nothing in it has been run on a device. A VM panic after screen-off is open (see below).
 
 ## What it is for

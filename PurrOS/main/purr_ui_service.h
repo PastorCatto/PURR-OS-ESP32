@@ -75,6 +75,9 @@ void purr_ui_service_repaint(void);
 /* Stops (1) or resumes (0) LVGL drawing: a game owns the panel while it is paused. Resuming repaints everything. Callable from any task except the UI task. */
 void purr_ui_service_pause(int on);
 
+/* While the screen is off the service loop sleeps up to 100 ms between passes instead of 5 ms (1 = off/idle, 0 = on). Callable from any task. */
+void purr_ui_service_set_idle(int idle);
+
 #ifdef __cplusplus
 }
 #endif
