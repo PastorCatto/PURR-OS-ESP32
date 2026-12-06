@@ -30,7 +30,12 @@ static purr_board_t s_board = {
     .btn_hold_ms = 500,
     /* The panel is the only device on this bus: no MISO (this driver never reads back),
      * CS handled by the SPI driver itself (spics_io_num), not board-level idle-high. */
+#ifdef CONFIG_PURR_EPD_FAST
+    /* The fast driver (esp32-ws154) opens and closes the panel's SPI bus itself, so the kernel brings up no bus for this board (host 0: none). */
+    .spi = {.host = 0, .mosi = 13, .miso = PURR_PIN_NONE, .sclk = 12},
+#else
     .spi = {.host = 1 /* SPI2_HOST */, .mosi = 13, .miso = PURR_PIN_NONE, .sclk = 12},
+#endif
     /* .display/.keyboard: unused on this board (no ST7789, no I2C keyboard) -- left
      * zeroed. The registry only ever reads a device's own .cfg pointer (below), never
      * these fields directly. */

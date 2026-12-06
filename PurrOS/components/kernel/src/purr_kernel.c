@@ -727,18 +727,21 @@ esp_err_t purr_kernel_init(void)
         pin_in_pullup(b->btn_pwr_pin);
     }
 
-    spi_bus_config_t bus = {
-        .mosi_io_num = b->spi.mosi,
-        .miso_io_num = b->spi.miso,
-        .sclk_io_num = b->spi.sclk,
-        .quadwp_io_num = -1,
-        .quadhd_io_num = -1,
-        .max_transfer_sz = b->display.width * 16 * 2,
-    };
-    esp_err_t e = spi_bus_initialize((spi_host_device_t)b->spi.host, &bus, SPI_DMA_CH_AUTO);
-    if (e != ESP_OK) {
-        ESP_LOGE(TAG, "spi bus: %s", esp_err_to_name(e));
-        return e;
+    /* host 0 means the board brings up no shared bus: the Waveshare e-paper board's fast driver owns its SPI bus (boards/waveshare154.c) */
+    if (b->spi.host >= 1) {
+        spi_bus_config_t bus = {
+            .mosi_io_num = b->spi.mosi,
+            .miso_io_num = b->spi.miso,
+            .sclk_io_num = b->spi.sclk,
+            .quadwp_io_num = -1,
+            .quadhd_io_num = -1,
+            .max_transfer_sz = b->display.width * 16 * 2,
+        };
+        esp_err_t e = spi_bus_initialize((spi_host_device_t)b->spi.host, &bus, SPI_DMA_CH_AUTO);
+        if (e != ESP_OK) {
+            ESP_LOGE(TAG, "spi bus: %s", esp_err_to_name(e));
+            return e;
+        }
     }
 
     /* F-02: every device in the board profile is matched, pin-checked and probed here,

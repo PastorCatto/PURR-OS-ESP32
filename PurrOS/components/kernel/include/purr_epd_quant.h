@@ -10,12 +10,12 @@
 
 #include <stdint.h>
 
-#define PURR_EPD_W            200
-#define PURR_EPD_H            200
-#define PURR_EPD_ROW_BYTES    (PURR_EPD_W / 4)                 /* 50: the packed rows */
-#define PURR_EPD_PACKED_BYTES (PURR_EPD_ROW_BYTES * PURR_EPD_H)  /* 10000 */
-#define PURR_EPD_MONO_ROW     (PURR_EPD_W / 8)                 /* 25: the black and white rows */
-#define PURR_EPD_MONO_BYTES   (PURR_EPD_MONO_ROW * PURR_EPD_H)   /* 5000 */
+#define PURR_EPD_WIDTH        200
+#define PURR_EPD_HEIGHT       200
+#define PURR_EPD_ROW_BYTES    (PURR_EPD_WIDTH / 4)                 /* 50: the packed rows */
+#define PURR_EPD_PACKED_BYTES (PURR_EPD_ROW_BYTES * PURR_EPD_HEIGHT)  /* 10000 */
+#define PURR_EPD_MONO_ROW     (PURR_EPD_WIDTH / 8)                 /* 25: the black and white rows */
+#define PURR_EPD_MONO_BYTES   (PURR_EPD_MONO_ROW * PURR_EPD_HEIGHT)   /* 5000 */
 
 #define PURR_EPD_K 0
 #define PURR_EPD_D 1

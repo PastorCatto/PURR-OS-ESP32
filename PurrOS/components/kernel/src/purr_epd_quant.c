@@ -21,7 +21,7 @@ int purr_epd_level(uint16_t c)
 
 void purr_epd_pack_set(uint8_t *packed, int x, int y, int level)
 {
-    if ((unsigned)x >= PURR_EPD_W || (unsigned)y >= PURR_EPD_H) {
+    if ((unsigned)x >= PURR_EPD_WIDTH || (unsigned)y >= PURR_EPD_HEIGHT) {
         return;
     }
     uint8_t *b = &packed[y * PURR_EPD_ROW_BYTES + (x >> 2)];
@@ -31,7 +31,7 @@ void purr_epd_pack_set(uint8_t *packed, int x, int y, int level)
 
 int purr_epd_pack_get(const uint8_t *packed, int x, int y)
 {
-    if ((unsigned)x >= PURR_EPD_W || (unsigned)y >= PURR_EPD_H) {
+    if ((unsigned)x >= PURR_EPD_WIDTH || (unsigned)y >= PURR_EPD_HEIGHT) {
         return 3;
     }
     return (packed[y * PURR_EPD_ROW_BYTES + (x >> 2)] >> ((x & 3) * 2)) & 3;
@@ -40,8 +40,8 @@ int purr_epd_pack_get(const uint8_t *packed, int x, int y)
 int purr_epd_pack_fill(uint8_t *packed, int x, int y, int w, int h, int level)
 {
     int changed = 0;
-    for (int yy = y < 0 ? 0 : y; yy < y + h && yy < PURR_EPD_H; yy++) {
-        for (int xx = x < 0 ? 0 : x; xx < x + w && xx < PURR_EPD_W; xx++) {
+    for (int yy = y < 0 ? 0 : y; yy < y + h && yy < PURR_EPD_HEIGHT; yy++) {
+        for (int xx = x < 0 ? 0 : x; xx < x + w && xx < PURR_EPD_WIDTH; xx++) {
             if (purr_epd_pack_get(packed, xx, yy) != level) {
                 purr_epd_pack_set(packed, xx, yy, level);
                 changed = 1;
@@ -56,12 +56,12 @@ int purr_epd_pack_blit(uint8_t *packed, int x, int y, int w, int h, const uint16
     int changed = 0;
     for (int row = 0; row < h; row++) {
         int yy = y + row;
-        if ((unsigned)yy >= PURR_EPD_H) {
+        if ((unsigned)yy >= PURR_EPD_HEIGHT) {
             continue;
         }
         for (int col = 0; col < w; col++) {
             int xx = x + col;
-            if ((unsigned)xx >= PURR_EPD_W) {
+            if ((unsigned)xx >= PURR_EPD_WIDTH) {
                 continue;
             }
             int level = purr_epd_level(px[row * w + col]);
@@ -76,7 +76,7 @@ int purr_epd_pack_blit(uint8_t *packed, int x, int y, int w, int h, const uint16
 
 void purr_epd_to_mono(const uint8_t *packed, uint8_t *mono, int invert)
 {
-    for (int y = 0; y < PURR_EPD_H; y++) {
+    for (int y = 0; y < PURR_EPD_HEIGHT; y++) {
         for (int bx = 0; bx < PURR_EPD_MONO_ROW; bx++) {
             uint8_t out = 0;
             for (int k = 0; k < 8; k++) {

@@ -38,4 +38,15 @@ menu "PURR OS"
         bool
         default y if PURR_BOARD_TDECK || PURR_BOARD_TDECK_PLUS || PURR_BOARD_PLAYTIME
 
+    # The Waveshare e-paper board's fast driver (plan3.md, Release 1.2): esp32-ws154 by kuslota (MIT), vendored in components/third_party/esp32-ws154. Without it the board
+    # keeps the stock driver (epd1in54.c, one 0.3 s refresh per draw).
+    config PURR_EPD_FAST
+        bool "Fast e-paper driver (esp32-ws154): up to 30 updates a second, four shades"
+        depends on PURR_BOARD_WAVESHARE154
+        default y
+        help
+            Drives the panel with custom waveforms (the library's authors: use at your own risk; they may cause permanent image retention or panel damage; long-term
+            panel life has not been validated). Fast is the default mode, Settings > Display and the first-run setup change it, and a key held at power-up forces the
+            panel's standard refresh for that start.
+
 endmenu
