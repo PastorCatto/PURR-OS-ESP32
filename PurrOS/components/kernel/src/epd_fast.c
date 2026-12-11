@@ -44,7 +44,9 @@ static struct {
     uint8_t *frame;                 /* the black and white bitmap, DMA capable */
     SemaphoreHandle_t lock;
     TaskHandle_t task;
-    volatile int mode;              /* PURR_EPD_MODE_* */
+    volatile int mode;              /* PURR_EPD_MODE_* wanted (set from any task) */
+    int latched;                    /* the mode of the picture being presented: read once per picture, so the frame and the presenter always agree */
+    int shown_mode;                 /* the mode the panel was last initialised for (-1: not yet) */
     volatile int invert;
     volatile int dirty;
     volatile int clean;
@@ -57,7 +59,7 @@ static struct {
 
 static epd_present_mode_t mode_cb(void)
 {
-    epd_present_mode_t m = {.mode = (display_mode_t)s.mode, .dither_black = DITHER_PULSES_DEFAULT, .dither_white = DITHER_PULSES_DEFAULT};
+    epd_present_mode_t m = {.mode = (display_mode_t)s.latched, .dither_black = DITHER_PULSES_DEFAULT, .dither_white = DITHER_PULSES_DEFAULT};
     return m;
 }
 
@@ -85,6 +87,13 @@ static void present_now(void)
     xSemaphoreGive(s.lock);
 
     const int mode = s.mode;
+    s.latched = mode;
+    if (s.pres.display != NULL && s.shown_mode != mode) {
+        /* A mode change starts the panel again (power off, hardware reset, full refresh in the new mode): the controller is never left in the state the old mode's waveform
+         * put it in. Owner's test: standard to fast left chunks of the screen wrong until a reboot. */
+        epd_present_close(&s.pres);
+    }
+    s.shown_mode = mode;
     epd_present_set_gray_view(&s.pres, mode == PURR_EPD_MODE_GRAY ? s.snap : NULL, GAME_VIEW_FULL);
     if (mode == PURR_EPD_MODE_FAST) {
         game_view_convert_fast_view(s.snap, s.frame, GAME_VIEW_FULL);
@@ -275,6 +284,8 @@ int purr_epd1in54_probe(const purr_device_t *dev, const purr_board_t *board, voi
         ESP_LOGW(TAG, "the boot key is held: standard mode for this start");
     }
 
+    s.latched = s.mode;
+    s.shown_mode = s.mode;
     s.pres.config = (epd_present_config_t){.frame = s.frame, .mode = mode_cb, .on_fail = fail_cb, .log_tag = TAG};
     s.dirty = 1;                                     /* the first picture: a clean full refresh of the white screen */
     if (xTaskCreatePinnedToCore(epd_task, "epd", 6144, NULL, 5, &s.task, 1) != pdPASS) {
