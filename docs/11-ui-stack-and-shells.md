@@ -96,7 +96,9 @@ In the **iPod look** the shared widget helpers (`purr_w10m_widgets.c`) draw a se
 
 `purr_theme_bubble()` draws a **message bubble** as a role: the iPod look draws the glossy rounded one with a tail, the other looks a flat rounded one; the colour of a sent bubble is the colour of its link (`purr_theme_link_color()`: Meshtastic green, Reticulum purple, Wi-Fi and local blue, anything else orange; the user changes each in Settings > Colours > Message colours, or `settings set theme.link.meshtastic #RRGGBB`). In a UI description a screen of kind `chat` paints its view's rows as bubbles (`row_title` the text, `row_badge` "1" for a sent message, `row_sub` the link, `row_value` the time); a shell without bubbles paints it as a list.
 
-**Not run on a device:** the grouped cards and the Message colours page were built and compiled but not seen on a screen; the chat screen was seen in the emulator.
+**Rows and questions in the iPod shell (2026-12-06).** A plain row is 30 px high (the nano's pitch, measured); a list screen whose description gives a `row_sub` draws **two-line rows** (51 px: the name in bold, the second line in grey) and, when the row's `row_badge` is a non-zero count, a blue **unread dot** at the left in place of the count (white on the chosen row). The permission question ("Allow always", "Just once", "Don't allow") is drawn as the iPod's **choice sheet**: it drops from the top over the dimmed page, rows are centred on light grey with hairlines, and the safe answer, "Don't allow", is the chosen one when it opens, so a stray press refuses. The other looks keep their card. The centred dark alert for delete and install confirmations is not built yet.
+
+**Run in the emulator (T-Deck Plus VM, 2026-12-06):** the 30 px home list, the Settings pages and the choice sheet. **Not run on a device**, and the grouped cards, two-line rows and the Message colours page were not seen on a screen (the chat screen was, earlier).
 
 ### The Windows 10 Mobile shell
 
