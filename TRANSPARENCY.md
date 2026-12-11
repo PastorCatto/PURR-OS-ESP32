@@ -20,7 +20,7 @@ The README uses three words for how far a piece has got, and this report uses th
 |---|---|---|---|
 | Boot chain, signed images, recovery | run on a device | a board file and partition table exist; what has run on the board **(confirm at release)** | see `plan9.md` for what was run on the bench **(confirm at release)** |
 | The iPod shell and the shared screens | run in the emulator; the device test for 1.2 is part of the release **(confirm at release)** | compiled; the four-shade menu is shown in the host renderer first **(confirm at release)** | no screen |
-| The fast e-paper driver | not applicable | compiled on ESP-IDF 5.3.5; the first run on the panel is part of the release **(confirm at release)** | not applicable |
+| The fast e-paper driver | not applicable | run on the owner's V2 board (2026-12-06): drives the panel; a standard-to-fast switch fault is being fixed **(confirm at release)** | not applicable |
 | Light sleep and the power policy | policy host-tested; light sleep is not defaulted on until measured **(confirm at release)** | not yet | not yet |
 
 **Tried on the Waveshare V2 only.** The fast display driver has been tried on the Waveshare ESP32-S3-ePaper-1.54 **V2** only. It is on by default for that board, with the escape hatches in section 2. We cannot say how another panel revision reacts.
@@ -87,6 +87,8 @@ Collected from the git log and the plan files; each says what it did and what ha
 - **The new iPod shell's first run in the emulator showed invisible rows**, because a width was read before the layout had run; and **the back control on the lock screen returned to the home page without asking for the password**. Both were found in the shell's first emulator run, in a pre-release build, and fixed before any release: back does nothing on the lock screen.
 - **A 1.1 boot check misread** a line when the serial dump header landed inside it. Fixed with the 1.1 release.
 - **The build tool on Windows**: two compiler and path problems found when building the system from source. Fixed.
+- **The Waveshare's first flash showed a blank screen.** The board file did not include `sdkconfig.h`, so the setting that tells the kernel not to open the panel's SPI bus was undefined; the kernel opened the bus, the fast driver found it taken, failed, and the safeguard dropped to standard and then gave up. Found on the first flash (2026-12-06), fixed with the include, and the safeguard behaved as designed. A check for the same mistake in the other board files is on the list.
+- **Switching the Waveshare from standard to fast left parts of the screen wrong until a reboot** (reported from the owner's own test of the driver). A fix is built (one mode per picture, and the panel restarts on every mode change); it has not been tried on the board yet.
 - **Still open or unproven:** the signing-key revocation step (plan3); light sleep on hardware; the fast e-paper driver beyond the V2 board; the Mini on real hardware; any build that was only compiled. The plans list each with what has and has not been tried.
 
 ## 7. What is not done and what is risky
