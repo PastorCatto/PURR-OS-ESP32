@@ -17,12 +17,23 @@
 
 #include "pkg_brand.h"
 
+#ifdef PKG_UI_LIGHT
+/* The light look (plan3.md W8, a draft for the owner): white paper, near-black ink, the iPod's blue as the accent, a chosen row filled in blue with white text. The names keep
+ * their old meaning (UI_BLACK is the background, UI_WHITE the text), so no drawing code changes except the chosen row. Colour panels only; the e-ink build leaves it off. */
+#define UI_BLACK  0xFFFF
+#define UI_WHITE  0x10A3
+#define UI_GREY   0x6B6F
+#define UI_ORANGE 0x2B58
+#define UI_DIM    0xD6BB       /* the empty part of the bar */
+#define UI_GREEN  0x1C69
+#else
 #define UI_BLACK  0x0000
 #define UI_WHITE  PKG_BRAND_COLOUR_TEXT
 #define UI_GREY   PKG_BRAND_COLOUR_DIM
 #define UI_ORANGE PKG_BRAND_COLOUR_ACCENT   /* the accent, whatever the flavor makes it */
 #define UI_DIM    0x39E7       /* the empty part of the bar */
 #define UI_GREEN  PKG_BRAND_COLOUR_OK
+#endif
 
 /* Chip kinds. */
 #define UI_CHIP_OK    0        /* grey outline, green dot: fine */

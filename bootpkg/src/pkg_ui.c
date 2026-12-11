@@ -126,6 +126,16 @@ void ui_menu_row(int y, const char *name, const char *tag, int tag_hot, int sele
 {
     int x0 = UI_MARGIN, w = LCD_W - 2 * UI_MARGIN;
     hw_fill(x0, y, w, 24, UI_BLACK);
+#ifdef PKG_UI_LIGHT
+    if (selected) {
+        hw_fill(x0, y, w, 24, UI_ORANGE);
+    }
+    uint16_t bg = selected ? UI_ORANGE : UI_BLACK;
+    hw_text(x0 + 7, y + 8, name, selected ? UI_BLACK : (usable ? UI_WHITE : UI_GREY), bg, 1);
+    if (tag && tag[0]) {
+        hw_text(x0 + w - 7 - hw_text_width(tag, 1), y + 8, tag, selected ? UI_BLACK : (tag_hot ? UI_ORANGE : UI_GREY), bg, 1);
+    }
+#else
     if (selected) {
         hw_fill(x0, y, w, 1, UI_ORANGE);
         hw_fill(x0, y + 23, w, 1, UI_ORANGE);
@@ -136,6 +146,7 @@ void ui_menu_row(int y, const char *name, const char *tag, int tag_hot, int sele
     if (tag && tag[0]) {
         hw_text(x0 + w - 7 - hw_text_width(tag, 1), y + 8, tag, tag_hot ? UI_ORANGE : UI_GREY, UI_BLACK, 1);
     }
+#endif
 }
 
 static int chip_w(const ui_chip_t *c)
@@ -191,6 +202,17 @@ void ui_row(int index, const char *name, const char *tag, int selected, int usab
     int y = Y_ROWS + index * ROW_STEP;
     int x0 = BAR_X - 6, w = BAR_W + 12;
     hw_fill(x0, y - 3, w, ROW_STEP - 1, UI_BLACK);       /* clear the row, including an old border */
+#ifdef PKG_UI_LIGHT                                      /* the chosen row is a filled bar with the text in paper colour */
+    if (selected) {
+        hw_fill(x0, y - 3, w, ROW_STEP - 1, UI_ORANGE);
+    }
+    uint16_t rbg = selected ? UI_ORANGE : UI_BLACK;
+    hw_text(BAR_X + 4, y, name, selected ? UI_BLACK : (usable ? UI_WHITE : UI_GREY), rbg, 1);
+    if (tag && tag[0]) {
+        int isdef = tag[0] == 'd';
+        hw_text(BAR_X + BAR_W - hw_text_width(tag, 1) - 4, y, tag, selected ? UI_BLACK : (isdef ? UI_ORANGE : UI_GREY), rbg, 1);
+    }
+#else
     if (selected) {                                      /* a border, not a fill: it reads on the e-ink panel */
         hw_fill(x0, y - 3, w, 1, UI_ORANGE);
         hw_fill(x0, y + ROW_STEP - 5, w, 1, UI_ORANGE);
@@ -202,6 +224,7 @@ void ui_row(int index, const char *name, const char *tag, int selected, int usab
         int isdef = tag[0] == 'd';
         hw_text(BAR_X + BAR_W - hw_text_width(tag, 1) - 4, y, tag, isdef ? UI_ORANGE : UI_GREY, UI_BLACK, 1);
     }
+#endif
 }
 
 void ui_bar(int per_mille)
