@@ -17,8 +17,8 @@ os.makedirs(out, exist_ok=True)
 src = [os.path.join(ROOT, "tools/boot/host_render.c"), os.path.join(ROOT, "bootpkg/src/pkg_main.c"),
        os.path.join(ROOT, "bootpkg/src/pkg_ui.c"), os.path.join(ROOT, "PurrOS/components/coreos/src/purr_menu.c"),
        os.path.join(ROOT, "PurrOS/components/kernel/src/purr_font_data.c")]
-extra = ["-DPKG_UI_LIGHT=1"] if os.environ.get("LIGHT") else []     # LIGHT=1: the light look (a draft, plan3.md W8)
-cmd = ["gcc", "-std=gnu11", "-O1", "-Wall", "-DPKG_VERSION=\"0.1.0\""] + extra + [ "-I", bdir, "-I", os.path.join(ROOT, "bootpkg/src"),
+extra = []
+cmd = ["gcc", "-std=gnu11", "-O1", "-Wall", "-DPKG_VERSION=\"0.1.0\""] + extra + ["-I", bdir, "-I", os.path.join(ROOT, "bootpkg/src"),
        "-I", os.path.join(ROOT, "PurrOS/components/coreos/include"),
        "-I", os.path.join(ROOT, "PurrOS/components/kernel/include")] + src + ["-o", exe]
 r = subprocess.run(cmd, capture_output=True, text=True)

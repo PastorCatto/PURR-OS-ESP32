@@ -17,7 +17,11 @@
 #include "purr_menu.h"
 
 #define TICK_MS 50
+#ifdef PKG_UI_IPOD
+#define Y_ABOVE_TEXT 190
+#else
 #define Y_ABOVE_TEXT 188
+#endif
 
 /* No snprintf here: these build the few strings the menu shows. */
 static void put_str(char *dst, int *n, const char *s)
@@ -259,15 +263,15 @@ static void put_secs(char *dst, int *n, int s)
 
 static void kbd_draw_rows(const purr_menu_t *m, const kview_t *v, const purr_menu_part_t *mp, int nparts)
 {
-    ui_clear_rect(v->rows_y, 24 * 4);
+    ui_clear_rect(v->rows_y, UI_ROW_PITCH * 4);
     int row = 0;
     for (int i = 0; i < m->count; i++, row++) {
         const char *lab = m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Internet recovery");
-        ui_menu_row(v->rows_y + row * 24, display_name(lab, v->problem), i == m->default_sel ? "default" : "", 1, i == m->selected, 1);
+        ui_menu_row(v->rows_y + row * UI_ROW_PITCH, display_name(lab, v->problem), i == m->default_sel ? "default" : "", 1, i == m->selected, 1);
     }
     for (int p = 0; p < nparts && row < 4; p++) {                     /* what is not bootable, listed but never selectable */
         if (!mp[p].bootable) {
-            ui_menu_row(v->rows_y + row * 24, display_name(mp[p].label, v->problem), "unusable", 0, 0, 0);
+            ui_menu_row(v->rows_y + row * UI_ROW_PITCH, display_name(mp[p].label, v->problem), "unusable", 0, 0, 0);
             row++;
         }
     }
@@ -275,7 +279,7 @@ static void kbd_draw_rows(const purr_menu_t *m, const kview_t *v, const purr_men
 
 static void kbd_draw_desc(const purr_boot_services_t *svc, const purr_menu_t *m, const kview_t *v)
 {
-    ui_clear_rect(155, 24);
+    ui_clear_rect(UI_Y_DESC - 2, 24);
     const char *l1 = 0, *l2 = 0;
     if (v->problem) {
         l1 = svc->detail1;
@@ -291,14 +295,14 @@ static void kbd_draw_desc(const purr_boot_services_t *svc, const purr_menu_t *m,
             l1 = "Starts " PKG_BRAND_PRODUCT " normally.";
         }
     }
-    if (l1) ui_left(155, l1, UI_GREY);
-    if (l2) ui_left(166, l2, UI_GREY);
+    if (l1) ui_left(UI_Y_DESC, l1, UI_GREY);
+    if (l2) ui_left(UI_Y_DESC2, l2, UI_GREY);
 }
 
 static void kbd_draw_foot(const purr_boot_services_t *svc, const purr_menu_t *m, const kview_t *v)
 {
-    ui_clear_rect(189, 24);
-    ui_centred(189, "W up   S down   D select", UI_GREY);
+    ui_clear_rect(UI_Y_FOOT, 22);
+    ui_centred(UI_Y_HINT, "W up   S down   D select", UI_GREY);
     int s = purr_menu_seconds_left(m);
     if (s >= 0) {
         char line[48];
@@ -307,7 +311,7 @@ static void kbd_draw_foot(const purr_boot_services_t *svc, const purr_menu_t *m,
         put_str(line, &n, " starts in ");
         put_secs(line, &n, s);
         put_str(line, &n, " s");
-        ui_centred(200, line, UI_GREY);
+        ui_centred(UI_Y_COUNT, line, UI_GREY);
     }
     (void)svc;
 }
@@ -323,7 +327,7 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
     }
     int reason = svc->version >= 4 ? (int)svc->menu_reason : PURR_MENU_WHY_KEY;
     kview_t v = {reason == PURR_MENU_WHY_NO_VERIFY, 0};
-    v.rows_y = v.problem ? 68 : 90;
+    v.rows_y = v.problem ? UI_ROWS_Y_PROBLEM : UI_ROWS_Y;
 
     purr_menu_t m;
     purr_menu_init(&m, mp, n, preferred);
@@ -337,12 +341,16 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
     ui_frame_small();
     s_frame = 1;
     if (v.problem) {
-        ui_left(46, PKG_BRAND_PRODUCT " did not pass its check.", UI_ORANGE);
+        ui_left(UI_Y_HEAD + 4, PKG_BRAND_PRODUCT " did not pass its check.", UI_WARN);
     } else {
-        ui_left(46, reason == PURR_MENU_WHY_LAST_FAILED ? PKG_BRAND_PRODUCT " did not start last time." : "Boot menu", UI_WHITE);
-        ui_left(66, "Pick what to start.", UI_GREY);
+        if (reason == PURR_MENU_WHY_LAST_FAILED) {
+            ui_left(UI_Y_HEAD + 4, PKG_BRAND_PRODUCT " did not start last time.", UI_WARN);
+        } else {
+            ui_heading(UI_Y_HEAD, "Boot menu", UI_WHITE);
+        }
+        ui_left(UI_Y_SUB, "Pick what to start.", UI_GREY);
     }
-    ui_rule(147);
+    ui_rule(UI_Y_RULE);
     ui_chips(chips, build_chips(svc, chips));
     hw_key();
     kbd_draw_rows(&m, &v, mp, n);

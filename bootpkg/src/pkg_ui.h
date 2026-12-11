@@ -17,22 +17,56 @@
 
 #include "pkg_brand.h"
 
-#ifdef PKG_UI_LIGHT
-/* The light look (plan3.md W8, a draft for the owner): white paper, near-black ink, the iPod's blue as the accent, a chosen row filled in blue with white text. The names keep
- * their old meaning (UI_BLACK is the background, UI_WHITE the text), so no drawing code changes except the chosen row. Colour panels only; the e-ink build leaves it off. */
-#define UI_BLACK  0xFFFF
-#define UI_WHITE  0x10A3
+#ifndef PKG_UI_SHIM
+#include "board.h"
+#endif
+#if defined(LCD_H) && LCD_H >= 240            /* the colour boards: the iPod look (pkg_ui_ipod.inc); the e-ink board keeps the outline look */
+#define PKG_UI_IPOD 1
+#endif
+
+#ifdef PKG_UI_IPOD
+#define UI_BLACK  0xFFFF       /* the paper: the name stays, the colour is white (the code says "black" for "the background") */
+#define UI_WHITE  0x10A3       /* the ink */
 #define UI_GREY   0x6B6F
-#define UI_ORANGE 0x2B58
-#define UI_DIM    0xD6BB       /* the empty part of the bar */
+#define UI_ORANGE 0x2B58       /* the accent: the iPod's blue */
+#define UI_WARN   0xCB21       /* a warning: orange */
+#define UI_DIM    0xD6BB
 #define UI_GREEN  0x1C69
 #else
 #define UI_BLACK  0x0000
 #define UI_WHITE  PKG_BRAND_COLOUR_TEXT
 #define UI_GREY   PKG_BRAND_COLOUR_DIM
 #define UI_ORANGE PKG_BRAND_COLOUR_ACCENT   /* the accent, whatever the flavor makes it */
+#define UI_WARN   PKG_BRAND_COLOUR_ACCENT
 #define UI_DIM    0x39E7       /* the empty part of the bar */
 #define UI_GREEN  PKG_BRAND_COLOUR_OK
+#endif
+
+/* Where the menu's parts are (pkg_main.c): the heading, the rows, the description lines and the foot, per look. */
+#ifdef PKG_UI_IPOD
+#define UI_Y_HEAD     30
+#define UI_Y_SUB      50
+#define UI_ROWS_Y     66
+#define UI_ROWS_Y_PROBLEM 66
+#define UI_ROW_PITCH  28
+#define UI_Y_RULE     179
+#define UI_Y_DESC     183
+#define UI_Y_DESC2    193
+#define UI_Y_FOOT     201
+#define UI_Y_HINT     203
+#define UI_Y_COUNT    214
+#else
+#define UI_Y_HEAD     46
+#define UI_Y_SUB      66
+#define UI_ROWS_Y     90
+#define UI_ROWS_Y_PROBLEM 68
+#define UI_ROW_PITCH  24
+#define UI_Y_RULE     147
+#define UI_Y_DESC     155
+#define UI_Y_DESC2    166
+#define UI_Y_FOOT     189
+#define UI_Y_HINT     189
+#define UI_Y_COUNT    200
 #endif
 
 /* Chip kinds. */
@@ -55,6 +89,8 @@ void ui_frame_small(void);
 #define UI_MARGIN 20
 void ui_centred(int y, const char *s, uint16_t fg);
 void ui_left(int y, const char *s, uint16_t fg);
+/* The heading of a menu screen: 16 px in the iPod look, 8 px in the outline look. */
+void ui_heading(int y, const char *s, uint16_t fg);
 /* A thin dim rule across the text margins. */
 void ui_rule(int y);
 /* A clear band across the whole width, from y for h pixels. */
