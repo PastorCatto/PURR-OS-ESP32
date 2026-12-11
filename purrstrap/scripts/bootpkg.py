@@ -82,8 +82,8 @@ def find_tool(prefix, name, env=None):
     return None
 
 
-def compile_args(repo_root, board, brand=""):
-    brand_flag = [f'-DPURR_BRAND_HEADER="{brand}"'] if brand else []
+def compile_args(repo_root, board, brand="", anim=""):
+    brand_flag = ([f'-DPURR_BRAND_HEADER="{brand}"'] if brand else []) + ([f'-DPKG_ANIM_HEADER="{anim}"'] if anim else [])
     return brand_flag + ["-Os", "-std=gnu11", f'-DPKG_VERSION="{VERSION}"', "-ffreestanding", "-fno-builtin", "-mlongcalls",
             "-ffunction-sections", "-fdata-sections", "-Wall", "-Wextra", "-Werror",
             "-I", os.path.join(repo_root, PKG_DIR, "src"),
@@ -115,7 +115,7 @@ def _symbols(nm_output):
     return table
 
 
-def build(ctx, board, brand="", out=""):
+def build(ctx, board, brand="", out="", anim=""):
     if board not in BOARDS:
         ctx.error(f"unknown board {board}")
         return 1
@@ -133,6 +133,20 @@ def build(ctx, board, brand="", out=""):
     os.makedirs(out, exist_ok=True)
 
     # The board header is included as "board.h".
+    anim_h = ""
+    if anim:
+        if not os.path.isfile(anim):
+            ctx.error(f"{anim}: no such file")
+            return 1
+        from scripts import bootanim
+        try:
+            data, notes = bootanim.convert(anim)
+        except (ValueError, OSError) as e:
+            ctx.error(str(e))
+            return 1
+        anim_h = os.path.join(out, "pkg_anim.h").replace(os.sep, "/")
+        bootanim.write_header(data, anim_h)
+        ctx.info(f"animation: {len(data)} bytes" + (" (" + ", ".join(notes) + ")" if notes else ""))
     shim = os.path.join(out, "board.h")
     with open(shim, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(f'#include "{board_header(root, board).replace(os.sep, "/")}"\n')
@@ -140,7 +154,7 @@ def build(ctx, board, brand="", out=""):
     objs = []
     for src in sources(root, board):
         obj = os.path.join(out, os.path.basename(src)[:-2] + ".o")
-        code = ctx.run([gcc] + compile_args(root, board, brand) + ["-I", out, "-c", src, "-o", obj])
+        code = ctx.run([gcc] + compile_args(root, board, brand, anim_h) + ["-I", out, "-c", src, "-o", obj])
         if code != 0:
             ctx.error(f"compile failed: {os.path.basename(src)}")
             return code
@@ -198,6 +212,7 @@ SCRIPT = Script(
                params=(Param("board", "choice", default="tdeck_plus", choices=tuple(BOARDS),
                              help="the board to build for"),
                       Param("brand", "path", default="", help="a purr_brand.h from `purr brand build`: the flavor's names and colours"),
-                      Param("out", "path", default="", help="build in this folder instead of bootpkg/build/<board>"))),
+                      Param("out", "path", default="", help="build in this folder instead of bootpkg/build/<board>"),
+                      Param("anim", "path", default="", help="a short GIF to play on the splash instead of the light sweep (colour boards; at most about 20 KB once converted)"))),
     ),
 )

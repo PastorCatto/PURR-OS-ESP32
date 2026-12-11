@@ -17,7 +17,7 @@
 #include "purr_menu.h"
 
 #define TICK_MS 50
-#ifdef PKG_UI_IPOD
+#if defined(PKG_UI_IPOD) || defined(PKG_UI_FB)
 #define Y_ABOVE_TEXT 190
 #else
 #define Y_ABOVE_TEXT 188
@@ -246,11 +246,6 @@ static const char *display_name(const char *label, int problem)
 
 static int is_kittenos(const char *label) { return label[0] == 'K' && label[1] == 'i'; }
 
-typedef struct {
-    int problem;                      /* the system did not verify: heading in orange, the reason in the description */
-    int rows_y;
-} kview_t;
-
 static void put_secs(char *dst, int *n, int s)
 {
     char t[4];
@@ -260,6 +255,12 @@ static void put_secs(char *dst, int *n, int s)
     while (k > 0 && *n < 47) dst[(*n)++] = t[--k];
     dst[*n] = '\0';
 }
+
+#ifndef PKG_UI_FB
+typedef struct {
+    int problem;                      /* the system did not verify: heading in orange, the reason in the description */
+    int rows_y;
+} kview_t;
 
 static void kbd_draw_rows(const purr_menu_t *m, const kview_t *v, const purr_menu_part_t *mp, int nparts)
 {
@@ -393,6 +394,157 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
     stage_splash(svc, "Starting recovery loader");
     return PURR_PKG_CHOICE_INTERNET_RECOVERY;
 }
+
+#else  /* PKG_UI_FB: the fastboot look draws one choice at a time (pkg_ui_fastboot.inc) */
+
+static const char *entry_label(const purr_menu_t *m, int i)
+{
+    return m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Internet recovery");
+}
+
+static void fb_upper(char *dst, const char *src)
+{
+    int n = 0;
+    for (; src[n] && n < 23; n++) dst[n] = (src[n] >= 'a' && src[n] <= 'z') ? (char)(src[n] - 32) : src[n];
+    dst[n] = '\0';
+}
+
+/* The choice in the middle of the screen: its name in capitals and colour, and what it does. */
+static void fb_draw_choice(const purr_menu_t *m, int problem)
+{
+    const char *lab = entry_label(m, m->selected);
+    char big[24];
+    uint16_t col = UI_WHITE;
+    const char *d1 = 0, *d2 = 0;
+    if (m->entries[m->selected].part == -2) {
+        fb_upper(big, "Restart");
+        col = UI_WARN;
+        d1 = "Restarts the device.";
+    } else if (m->entries[m->selected].part < 0) {
+        fb_upper(big, "Internet recovery");
+        col = UI_ORANGE;
+        d1 = "Starts internet recovery.";
+    } else if (is_kittenos(lab)) {
+        fb_upper(big, problem ? "Start recovery" : lab);
+        col = UI_ORANGE;
+        d1 = "Repairs or reinstalls " PKG_BRAND_PRODUCT ".";
+        d2 = "Your files are kept.";
+    } else if (lab[0] == 'K') {
+        fb_upper(big, "Start");
+        col = UI_GREEN;
+        d1 = "Starts " PKG_BRAND_PRODUCT " normally.";
+    } else {
+        fb_upper(big, lab);
+    }
+    ui_fb_choice(big, col, d1, d2);
+}
+
+static void fb_draw_foot(const purr_menu_t *m, int problem)
+{
+    int s = purr_menu_seconds_left(m);
+    char line[48];
+    int n = 0;
+    if (s >= 0) {
+        const char *lab = entry_label(m, m->default_sel);
+        put_str(line, &n, lab[0] == 'K' && lab[1] == 'e' ? PKG_BRAND_PRODUCT : display_name(lab, problem));
+        put_str(line, &n, " starts in ");
+        put_secs(line, &n, s);
+        put_str(line, &n, " s");
+    } else {
+        put_str(line, &n, "Waiting for D");
+    }
+    ui_fb_foot("W / S move     D select", line);
+}
+
+/* The information block: what the bootloader is enforcing, in "LABEL - value" lines. */
+static void fb_draw_info(const purr_boot_services_t *svc)
+{
+    static const char *const modes[] = {"off", "warn", "enforce", "warn"};
+    int r = 0;
+#ifdef BOARD_CODENAME
+    ui_fb_info(r++, "PRODUCT NAME", BOARD_CODENAME, UI_WHITE);
+#endif
+    ui_fb_info(r++, "BOOT PACKAGE", PKG_VERSION, UI_WHITE);
+    if (svc->version >= 2) {
+        uint32_t s = svc->secure_state;
+        ui_fb_info(r++, "SIGNING", (s & PURR_SECST_SIGNED) ? "production" : "unsigned", (s & PURR_SECST_SIGNED) ? UI_WHITE : UI_WARN);
+        ui_fb_info(r++, "TRUST", modes[PURR_SECST_MODE(s)], PURR_SECST_MODE(s) == 2 ? UI_WHITE : UI_WARN);
+        ui_fb_info(r++, "LOCK STATE", (s & PURR_SECST_DEV) ? "unlocked (dev mode)" : "locked", (s & PURR_SECST_DEV) ? UI_ORANGE : UI_WHITE);
+    }
+    ui_fb_info(r++, "HW SECURE BOOT", hw_secure_boot_enabled() ? "on" : "off", UI_WHITE);
+    if (!hw_kbd_ok()) {
+        ui_fb_info(r++, "KEYBOARD", "not answering", UI_WARN);
+    }
+}
+
+static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *parts, int n, int preferred)
+{
+    purr_menu_part_t mp[PURR_PKG_MAX_PARTS];
+    for (int i = 0; i < n; i++) {
+        int j = 0;
+        for (; j < 15 && parts[i].name[j]; j++) mp[i].label[j] = parts[i].name[j];
+        mp[i].label[j] = '\0';
+        mp[i].bootable = parts[i].bootable;
+    }
+    int reason = svc->version >= 4 ? (int)svc->menu_reason : PURR_MENU_WHY_KEY;
+    int problem = reason == PURR_MENU_WHY_NO_VERIFY;
+    purr_menu_t m;
+    purr_menu_init(&m, mp, n, preferred);
+    m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;     /* see the other look's menu: an old bootloader shows this every start */
+    if (problem) {
+        purr_menu_add_restart(&m);
+    }
+    ui_frame_small();
+    s_frame = 1;
+    if (problem) {
+        ui_fb_header("CHECK FAILED", svc->detail1 && svc->detail1[0] ? svc->detail1 : PKG_BRAND_PRODUCT " did not pass its check.", UI_WARN);
+        if (svc->detail2 && svc->detail2[0]) hw_text(76, 44, svc->detail2, UI_GREY, UI_BLACK, 1);
+    } else if (reason == PURR_MENU_WHY_LAST_FAILED) {
+        ui_fb_header("START FAILED", PKG_BRAND_PRODUCT " did not start last time.", UI_WARN);
+    } else {
+        ui_fb_header("BOOT MENU", PKG_BRAND_PRODUCT " bootloader", UI_WARN);
+    }
+    hw_key();
+    fb_draw_info(svc);
+    fb_draw_choice(&m, problem);
+    fb_draw_foot(&m, problem);
+    hw_flush();
+
+    int last_sel = m.selected, last_secs = purr_menu_seconds_left(&m);
+    purr_menu_result_t r = {PURR_MENU_ACT_NONE, -1};
+    while (r.action == PURR_MENU_ACT_NONE) {
+        hw_delay_ms(TICK_MS);
+        hw_tick(TICK_MS);
+        r = purr_menu_step(&m, TICK_MS, purr_key_from_char(hw_key()));
+        int secs = purr_menu_seconds_left(&m);
+        if (m.selected != last_sel) {
+            fb_draw_choice(&m, problem);
+        }
+        if (secs != last_secs || m.selected != last_sel) {
+            fb_draw_foot(&m, problem);
+        }
+        last_sel = m.selected;
+        last_secs = secs;
+    }
+
+    if (r.action == PURR_MENU_ACT_RESTART) {
+        svc->log("bootpkg: restart chosen");
+        return PURR_PKG_CHOICE_RESTART;
+    }
+    if (r.action == PURR_MENU_ACT_BOOT) {
+        svc->log("bootpkg: booting the chosen slot");
+        stage_splash(svc, is_kittenos(mp[r.index].label) ? "Starting " PKG_BRAND_RECOVERY : "Starting " PKG_BRAND_PRODUCT);
+        ui_anim(1000);
+        hw_flush();
+        return r.index;
+    }
+    svc->log("bootpkg: starting internet recovery");
+    stage_splash(svc, "Starting recovery loader");
+    ui_anim(1000);
+    hw_flush();
+    return PURR_PKG_CHOICE_INTERNET_RECOVERY;
+}
+#endif
 
 #endif /* BOARD_HAS_KEYBOARD */
 

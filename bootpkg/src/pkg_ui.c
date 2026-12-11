@@ -17,7 +17,9 @@
 #include "purr_font.h"
 #endif
 
-#ifdef PKG_UI_IPOD
+#ifdef PKG_UI_FB
+#include "pkg_ui_fastboot.inc"
+#elif defined(PKG_UI_IPOD)
 #include "pkg_ui_ipod.inc"
 #else
 
@@ -235,4 +237,4 @@ void ui_splash(const ui_chip_t *chips, int n, const char *stage, const char *rig
     hw_flush();
 }
 
-#endif /* PKG_UI_IPOD */
+#endif /* looks */
