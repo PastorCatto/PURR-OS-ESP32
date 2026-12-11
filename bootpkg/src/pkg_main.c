@@ -153,6 +153,41 @@ static void draw_footer(const purr_menu_t *m)
 
 #endif
 
+#ifdef PKG_UI_FB
+/* The lock status for the boot logo: 0 locked, 1 unlocked (development mode), 2 not enforced or not signed. */
+static int lock_state(const purr_boot_services_t *svc)
+{
+    if (svc->version < 2) {
+        return 2;
+    }
+    uint32_t s = svc->secure_state;
+    if (s & PURR_SECST_DEV) {
+        return 1;
+    }
+    return PURR_SECST_MODE(s) == 2 && (s & PURR_SECST_SIGNED) ? 0 : 2;
+}
+
+static int has_text(const char *s, const char *needle)
+{
+    for (; *s; s++) {
+        int i = 0;
+        while (needle[i] && s[i] == needle[i]) i++;
+        if (!needle[i]) return 1;
+    }
+    return 0;
+}
+
+/* The boot logo of the OS that is about to start: its wordmark and the padlock. */
+static void fb_logo(const purr_boot_services_t *svc, int recovery)
+{
+    ui_set_word(recovery ? PKG_BRAND_RECOVERY : PKG_BRAND_PRODUCT);
+    ui_lock(lock_state(svc));
+    ui_frame();
+    s_frame = 1;
+    hw_flush();
+}
+#endif
+
 /* A progress call from the bootloader: "Verifying <slot>" and how far along. */
 static void draw_progress(const purr_boot_services_t *svc, const char *label, int per_mille)
 {
@@ -160,6 +195,13 @@ static void draw_progress(const purr_boot_services_t *svc, const char *label, in
     if (!bring_up(svc)) {
         return;
     }
+#ifdef PKG_UI_FB                            /* the boot logo and the lock, and nothing that moves or says anything while the bootloader checks */
+    (void)per_mille;
+    if (!s_frame) {
+        fb_logo(svc, label[0] == 'K' && label[1] == 'i');
+    }
+    return;
+#endif
     ui_chip_t chips[5];
     if (!s_frame) {
         ui_frame();
@@ -199,12 +241,16 @@ static void draw_handoff(const purr_boot_services_t *svc, const char *what)
 
 #if BOARD_HAS_KEYBOARD
 
-/* The normal-start screen: logo, version, the stage line, the chips. No bar. */
+/* The normal-start screen: logo, version, the stage line, the chips. No bar. (The fastboot look: the OS's wordmark and the padlock only.) */
 static int stage_splash(const purr_boot_services_t *svc, const char *what)
 {
     if (!bring_up(svc)) {
         return 0;
     }
+#ifdef PKG_UI_FB
+    fb_logo(svc, has_text(what, PKG_BRAND_RECOVERY) || has_text(what, "ecovery"));
+    return 0;
+#endif
     ui_chip_t chips[5];
     ui_frame();
     s_frame = 1;
@@ -534,14 +580,10 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
     if (r.action == PURR_MENU_ACT_BOOT) {
         svc->log("bootpkg: booting the chosen slot");
         stage_splash(svc, is_kittenos(mp[r.index].label) ? "Starting " PKG_BRAND_RECOVERY : "Starting " PKG_BRAND_PRODUCT);
-        ui_anim(1000);
-        hw_flush();
         return r.index;
     }
     svc->log("bootpkg: starting internet recovery");
     stage_splash(svc, "Starting recovery loader");
-    ui_anim(1000);
-    hw_flush();
     return PURR_PKG_CHOICE_INTERNET_RECOVERY;
 }
 #endif

@@ -92,7 +92,7 @@ idf.py -B build_tdeck_plus -D SDKCONFIG=build_tdeck_plus/sdkconfig -D IDF_TARGET
 
 The output is `build_tdeck_plus/bootloader/bootloader.bin`. Flash only that file at 0x0. Never flash the whole suggested `flash_args` from this project: it also writes a placeholder app. Builds in the repository's `out/` folder (for example `out/boot_tdeck_plus`) are what the release scripts use ([runbook](runbook.md)). Do not start firmware builds unless the owner asks.
 
-Build the boot package with `python3 purrstrap/purrstrap.py bootpkg build --board tdeck_plus` ([chapter 09](09-purrstrap.md)). `tools/boot/render_real.py` draws the real boot screens on the host as PNGs in `out/boot-preview/`. The colour boards' splash plays an animation (a sweep of light by default) driven by the verify progress; `--anim file.gif` on the same build command replaces it with a short GIF (needs Pillow; the converted data is capped at about 20 KB, and the package is signed as usual).
+Build the boot package with `python3 purrstrap/purrstrap.py bootpkg build --board tdeck_plus` ([chapter 09](09-purrstrap.md)). `tools/boot/render_real.py` draws the real boot screens on the host as PNGs in `out/boot-preview/`. The colour boards show the boot logo of the OS that is starting and a padlock (the lock status) while the bootloader checks, then only that OS's boot animation (a sweep of light across its wordmark by default); `purrstrap bootpkg anim --gif file.gif` makes a replacement from a short GIF (needs Pillow), and an image is built with `PURR_BOOT_ANIM=<header>` to play it (plan3.md, W8).
 
 Host tests that cover this chain ([chapter 10](10-host-tests.md)): `test_trailer`, `test_trust`, `test_cfg`, `test_menu`, `test_reason`, `test_keybag`, `test_swap`.
 

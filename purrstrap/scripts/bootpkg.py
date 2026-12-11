@@ -82,8 +82,8 @@ def find_tool(prefix, name, env=None):
     return None
 
 
-def compile_args(repo_root, board, brand="", anim=""):
-    brand_flag = ([f'-DPURR_BRAND_HEADER="{brand}"'] if brand else []) + ([f'-DPKG_ANIM_HEADER="{anim}"'] if anim else [])
+def compile_args(repo_root, board, brand=""):
+    brand_flag = [f'-DPURR_BRAND_HEADER="{brand}"'] if brand else []
     return brand_flag + ["-Os", "-std=gnu11", f'-DPKG_VERSION="{VERSION}"', "-ffreestanding", "-fno-builtin", "-mlongcalls",
             "-ffunction-sections", "-fdata-sections", "-Wall", "-Wextra", "-Werror",
             "-I", os.path.join(repo_root, PKG_DIR, "src"),
@@ -115,7 +115,7 @@ def _symbols(nm_output):
     return table
 
 
-def build(ctx, board, brand="", out="", anim=""):
+def build(ctx, board, brand="", out=""):
     if board not in BOARDS:
         ctx.error(f"unknown board {board}")
         return 1
@@ -133,20 +133,6 @@ def build(ctx, board, brand="", out="", anim=""):
     os.makedirs(out, exist_ok=True)
 
     # The board header is included as "board.h".
-    anim_h = ""
-    if anim:
-        if not os.path.isfile(anim):
-            ctx.error(f"{anim}: no such file")
-            return 1
-        from scripts import bootanim
-        try:
-            data, notes = bootanim.convert(anim)
-        except (ValueError, OSError) as e:
-            ctx.error(str(e))
-            return 1
-        anim_h = os.path.join(out, "pkg_anim.h").replace(os.sep, "/")
-        bootanim.write_header(data, anim_h)
-        ctx.info(f"animation: {len(data)} bytes" + (" (" + ", ".join(notes) + ")" if notes else ""))
     shim = os.path.join(out, "board.h")
     with open(shim, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(f'#include "{board_header(root, board).replace(os.sep, "/")}"\n')
@@ -154,7 +140,7 @@ def build(ctx, board, brand="", out="", anim=""):
     objs = []
     for src in sources(root, board):
         obj = os.path.join(out, os.path.basename(src)[:-2] + ".o")
-        code = ctx.run([gcc] + compile_args(root, board, brand, anim_h) + ["-I", out, "-c", src, "-o", obj])
+        code = ctx.run([gcc] + compile_args(root, board, brand) + ["-I", out, "-c", src, "-o", obj])
         if code != 0:
             ctx.error(f"compile failed: {os.path.basename(src)}")
             return code
@@ -203,6 +189,25 @@ def build(ctx, board, brand="", out="", anim=""):
     return 0
 
 
+def anim(ctx, gif, out="out/boot-anim/pkg_anim.h"):
+    """Converts a short GIF into the boot animation of one OS (its kernel or loader image plays it while it starts)."""
+    if not os.path.isfile(gif):
+        ctx.error(f"{gif}: no such file")
+        return 1
+    from scripts import bootanim
+    try:
+        data, notes = bootanim.convert(gif)
+    except (ValueError, OSError) as e:
+        ctx.error(str(e))
+        return 1
+    out = os.path.abspath(out)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    bootanim.write_header(data, out.replace(os.sep, "/"))
+    ctx.ok(f"{out}: {len(data)} bytes" + (" (" + ", ".join(notes) + ")" if notes else ""))
+    ctx.info("build the image with PURR_BOOT_ANIM=" + out + " in the environment (re-run cmake: idf.py reconfigure) to play it while that OS starts")
+    return 0
+
+
 SCRIPT = Script(
     name="bootpkg",
     title="Boot package",
@@ -212,7 +217,9 @@ SCRIPT = Script(
                params=(Param("board", "choice", default="tdeck_plus", choices=tuple(BOARDS),
                              help="the board to build for"),
                       Param("brand", "path", default="", help="a purr_brand.h from `purr brand build`: the flavor's names and colours"),
-                      Param("out", "path", default="", help="build in this folder instead of bootpkg/build/<board>"),
-                      Param("anim", "path", default="", help="a short GIF to play on the splash instead of the light sweep (colour boards; at most about 20 KB once converted)"))),
+                      Param("out", "path", default="", help="build in this folder instead of bootpkg/build/<board>"))),
+        Action("anim", "Boot animation", anim, help="convert a short GIF into an OS's boot animation (header for PURR_BOOT_ANIM)",
+               params=(Param("gif", "path", default="", help="the GIF (Pillow needed; at most about 20 KB once converted)"),
+                      Param("out", "path", default="out/boot-anim/pkg_anim.h", help="where to write the header"))),
     ),
 )

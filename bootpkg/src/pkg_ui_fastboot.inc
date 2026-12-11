@@ -1,8 +1,8 @@
 /*
  * pkg_ui_fastboot.inc - the boot screens of the colour boards in the old fastboot look (plan3.md W8, 2026-12-10; pkg_ui.c includes this when LCD_H >= 240).
  *
- * Pure black, the wordmark in brushed silver with a band of light that sweeps across it (the Froyo-style boot animation), no progress bar: the band's position
- * follows the progress instead. The menu is the fastboot screen of the KitKat years: a title, an information block (label - value lines), and ONE choice at a time
+ * Pure black. A start shows the boot logo of the OS that is starting (its wordmark in brushed silver) and a padlock for the lock status, then the boot animation
+ * (a band of light that sweeps across the wordmark, or a GIF) with nothing else on the screen: no text, no version, no bar; the animation's position is the progress. The menu is the fastboot screen of the KitKat years: a title, an information block (label - value lines), and ONE choice at a time
  * in big coloured capitals (W and S step through them, D takes it), with the countdown at the foot. Only hw_fill() and hw_text() are used, on black, so hw_text()'s
  * opaque background costs nothing.
  *
@@ -35,66 +35,27 @@ void ui_clear_band(void) { hw_fill(0, 70, LCD_W, 120, UI_BLACK); }
 #define Y_STAGE  190
 #define Y_CHIPS  224
 
-/* ---- the splash: the wordmark and its animation ---- */
+/* ---- the splash: the boot logo (the wordmark of the OS that is starting), then its animation ---- */
 
-#ifdef PKG_ANIM_HEADER
-#include PKG_ANIM_HEADER                 /* const uint8_t pkg_anim[]: the converted GIF (purrstrap bootpkg build --anim) */
-static int s_a_frame = -1;               /* the last frame drawn; its bytes start at s_a_off */
-static int s_a_off;
-
-static int a_u16(int o) { return pkg_anim[o] | (pkg_anim[o + 1] << 8); }
-#define A_FRAMES pkg_anim[0]
-#define A_NCOL   pkg_anim[1]
-#define A_PAL    12
-
-static void a_restart(void)
-{
-    hw_fill(a_u16(6), a_u16(8), a_u16(2), a_u16(4), UI_BLACK);
-    s_a_frame = -1;
-    s_a_off = A_PAL + A_NCOL * 2;
-}
-
-static void a_to(int frame)
-{
-    if (frame < s_a_frame) {
-        a_restart();
-    }
-    int x0 = a_u16(6), y0 = a_u16(8);
-    while (s_a_frame < frame && s_a_frame + 1 < A_FRAMES) {
-        int n = a_u16(s_a_off), o = s_a_off + 2;
-        for (int i = 0; i < n; i++, o += 6) {
-            hw_fill(x0 + a_u16(o + 1), y0 + pkg_anim[o], a_u16(o + 3), 1, (uint16_t)a_u16(A_PAL + pkg_anim[o + 5] * 2));
-        }
-        s_a_off = o;
-        s_a_frame++;
-    }
-}
-
-void ui_anim(int per_mille)
-{
-    a_to(per_mille >= 1000 ? A_FRAMES - 1 : per_mille * A_FRAMES / 1000);
-}
-
-void ui_anim_ms(int ms)
-{
-    int step = a_u16(10) > 0 ? a_u16(10) : 100;
-    a_to((ms / step) % A_FRAMES);
-}
-
-static void anim_first(void)
-{
-    a_restart();
-    a_to(0);
-}
-#else
+#ifndef UI_WORD
+#define UI_WORD PKG_BRAND_PRODUCT        /* the recovery loader and KittenOS name their own word before including this file */
+#endif
 #define BAND 36                          /* half the width of the band of light, in pixels */
+static const char *s_word = UI_WORD;
 static int s_word_sc, s_word_x, s_pos = -10000;
+
+void ui_set_word(const char *w) { s_word = w; }
+
+static int word_len(void)
+{
+    int n = 0;
+    while (s_word[n]) n++;
+    return n;
+}
 
 static void word_geometry(void)
 {
-    const char *w = PKG_BRAND_PRODUCT;
-    int n = 0;
-    while (w[n]) n++;
+    int n = word_len();
     s_word_sc = 5;
     while (s_word_sc > 1 && n * 8 * s_word_sc > LCD_W - 20) s_word_sc--;
     s_word_x = (LCD_W - n * 8 * s_word_sc) / 2;
@@ -111,10 +72,9 @@ static uint16_t silver(int r, int g)
 /* The wordmark with the band of light centred on pos (a slanted band: the centre moves 6 px right for every glyph row down). Runs of equal colour are one fill. */
 static void word_draw(int pos)
 {
-    const char *w = PKG_BRAND_PRODUCT;
     int sc = s_word_sc;
-    for (int ci = 0; w[ci]; ci++) {
-        const uint8_t *g = UI_GLYPH(w[ci]);
+    for (int ci = 0; s_word[ci]; ci++) {
+        const uint8_t *g = UI_GLYPH(s_word[ci]);
         for (int r = 0; r < 8; r++) {
             int y = Y_WORD + r * sc, c = 0;
             while (c < 8) {
@@ -148,10 +108,9 @@ static void word_draw(int pos)
 /* A faint mirror image under the word: the lower three glyph rows, upside down, dimmer each step. */
 static void word_reflection(void)
 {
-    const char *w = PKG_BRAND_PRODUCT;
     int sc = s_word_sc;
-    for (int ci = 0; w[ci]; ci++) {
-        const uint8_t *g = UI_GLYPH(w[ci]);
+    for (int ci = 0; s_word[ci]; ci++) {
+        const uint8_t *g = UI_GLYPH(s_word[ci]);
         for (int k = 0; k < 3; k++) {
             int r = 7 - k, c = 0, v = 60 - k * 20;
             while (c < 8) {
@@ -168,12 +127,77 @@ static void word_reflection(void)
     }
 }
 
+/* The lock status under the logo: a padlock, closed and grey when the device is locked, open and orange in development mode, open and red when what was checked
+ * is not enforced or not signed. -1: none drawn (the animation phase). Set before ui_frame(). */
+static int s_lock = -1;
+void ui_lock(int state) { s_lock = state; }
+
+static void lock_draw(int visible)
+{
+    int cx = LCD_W / 2, y = 186;
+    hw_fill(cx - 16, y - 2, 32, 28, UI_BLACK);
+    if (!visible || s_lock < 0) return;
+    uint16_t col = s_lock == 0 ? UI_GREY : (s_lock == 1 ? UI_ORANGE : UI_WARN);
+    hw_fill(cx - 9, y + 9, 18, 14, col);                       /* the body */
+    hw_fill(cx - 1, y + 14, 2, 5, UI_BLACK);                   /* the keyhole */
+    hw_fill(cx - 6, y + 2, 2, 8, col);                         /* the shackle: left leg ... */
+    hw_fill(cx - 6, y, 12, 2, col);                            /* ... top ... */
+    hw_fill(cx + 4, y + 2, 2, s_lock == 0 ? 8 : 3, col);       /* ... right leg: down when closed, lifted when open */
+}
+
+#ifdef PKG_ANIM_HEADER
+#include PKG_ANIM_HEADER                 /* const uint8_t pkg_anim[]: the converted GIF (purrstrap bootpkg anim) */
+static int s_a_frame = -1;               /* the last frame drawn; its bytes start at s_a_off */
+static int s_a_off;
+
+static int a_u16(int o) { return pkg_anim[o] | (pkg_anim[o + 1] << 8); }
+#define A_FRAMES pkg_anim[0]
+#define A_NCOL   pkg_anim[1]
+#define A_PAL    12
+
+static void a_restart(void)
+{
+    hw_fill(a_u16(6), a_u16(8), a_u16(2), a_u16(4), UI_BLACK);
+    s_a_frame = -1;
+    s_a_off = A_PAL + A_NCOL * 2;
+}
+
+static void a_to(int frame)
+{
+    if (frame < s_a_frame) {
+        a_restart();
+    }
+    int x0 = a_u16(6), y0 = a_u16(8);
+    while (s_a_frame < frame && s_a_frame + 1 < A_FRAMES) {
+        int n = a_u16(s_a_off), o = s_a_off + 2;
+        for (int i = 0; i < n; i++, o += 6) {
+            hw_fill(x0 + a_u16(o + 1), y0 + pkg_anim[o], a_u16(o + 3), 1, (uint16_t)a_u16(A_PAL + pkg_anim[o + 5] * 2));
+        }
+        s_a_off = o;
+        s_a_frame++;
+    }
+}
+
+/* 0..1000 of the progress of what is starting. */
+void ui_anim(int per_mille)
+{
+    a_to(per_mille >= 1000 ? A_FRAMES - 1 : per_mille * A_FRAMES / 1000);
+}
+
+/* The logo and the lock go, the animation's first frame comes: from here the screen holds the animation and nothing else. */
+void ui_anim_begin(void)
+{
+    hw_fill(0, 0, LCD_W, LCD_H, UI_BLACK);
+    s_lock = -1;
+    s_a_frame = -1;
+    s_a_off = A_PAL + A_NCOL * 2;
+    a_to(0);
+}
+#else
 /* 0..1000: where the band is. It starts before the first letter and ends past the last one (the word is then plain silver). */
 void ui_anim(int per_mille)
 {
-    int w = 0;
-    while (PKG_BRAND_PRODUCT[w]) w++;
-    int span = w * 8 * s_word_sc + 2 * BAND + 40;
+    int span = word_len() * 8 * s_word_sc + 2 * BAND + 40;
     int pos = s_word_x - BAND + (per_mille < 0 ? 0 : per_mille > 1000 ? 1000 : per_mille) * span / 1000;
     if (per_mille > 0 && per_mille < 1000 && pos - s_pos < 3 && s_pos - pos < 3) {
         return;
@@ -182,32 +206,24 @@ void ui_anim(int per_mille)
     word_draw(pos);
 }
 
-void ui_anim_ms(int ms) { ui_anim((ms % 1400) * 1000 / 1400); }
-
-static void anim_first(void)
+/* The lock status goes; the logo itself is the animation, so it stays and the light starts to move. */
+void ui_anim_begin(void)
 {
-    word_geometry();
-    word_reflection();
-    s_pos = -10000;
+    lock_draw(0);
+    s_lock = -1;
     ui_anim(0);
 }
 #endif
 
-#ifdef BOARD_CODENAME
-#define VERSION_LINE BOARD_CODENAME "   " PKG_VERSION
-#else
-#define VERSION_LINE PKG_VERSION
-#endif
-#ifdef PKG_BRAND_CODENAME
-#undef VERSION_LINE
-#define VERSION_LINE PKG_BRAND_CODENAME "   " PKG_VERSION
-#endif
-
+/* The boot logo and the lock status: the wordmark of the OS that is starting and a padlock, nothing else. */
 void ui_frame(void)
 {
     hw_fill(0, 0, LCD_W, LCD_H, UI_BLACK);
-    anim_first();
-    ui_centred(Y_VER, VERSION_LINE, UI_GREY);
+    word_geometry();
+    word_reflection();
+    s_pos = -10000;
+    word_draw(s_word_x - BAND);
+    lock_draw(1);
 }
 
 /* ---- the menu screens ---- */
@@ -328,11 +344,12 @@ void ui_above(const char *left, const char *right)
     if (right) hw_text(LCD_W - 40 - hw_text_width(right, 1), Y_STAGE, right, UI_GREY, UI_BLACK, 1);
 }
 
+/* A splash at a given progress: the animation alone (no text; the arguments stay for the callers of the other looks). */
 void ui_splash(const ui_chip_t *chips, int n, const char *stage, const char *right, int per_mille)
 {
+    (void)chips; (void)n; (void)stage; (void)right;
     ui_frame();
-    ui_above(stage, right);
+    ui_anim_begin();
     ui_anim(per_mille);
-    ui_chips(chips, n);
     hw_flush();
 }

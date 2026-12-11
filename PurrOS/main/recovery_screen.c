@@ -64,8 +64,35 @@ static int s_active, s_wifi;
 static int s_per_mille;
 static char s_line[34];
 
+#ifdef PKG_UI_FB
+/* The lock status for the boot logo, from the bootloader's hand-off: 0 locked, 1 unlocked (development mode), 2 not enforced or unsigned. */
+static int lock_now(void)
+{
+    purr_handoff_t h;
+    if (purr_kernel_handoff(&h) != 0) {
+        return 2;
+    }
+    if (h.secure_state & PURR_SECST_DEV) {
+        return 1;
+    }
+    return PURR_SECST_MODE(h.secure_state) == 2 && (h.secure_state & PURR_SECST_SIGNED) ? 0 : 2;
+}
+
+/* The fastboot look: nothing is written on the boot screen, only the OS's logo and its animation, which follows the progress. */
+static void show_start(int per_mille)
+{
+    ui_lock(lock_now());
+    ui_frame();                                 /* the boot logo and the padlock ... */
+    ui_anim_begin();                            /* ... then the animation alone */
+    ui_anim(per_mille);
+}
+#endif
+
 static void draw_line(void)
 {
+#ifdef PKG_UI_FB
+    return;                                     /* no stage text, no percentage */
+#endif
     char pct[8];
     int n = 0, v = s_per_mille / 10;
     char t[4];
@@ -86,6 +113,14 @@ void rs_begin(int wifi_ok)
     }
     s_wifi = wifi_ok;
     purr_console_set_muted(1);                  /* the text console must not paint over the screen */
+#ifdef PKG_UI_FB
+    purr_console_set_muted(1);
+    s_per_mille = 0;
+    s_line[0] = '\0';
+    show_start(0);
+    s_active = 1;
+    return;
+#else
     ui_chip_t chips[3] = {{"RECOVERY", UI_CHIP_WARN}, {"WIFI ok", UI_CHIP_OK}, {"SIGNED", UI_CHIP_OK}};
     ui_frame();
     ui_bar(0);
@@ -93,6 +128,7 @@ void rs_begin(int wifi_ok)
     s_line[0] = '\0';
     ui_chips(chips, wifi_ok ? 3 : 1);
     s_active = 1;
+#endif
 }
 
 int rs_active(void) { return s_active; }
@@ -103,6 +139,14 @@ void rs_begin_boot(void)
     if (s_d == NULL || s_active) {
         return;
     }
+#ifdef PKG_UI_FB
+    purr_console_set_muted(1);                  /* the log text must not paint over the screen */
+    s_per_mille = 0;                            /* the animation starts here and follows the start-up steps */
+    s_line[0] = '\0';
+    show_start(0);
+    s_active = 1;
+    return;
+#else
     static const char *const modes[] = {"OFF", "WARN", "ENFORCE", "WARN"};
     ui_chip_t chips[3];
     int n = 0;
@@ -125,6 +169,7 @@ void rs_begin_boot(void)
     s_line[0] = '\0';
     ui_chips(chips, n);
     s_active = 1;
+#endif
 }
 
 void rs_end(void)

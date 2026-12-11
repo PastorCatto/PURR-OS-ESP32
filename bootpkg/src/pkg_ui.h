@@ -137,7 +137,9 @@ void ui_fb_info(int row, const char *key, const char *val, uint16_t col);
 void ui_fb_choice(const char *name, uint16_t col, const char *d1, const char *d2);
 void ui_fb_foot(const char *hint, const char *count);
 void ui_anim(int per_mille);
-void ui_anim_ms(int ms);
+void ui_anim_begin(void);           /* the logo phase ends: the lock goes, the animation starts (call after ui_frame) */
+void ui_lock(int state);           /* 0 locked, 1 unlocked (development mode), 2 not enforced or unsigned; before ui_frame */
+void ui_set_word(const char *w);   /* the wordmark of the OS that is starting */
 #endif
 
 /* Clears the screen and draws the logo ("PURR OS!", bold italic, the "!" in orange) and the version line. */
