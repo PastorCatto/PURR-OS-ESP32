@@ -14,6 +14,8 @@
 #include "soc/system_reg.h"
 #endif
 #include "bootloader_utility.h"
+#include "esp_rom_sys.h"
+#include "soc/reset_reasons.h"
 #include "purr_bootcfg.h"
 #include "purr_bootpkg.h"
 #include "purr_handoff.h"
@@ -38,6 +40,7 @@ static const bootloader_state_t *s_bs;
 static const purr_cfg_t *s_cfg;
 static uint8_t s_mode;            /* the secure_mode in force for this boot */
 static bool s_ignore_once;        /* IGNORE_ONCE: let a failed slot boot even in enforce */
+static bool s_warm_skip;          /* warm restart: the kernel slot is not checked again this start (purr_warm_allow said yes) */
 static struct { bool done; purr_slot_verdict_t v; } s_cache[NSLOTS];
 static bool marked_bad(int index);
 
@@ -167,6 +170,58 @@ bool purr_slot_usable(int index)
                  purr_verify_name(slot_verdict(index)->result));
     }
     return false;
+}
+
+/* Warm restart (plan3.md): the kernel slot was checked in full earlier in this power-up, the OS asked for a quick restart on purpose, the toggle is
+ * on and nothing is in the way: do not read and hash the slot a second time. Only the kernel slot, only on the plain path. The token is rewritten
+ * unarmed by warm_store() whatever happens, so a crash or a watchdog is always a full check. Every no is silent. These two functions sit in the
+ * loader region of IRAM (section .iram1.*): the 12 KB code region of this bootloader is full. */
+#define WARM_ATTR __attribute__((section(".iram1.purr"), noinline))
+
+WARM_ATTR static void warm_decide(purr_warm_t *warm, const purr_cfg_t *cfg, const purr_trust_t *trust, const bootloader_state_t *bs,
+                                  uint32_t fail_count, uint32_t consumed_flags)
+{
+    if (!purr_warm_rtc_read(warm) || (cfg->flags & PURR_CFGF_WARM_RESTART) == 0 || bs->app_count == 0) {
+        return;
+    }
+    uint32_t fp = purr_slot_fingerprint(&bs->ota[0]);
+    purr_warm_ctx_t ctx = {
+        .cfg_flags = cfg->flags | consumed_flags,
+        .dev_locked = trust->signature_ok && (cfg->trust_flags & PURR_TRUSTF_DEV_LOCKED) != 0,
+        .sw_restart = esp_rom_get_reset_reason(0) == RESET_REASON_CORE_SW,
+        .fail_count = fail_count,
+        .update_state = cfg->update.state,
+        .secure_mode = s_mode,
+        .slot = 0,
+        .fingerprint = fp,
+        .bootloader_version = PURR_BOOTLOADER_VERSION,
+    };
+    if (fp != 0 && purr_warm_allow(warm, &ctx)) {
+        s_warm_skip = true;
+        s_cache[cache_ix(0)].done = true;
+        s_cache[cache_ix(0)].v = (purr_slot_verdict_t){.verified = true, .result = PURR_V_OK, .key_id = 0xFF};
+        ESP_LOGW(TAG, "warm restart: the kernel slot was checked earlier in this power-up and is not checked again");
+    }
+}
+
+/* The token for the NEXT restart: unarmed always (the OS arms it for a restart it means to be quick). A start that really passed the full check on
+ * the kernel slot leaves a fresh one; a warm start keeps the proof it stands on (disarmed); everything else clears it. */
+WARM_ATTR static void warm_store(purr_warm_t *warm, bool warm_used, bool verified, int boot_index, const bootloader_state_t *bs)
+{
+    if (warm_used) {
+        purr_warm_make(warm, warm->slot, warm->fingerprint, warm->bootloader_version);
+        purr_warm_rtc_write(warm);
+    } else if (verified && boot_index == 0 && bs->app_count > 0 && s_mode != PURR_SECURE_OFF) {
+        uint32_t fp = purr_slot_fingerprint(&bs->ota[0]);
+        if (fp != 0) {
+            purr_warm_make(warm, 0, fp, PURR_BOOTLOADER_VERSION);
+            purr_warm_rtc_write(warm);
+        } else {
+            purr_warm_rtc_write(NULL);
+        }
+    } else {
+        purr_warm_rtc_write(NULL);
+    }
 }
 
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -324,6 +379,12 @@ void __attribute__((noreturn)) call_start_cpu0(void)
                  tier == k_tier2 ? "the recovery loader" : "KittenOS");
     }
 
+    /* Warm restart (plan3.md): see warm_decide(). Only on the plain path (tier 0). */
+    purr_warm_t warm;
+    if (tier == k_tier0) {
+        warm_decide(&warm, &cfg, trust, &bs, fail_count, (ignore_flag ? PURR_CFGF_IGNORE_ONCE : 0) | (off_flag ? PURR_CFGF_SECURE_OFF_ONCE : 0));
+    }
+
     int boot_index = INVALID_INDEX;
     for (int i = 0; i < 3; i++) {
         const slot_t *s = &tier[i];
@@ -447,7 +508,8 @@ void __attribute__((noreturn)) call_start_cpu0(void)
     uint8_t state = PURR_BOOT_UNCHECKED;
     uint8_t key_id = 0xFF;
     bool verified = false, failed = false;
-    if (s_mode != PURR_SECURE_OFF) {
+    bool warm_used = s_warm_skip && boot_index == 0;      /* started without a check this time: reported as UNCHECKED, never as verified */
+    if (s_mode != PURR_SECURE_OFF && !warm_used) {
         const purr_slot_verdict_t *v = slot_verdict(boot_index);
         verified = v->verified;
         failed = !verified;
@@ -480,7 +542,9 @@ void __attribute__((noreturn)) call_start_cpu0(void)
         reasons = recovery_reasons(&cfg, have_cfg, ladder_chose_loader, requested);
         ESP_LOGI(TAG, "recovery reasons: 0x%x", (unsigned)reasons);
     }
-    purr_handoff_write(state, key_id, flags_used, secure_state, reasons);
+    purr_handoff_write(state, key_id, flags_used, secure_state, reasons, warm_used ? PURR_HOF_WARM : 0);
+
+    warm_store(&warm, warm_used, verified, boot_index, &bs);
 
     ESP_LOGI(TAG, "booting app slot %d", boot_index);
     bootloader_utility_load_boot_image(&bs, boot_index);

@@ -29,4 +29,9 @@ typedef struct {
 void purr_slot_verify(const esp_partition_pos_t *pos, purr_slot_kind_t kind,
                       const purr_cfg_t *cfg, purr_slot_verdict_t *out);
 
+// A CRC-32 of the first 256 bytes of the partition and of its last 4 KB sector (the image header and the signature trailer), read now. The
+// warm-restart token (purr_warm_t) records it when a slot passes the full check; a slot whose header or signature was rewritten since gives
+// another value. 0 means a read failed (never a valid fingerprint).
+uint32_t purr_slot_fingerprint(const esp_partition_pos_t *pos);
+
 #endif

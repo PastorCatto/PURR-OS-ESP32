@@ -10,7 +10,7 @@ CONFIG_PARTITION_TABLE_FILENAME="../PurrOS/partitions/cyd_24c.csv"
 # the same as the PURR bootloader built for this board (bootloader/sdkconfig.board.cyd_24c): the table at 0xC000 (the bootloader is too big for 0xA000 on a classic ESP32), and the RTC area it hands over through
 CONFIG_PARTITION_TABLE_OFFSET=0xC000
 CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC=y
-CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x14
+CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x28
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_FREERTOS_HZ=1000
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y

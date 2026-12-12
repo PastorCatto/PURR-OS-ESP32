@@ -14,6 +14,7 @@
 #include "purr_keybag.h"
 #include "purr_slotverify.h"
 #include "purr_trailer.h"
+#include "purr_util.h"
 
 extern const purr_key_t purr_default_keys[];
 extern const size_t purr_default_keys_count;
@@ -139,4 +140,21 @@ void purr_slot_verify(const esp_partition_pos_t *pos, purr_slot_kind_t kind,
     out->verified = (r == PURR_V_OK);
     out->key_id = out->verified ? h.key_id : 0xFF;
     ESP_LOGI(TAG, "slot @0x%x: %s", (unsigned)pos->offset, purr_verify_name(r));
+}
+
+__attribute__((section(".iram1.purr"))) uint32_t purr_slot_fingerprint(const esp_partition_pos_t *pos)
+{
+    if (pos == NULL || pos->size < WINDOW_BYTES) {
+        return 0;
+    }
+    uint32_t crc = 0;
+    if (bootloader_flash_read(pos->offset, s_window, 256, false) != ESP_OK) {
+        return 0;
+    }
+    crc = purr_crc32(crc, s_window, 256);
+    if (bootloader_flash_read(pos->offset + pos->size - WINDOW_BYTES, s_window, WINDOW_BYTES, false) != ESP_OK) {
+        return 0;
+    }
+    crc = purr_crc32(crc, s_window, WINDOW_BYTES);
+    return crc != 0 ? crc : 1;
 }

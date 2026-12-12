@@ -25,6 +25,8 @@ idf_component_register(SRCS "${PURR_BL_MAIN_DIR}/purr_boot.c"
                        INCLUDE_DIRS "${PURR_BL_MAIN_DIR}" "${coreos_dir}/include"
                        REQUIRES bootloader bootloader_support hal esp_rom soc spi_flash micro-ecc)
 
+target_compile_definitions(${COMPONENT_LIB} PRIVATE PURR_IN_BOOTLOADER=1)
+
 # Same linker scripts as the stock bootloader main component
 idf_build_get_property(target IDF_TARGET)
 set(ld_dir "${IDF_PATH}/components/bootloader/subproject/main/ld/${target}")

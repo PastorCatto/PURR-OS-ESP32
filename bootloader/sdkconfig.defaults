@@ -12,7 +12,7 @@ CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 # (bootloader/SPEC.md section 7). The bootloader and the app must use the same option and
 # size, so every project that builds or reads it sets both here.
 CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC=y
-CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x14
+CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x28
 
 # The partition table moved from 0x8000 to 0xA000 (2026-10-25) so the PURR bootloader can be up to
 # 40 KB instead of 32 KB (plan3.md item 3b): the bootloader lives between 0x0 and the table. The
