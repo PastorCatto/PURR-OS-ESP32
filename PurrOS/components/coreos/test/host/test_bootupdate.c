@@ -1,6 +1,8 @@
 #include <string.h>
 
 #include "testkit.h"
+static int n_invalidated;
+void purr_boot_session_invalidate(void) { n_invalidated++; }   /* the warm-restart proof: dropped before the boot code is written */
 #include "../../../../main/purr_bootupdate.c"       /* the real writer, over the fake flash below */
 
 int g_have_battery, g_percent;
@@ -77,6 +79,7 @@ static void test_write_and_restore(void)
     reset(old);
     CHECK_EQ(purr_bootupdate_write(img, sizeof(img)), 0);
     CHECK(memcmp(flash, img, sizeof(img)) == 0);              /* the new image is there */
+    CHECK_EQ(n_invalidated, 1);                               /* the warm-restart proof was dropped before writing */
     CHECK_EQ(n_erased, 8);                                    /* 9 sectors cover 0x8A60 bytes; the unchanged first one was skipped */
     for (int i = 1; i < n_erased; i++) {
         CHECK(erased[i] < erased[i - 1]);                     /* last sector first, so the header sector is touched last (or not at all) */

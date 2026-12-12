@@ -66,6 +66,30 @@ void purr_handoff_make(purr_handoff_t *h, uint8_t boot_state, uint8_t key_id_use
 int purr_handoff_valid(const purr_handoff_t *h);
 /* Adds the recovery reasons (PURR_RR_*) to a made handoff and seals it again. */
 void purr_handoff_set_reasons(purr_handoff_t *h, uint16_t reasons);
+/* Marks a made handoff as a start that skipped the check (PURR_HOF_WARM) and seals it again. */
+void purr_handoff_set_warm(purr_handoff_t *h);
+
+/*
+ * Warm restart (plan3.md, "Restart without a check"). A token (purr_warm_t) says "this slot was checked in full earlier in this power-up".
+ * purr_warm_make seals a fresh, unarmed one; purr_warm_valid checks magic and CRC; purr_warm_arm arms a valid one (0 done, -1 not valid).
+ * purr_warm_allow is the bootloader's whole decision, true only if EVERY condition holds (see the code for the list); it never says yes to a
+ * device that locks development mode, or when the toggle is off, and any doubt means a full check.
+ */
+void purr_warm_make(purr_warm_t *t, uint8_t slot, uint32_t fingerprint, uint32_t bootloader_version);
+int purr_warm_valid(const purr_warm_t *t);
+int purr_warm_arm(purr_warm_t *t);
+typedef struct {
+    uint32_t cfg_flags;              /* purrcfg flags as read (the view is not needed: the lock is the next field) */
+    int      dev_locked;             /* the SIGNED trust block locks development mode */
+    int      sw_restart;             /* the chip's reset reason is a software restart */
+    uint32_t fail_count;             /* boot_fail_count after this start's increment: 1 means the last start reached healthy */
+    uint8_t  update_state;           /* PURR_UPD_* */
+    int      secure_mode;            /* PURR_SECURE_* in force for this start */
+    int      slot;                   /* the slot about to start */
+    uint32_t fingerprint;            /* of that slot, read from flash now */
+    uint32_t bootloader_version;     /* this bootloader */
+} purr_warm_ctx_t;
+int purr_warm_allow(const purr_warm_t *t, const purr_warm_ctx_t *c);
 
 #ifdef __cplusplus
 }

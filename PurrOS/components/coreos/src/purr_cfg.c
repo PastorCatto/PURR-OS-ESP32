@@ -138,6 +138,14 @@ int purr_cfg_take_flag(purr_cfg_t *cfg, uint32_t flag)
     return 1;
 }
 
+/* The bootloader's 12 KB code region is full; the bootloader's linker script (IDF's) puts anything marked .iram1 in the 28 KB loader region instead.
+ * The warm-restart helpers are marked so in the bootloader build only (PURR_IN_BOOTLOADER, set in purr_bootloader_component.cmake). */
+#ifdef PURR_IN_BOOTLOADER
+#define PURR_COLD __attribute__((section(".iram1.purr")))
+#else
+#define PURR_COLD
+#endif
+
 #define HANDOFF_CRC_LEN  (sizeof(purr_handoff_t) - sizeof(uint32_t))
 
 void purr_handoff_make(purr_handoff_t *h, uint8_t boot_state, uint8_t key_id_used,
@@ -164,4 +172,65 @@ int purr_handoff_valid(const purr_handoff_t *h)
 {
     return h->magic == PURR_HANDOFF_MAGIC && h->version == PURR_HANDOFF_VERSION &&
            h->crc32 == purr_crc32(0, h, HANDOFF_CRC_LEN);
+}
+
+PURR_COLD void purr_handoff_set_warm(purr_handoff_t *h)
+{
+    h->startflags |= PURR_HOF_WARM;
+    h->crc32 = purr_crc32(0, h, HANDOFF_CRC_LEN);
+}
+
+#define WARM_CRC_LEN  (sizeof(purr_warm_t) - sizeof(uint32_t))
+
+PURR_COLD void purr_warm_make(purr_warm_t *t, uint8_t slot, uint32_t fingerprint, uint32_t bootloader_version)
+{
+    memset(t, 0, sizeof(*t));
+    t->magic = PURR_WARM_MAGIC;
+    t->slot = slot;
+    t->fingerprint = fingerprint;
+    t->bootloader_version = bootloader_version;
+    t->crc32 = purr_crc32(0, t, WARM_CRC_LEN);
+}
+
+PURR_COLD int purr_warm_valid(const purr_warm_t *t)
+{
+    return t->magic == PURR_WARM_MAGIC && t->crc32 == purr_crc32(0, t, WARM_CRC_LEN);
+}
+
+PURR_COLD int purr_warm_arm(purr_warm_t *t)
+{
+    if (!purr_warm_valid(t)) {
+        return -1;
+    }
+    t->armed = 1;
+    t->crc32 = purr_crc32(0, t, WARM_CRC_LEN);
+    return 0;
+}
+
+PURR_COLD int purr_warm_allow(const purr_warm_t *t, const purr_warm_ctx_t *c)
+{
+    if ((c->cfg_flags & PURR_CFGF_WARM_RESTART) == 0 || c->dev_locked) {
+        return 0;                                   /* off, or a device that is never weakened */
+    }
+    const uint32_t requests = PURR_CFGF_SHOW_MENU | PURR_CFGF_FORCE_RECOVERY | PURR_CFGF_FORCE_LOADER | PURR_CFGF_CONTINUE_INSTALL |
+                              PURR_CFGF_IGNORE_ONCE | PURR_CFGF_SECURE_OFF_ONCE;
+    if ((c->cfg_flags & requests) != 0) {
+        return 0;                                   /* someone asked for the menu, recovery or a looser check: that start is a full one */
+    }
+    if (!purr_warm_valid(t) || t->armed != 1) {
+        return 0;                                   /* no proof of an earlier check, or the OS did not ask for a quick restart */
+    }
+    if (!c->sw_restart || c->secure_mode == PURR_SECURE_OFF) {
+        return 0;                                   /* power-up, brown-out, watchdog, panic button; and in off mode there is nothing to skip */
+    }
+    if (c->fail_count != 1) {
+        return 0;                                   /* the last start never reached healthy */
+    }
+    if (c->update_state != PURR_UPD_NONE && c->update_state != PURR_UPD_CONFIRMED && c->update_state != PURR_UPD_FAILED) {
+        return 0;                                   /* an update is staged, moving or unconfirmed */
+    }
+    if (t->slot != c->slot || t->fingerprint != c->fingerprint || t->bootloader_version != c->bootloader_version) {
+        return 0;                                   /* another slot, or the slot's header or signature changed, or another bootloader */
+    }
+    return 1;
 }

@@ -150,6 +150,12 @@ PURR_STATIC_ASSERT(sizeof(purr_image_header_t) == 173, "image header layout chan
  * shows the reason on the sign-in screen, as a notification and in Settings > About until the owner dismisses it, which clears the flag. The bootloader (0.4.0)
  * leaves flags it does not know alone, so this needs no new bootloader; a later one, or the boot package, may show it too. */
 #define PURR_CFGF_DATA_RESET       (1u << 15)
+/* Persistent flag: WARM_RESTART ("Restart without a check", Settings > Devices > Startup; plan3.md). When on, a restart the OS asked for on purpose
+ * (the shell's `reboot`, Settings > Restart) starts the same slot again without checking its signature a second time, because the bootloader
+ * checked it when the device started and nothing wrote to it since (the proof is a token in RTC memory, see purr_warm_t). A power-up, a crash, a
+ * watchdog, an update or a failed start always get the full check. Off by default; refused on a device whose signed trust block locks development
+ * mode, and ignored there by the bootloader. Needs a bootloader with warm restart (0.5.1 or newer); an older one never skips. */
+#define PURR_CFGF_WARM_RESTART     (1u << 16)
 
 /* flags: one-shot unless noted, cleared by the bootloader before handoff */
 #define PURR_CFGF_IGNORE_ONCE      (1u << 0)
@@ -308,9 +314,11 @@ typedef struct PURR_PACKED {
     uint32_t bootloader_version;              /* packed version */
     uint8_t  secure_state;                    /* PURR_SECST_*: what the bootloader enforced */
     uint16_t recovery_reasons;                /* PURR_RR_*: why it is sending the device to recovery (0 = none) */
-    uint8_t  reserved;
+    uint8_t  startflags;                      /* PURR_HOF_*; was `reserved`, always 0 before bootloader 0.6.0 */
     uint32_t crc32;                           /* over everything above */
 } purr_handoff_t;
+
+#define PURR_HOF_WARM              (1u << 0)     /* this start skipped the signature check (a warm restart): the slot was checked earlier in this power-up */
 
 PURR_STATIC_ASSERT(sizeof(purr_handoff_t) == 20, "handoff layout changed");
 
@@ -416,5 +424,25 @@ typedef int (*purr_pkg_entry_fn)(const purr_boot_services_t *svc,
 #ifdef __cplusplus
 }
 #endif
+
+/* ------------------------------------------------------------------------- */
+/* Warm-restart token (plan3.md, "Restart without a check")                  */
+/* ------------------------------------------------------------------------- */
+
+/* Kept in the RTC memory the bootloader reserves, right after the handoff (custom area bytes 20..39); a power-up clears it, a software restart keeps it.
+ * The bootloader writes it after a start whose slot passed the full check (armed = 0). The OS arms it just before a restart it means to be quick
+ * (purr_warm_arm); the bootloader honours it only when armed, and disarms it again at once, so a crash or a watchdog never skips a check. */
+#define PURR_WARM_MAGIC            0x4D524157u   /* 'WARM' */
+#define PURR_WARM_OFFSET           20            /* in the custom area, after purr_handoff_t */
+typedef struct PURR_PACKED {
+    uint32_t magic;                           /* PURR_WARM_MAGIC */
+    uint8_t  slot;                            /* the slot that was checked: 0 kernel, 1 KittenOS (factory), 2 recovery loader (test) */
+    uint8_t  armed;                           /* 1 = the OS asked for a quick restart */
+    uint16_t reserved;
+    uint32_t fingerprint;                     /* CRC-32 of the start of the slot and its last sector (header, signature trailer) at the time it was checked */
+    uint32_t bootloader_version;              /* the bootloader that wrote it */
+    uint32_t crc32;                           /* over everything above */
+} purr_warm_t;
+PURR_STATIC_ASSERT(sizeof(purr_warm_t) == 20, "warm token layout changed");
 
 #endif /* PURR_ABI_H */
