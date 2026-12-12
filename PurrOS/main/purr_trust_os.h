@@ -49,6 +49,7 @@ typedef struct {
     int     slot_verified;                 /* the running slot's signature verified at boot */
     uint8_t key_id;                        /* the key that verified it, or 0xFF */
     uint8_t boot_state;                    /* PURR_BOOT_* */
+    int     warm_start;                    /* this start skipped the signature check (a warm restart); the level is UNVERIFIED for it */
 } purr_secure_status_t;
 
 void purr_secure_status(purr_secure_status_t *out);
@@ -79,6 +80,19 @@ int purr_boot_fast_set(int on);         /* turning it on is refused (-1) for now
 void purr_boot_fast_clear(void);        /* if a device still has it on, turn it off; called on every start by the kernel, KittenOS and the loader */
 /* The next start shows the boot menu once (the bootloader clears the request when it reads it). 0 or -1. */
 int purr_boot_request_menu(void);
+
+/* Restart without a check (plan3.md, "warm restart"). With it on, a restart the OS asks for on purpose (the shell's `reboot`, Settings > Restart)
+ * starts the kernel slot again without the bootloader checking its signature a second time, because it was checked when the device powered up and
+ * nothing wrote to the slot since. A power-up, a crash, a watchdog, an update or a failed start always get the full check. Off by default.
+ * get: 1 if on. set: 0, -1 (the boot configuration could not be written) or -2 (the signed trust block locks development mode: a locked device
+ * is never weakened on the device); turning it off always works and drops the proof. */
+int purr_warm_get(void);
+int purr_warm_set(int on);
+/* Call right before an esp_restart() that should be quick. Arms the proof the bootloader left (RTC memory) only if the toggle is on and the slot
+ * still reads exactly as it did when it was checked. Returns 1 if armed, 0 if not (then the restart simply gets the full check). Never an error. */
+int purr_warm_arm_restart(void);
+/* Drops the proof. Called before anything writes the kernel slot or the boot code; safe to call any time. */
+void purr_boot_session_invalidate(void);
 
 /* Asks the bootloader for the recovery loader on the next start, to reinstall on its own with the saved network (the data is kept).
  * force = 1 also marks the kernel and KittenOS slots BAD, so the loader rewrites them even if they still verify; 0 leaves them, and the

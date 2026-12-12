@@ -2383,6 +2383,7 @@ static void kernel_table_reboot_system(purr_cli_t *cli, const char *target)
         purr_cli_printf(cli, "restarting into %s...\n", what);
     } else {
         purr_cli_puts(cli, "restarting...\n");
+        purr_warm_arm_restart();                  /* a plain restart may skip the second check when "Restart without a check" is on */
     }
     purr_console_flush();
     esp_restart();
@@ -2455,8 +2456,8 @@ static void secure_print_status(purr_cli_t *cli)
         purr_cli_printf(cli, "this boot:     enforced %s%s%s, running slot %s%s\n",
                         secure_mode_name(st.mode_at_boot), st.dev_at_boot ? " + DEVELOPMENT MODE" : "",
                         st.signed_at_boot ? ", signed trust block" : ", unsigned trust block",
-                        st.slot_verified ? "verified" : "NOT verified",
-                        st.slot_verified ? "" : " (booted with a warning)");
+                        st.slot_verified ? "verified" : st.warm_start ? "not checked at start" : "NOT verified",
+                        st.slot_verified ? "" : st.warm_start ? " (restarted without a check)" : " (booted with a warning)");
     } else {
         purr_cli_puts(cli, "this boot:     no handoff (not the PURR bootloader, or it was lost)\n");
     }

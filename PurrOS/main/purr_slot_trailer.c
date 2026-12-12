@@ -1,5 +1,6 @@
 #include "purr_io.h"
 #include "purr_slot_trailer.h"
+#include "purr_trust_os.h"
 
 #include <string.h>
 
@@ -53,6 +54,7 @@ int purr_slot_trailer_write(const esp_partition_t *slot, const purr_image_header
         return -1;
     }
     uint32_t off = PURR_TRAILER_OFFSET(slot->size);
+    purr_boot_session_invalidate();           /* the slot is changing: the earlier check no longer vouches for it (warm restart) */
     if (purr_io_partition_write(slot, off, hdr, sizeof(*hdr)) != ESP_OK) {
         return -1;
     }

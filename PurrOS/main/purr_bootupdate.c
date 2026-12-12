@@ -1,5 +1,6 @@
 /* purr_bootupdate.c - see purr_bootupdate.h. */
 #include "purr_bootupdate.h"
+#include "purr_trust_os.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -21,6 +22,7 @@ int purr_bootupdate_read(uint8_t *buf, size_t len)
 
 int purr_bootupdate_write(const uint8_t *img, size_t len)
 {
+    purr_boot_session_invalidate();                                       /* the boot code is changing: no restart may skip a check on the strength of the old one */
     uint32_t sectors = (uint32_t)((len + SECTOR - 1) / SECTOR);
     uint8_t want[SECTOR], have[SECTOR];
     for (int s = (int)sectors - 1; s >= 0; s--) {                         /* last first, so the header sector is the final one touched */

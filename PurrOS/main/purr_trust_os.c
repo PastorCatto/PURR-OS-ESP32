@@ -2,6 +2,13 @@
 
 #include <string.h>
 
+#include "esp_partition.h"
+#include "sdkconfig.h"
+#if CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC
+#include "bootloader_common.h"
+#endif
+#include "purr_util.h"
+
 #include "purr_cfgstore.h"
 #include "purr_crypto_mbedtls.h"
 #include "purr_kernel.h"
@@ -58,6 +65,7 @@ void purr_secure_status(purr_secure_status_t *out)
         out->key_id = h.key_id_used;
         out->boot_state = h.boot_state;
         out->slot_verified = h.key_id_used != 0xFF && h.boot_state != PURR_BOOT_FAILED_WARNED;
+        out->warm_start = (h.startflags & PURR_HOF_WARM) != 0;
     }
 
     if (out->dev_now || out->dev_at_boot) {
@@ -189,3 +197,74 @@ void purr_boot_fast_clear(void)
     }
 }
 int purr_boot_request_menu(void) { return cfg_flag_put(PURR_CFGF_SHOW_MENU, 1); }
+
+/* ---------------------------------------------------------------- warm restart (plan3.md) */
+
+int purr_warm_get(void) { return cfg_flag_get(PURR_CFGF_WARM_RESTART); }
+
+int purr_warm_set(int on)
+{
+    if (!on) {
+        purr_boot_session_invalidate();
+        return cfg_flag_put(PURR_CFGF_WARM_RESTART, 0);
+    }
+    if (purr_secure_dev_locked()) {
+        return -2;                                  /* a locked device is never weakened on the device */
+    }
+    return cfg_flag_put(PURR_CFGF_WARM_RESTART, 1);
+}
+
+#if CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC
+static uint8_t *warm_rtc(void)
+{
+    return bootloader_common_get_rtc_retain_mem()->custom + PURR_WARM_OFFSET;
+}
+
+/* The same fingerprint the bootloader takes (purr_slotverify.c): CRC-32 of the first 256 bytes of the slot and of its last 4 KB sector. */
+static uint32_t slot_fingerprint(const esp_partition_t *p)
+{
+    static uint8_t buf[4096];                       /* only the restart path and the settings thread call this */
+    if (p == NULL || p->size < sizeof(buf) || esp_partition_read(p, 0, buf, 256) != ESP_OK) {
+        return 0;
+    }
+    uint32_t crc = purr_crc32(0, buf, 256);
+    if (esp_partition_read(p, p->size - sizeof(buf), buf, sizeof(buf)) != ESP_OK) {
+        return 0;
+    }
+    crc = purr_crc32(crc, buf, sizeof(buf));
+    return crc != 0 ? crc : 1;
+}
+#endif
+
+void purr_boot_session_invalidate(void)
+{
+#if CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC
+    memset(warm_rtc(), 0, sizeof(purr_warm_t));
+#endif
+}
+
+int purr_warm_arm_restart(void)
+{
+#if CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC
+    if (purr_warm_get() != 1 || purr_secure_dev_locked()) {
+        return 0;
+    }
+    purr_warm_t t;
+    memcpy(&t, warm_rtc(), sizeof(t));
+    if (!purr_warm_valid(&t) || t.slot != 0) {
+        return 0;
+    }
+    const esp_partition_t *k = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+    if (k == NULL || slot_fingerprint(k) != t.fingerprint) {
+        purr_boot_session_invalidate();             /* the slot changed since it was checked: no proof any more */
+        return 0;
+    }
+    if (purr_warm_arm(&t) != 0) {
+        return 0;
+    }
+    memcpy(warm_rtc(), &t, sizeof(t));
+    return 1;
+#else
+    return 0;
+#endif
+}

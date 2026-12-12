@@ -465,6 +465,7 @@ static void restart_cb(lv_event_t *e)
 {
     if (confirm_tap(lv_event_get_target(e), "Tap again to restart")) {
         say("Restarting...", 1);
+        purr_warm_arm_restart();                  /* may skip the second check when "Restart without a check" is on */
         vTaskDelay(pdMS_TO_TICKS(300));
         esp_restart();
     }
@@ -591,6 +592,33 @@ static void bootmenu_cb(lv_event_t *e)
     esp_restart();
 }
 
+static lv_obj_t *s_warm_btn;
+
+static void warm_text(void)
+{
+    if (s_warm_btn != NULL) {
+        cm_button_text(s_warm_btn, purr_warm_get() == 1 ? "Restart without a check: on" : "Restart without a check: off");
+    }
+}
+
+static void warm_cb(lv_event_t *e)
+{
+    int want = purr_warm_get() == 1 ? 0 : 1;
+    /* Turning it on lowers a protection, so it takes a second tap, and it says what it does. Turning it off needs none. */
+    if (want && !confirm_tap(lv_event_get_target(e), "Tap again: restarts skip the start-up check")) {
+        return;
+    }
+    int r = purr_warm_set(want);
+    if (r == -2) {
+        start_say("This device is locked: the start-up check can never be skipped.");
+    } else if (r != 0) {
+        start_say("Could not change that.");
+    } else {
+        start_say(want ? "On. A restart you ask for starts without checking again." : "Off. Every start is checked.");
+    }
+    warm_text();
+}
+
 static void kbl_text(void)
 {
     char t[48];
@@ -628,6 +656,13 @@ static void page_devices(void)
     cm_dim(s_body, "Fast startup is turned off for now. The logo and the boot menu show on every start.");
     lv_obj_t *bm = cm_button(s_body, "Restart to the boot menu", bootmenu_cb, NULL);
     lv_obj_set_width(bm, LV_PCT(100));
+    cm_dim(s_body, "Restart without a check: the device is checked when it powers up; a restart you ask for then skips the second check. A crash, an update or a power-up is always checked. Software that already runs on the device with full rights could change the system and escape the check until the next power-up.");
+    s_warm_btn = cm_button(s_body, "", warm_cb, NULL);
+    lv_obj_set_width(s_warm_btn, LV_PCT(100));
+    if (!acting_admin() || purr_secure_dev_locked()) {
+        lv_obj_add_state(s_warm_btn, LV_STATE_DISABLED);
+    }
+    warm_text();
     s_start_msg = cm_dim(s_body, "");
 
     cm_space(s_body, 4);
@@ -1759,6 +1794,8 @@ static void sec_apply_status(void)
     if (s_sec_slot) {
         if (s_secst.slot_verified) {
             snprintf(buf, sizeof(buf), "System image: verified, key %u", (unsigned)s_secst.key_id);
+        } else if (s_secst.warm_start) {
+            snprintf(buf, sizeof(buf), "System image: not checked at start (a restart without a check)");
         } else {
             snprintf(buf, sizeof(buf), "System image: NOT verified (booted with a warning)");
         }
@@ -1878,6 +1915,7 @@ static void sec_restart_cb(lv_event_t *e)
 {
     if (confirm_tap(lv_event_get_target(e), "Tap again to restart")) {
         say("Restarting...", 1);
+        purr_warm_arm_restart();                  /* may skip the second check when "Restart without a check" is on */
         vTaskDelay(pdMS_TO_TICKS(300));
         esp_restart();
     }
@@ -2183,6 +2221,8 @@ static void page_about(void)
         if (who.revoked || !who.known) {
             lv_obj_set_style_text_color(l, purr_theme_warn_color(), 0);
         }
+    } else if (st.warm_start) {
+        cm_text(s_body, "System: not checked at start (restarted without a check; the full check runs after the next power-up)");
     } else {
         lv_obj_t *l = cm_text(s_body, st.have_handoff ? "System: NOT verified (the signature did not check out)"
                                                       : "System: NOT verified (no boot record: not started by the PURR bootloader)");
