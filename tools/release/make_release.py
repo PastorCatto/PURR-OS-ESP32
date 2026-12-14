@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(ROOT, "purrstrap"))
 sys.path.insert(0, os.path.join(ROOT, "purrstrap", "scripts"))
 from lib import image as pimg  # noqa: E402
 
-PY = os.path.expanduser("~/.espressif/python_env/idf5.3_py3.9_env/bin/python")
+PY = os.environ.get("PURR_PYTHON") or os.path.expanduser("~/.espressif/python_env/idf5.3_py3.9_env/bin/python")  # PURR_PYTHON: the IDF 5.3 Python of this machine
 RELEASE1 = "https://github.com/PastorCatto/PURR-OS-ESP32/releases/download/JumpingJaguar1/"
 RELEASE2 = "https://github.com/PastorCatto/PURR-OS-ESP32/releases/download/JumpingJaguar2/"
 RELEASE3 = "https://github.com/PastorCatto/PURR-OS-ESP32/releases/download/JumpingJaguar3/"      # the official app repository (placeholder until it exists): `purr repo release`
@@ -273,7 +273,7 @@ unique inside a release, so replace rather than add. Then check from any compute
 WHAT CHANGED IN THE MANIFEST:
 %(notes)s
 
-SECURITY: every image is signed with the boot key (id 1) and verified against it before the loader writes anything.
+SECURITY: every image is signed with the boot key (id 3) and verified against it before the loader writes anything.
 SHA256SUMS.txt lists every file.
 
 NOT INCLUDED: the bootloader and partition table (flashed over USB, not over the air). The new boot package works with the old
