@@ -6840,6 +6840,7 @@ int purr_driver_load_file(const char *path)
 
 #if !CONFIG_PURR_BOARD_COLOR_LCD
 void purr_node_logo(int progress, const char *line);             /* purr_node_logo.c */
+__attribute__((weak)) void purr_node_logo(int progress, const char *line) { (void)progress; (void)line; }   /* KittenOS on a board with no colour screen (the Waveshare) links neither purr_node_logo.c nor purr_headless.c: the real one wins where it exists */
 static int s_boot_display_done;
 
 /* A board with a small screen: its display driver first, before anything else is loaded, so the boot logo is up in about two seconds (the other drivers and the modules take ten more). */
@@ -7171,6 +7172,7 @@ void purr_drivers_load_deferred(void)
 }
 #else
 void purr_drivers_load_deferred(void) {}
+void purr_heap_step(const char *where) { (void)where; }       /* the loader and KittenOS call it too (load_relocatable_image_ex, main.c); the real one is in the full profile above */
 #endif
 
 void purr_modules_setup(purr_cli_t *cli)

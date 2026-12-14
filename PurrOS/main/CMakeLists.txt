@@ -24,6 +24,12 @@ if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
         list(APPEND main_srcs "purr_node_setup.c" "purr_node_term.c" "purr_node_views.c" "purr_node_views_ui.c" "../../Modules/vdisplay/purr_rdview.c" "../../Modules/vdisplay/purr_rdterm.c" "purr_node_logo.c" "../../Modules/proximity/purr_px_setup.c")
     endif()
 endif()
+# the iPod typefaces (UI/fonts/README.md): generated bitmap fonts, one file per size. Every profile with the iPod look has them (the shared screens of the setup wizard and
+# Settings, purr_w10m_widgets.c, name them), KittenOS and the loader included.
+if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_SHELL_IPOD)
+    file(GLOB ipod_font_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/ipodfonts/*.c")
+    list(APPEND main_srcs ${ipod_font_srcs})
+endif()
 if(CONFIG_PURR_BOARD_COLOR_LCD)
     list(APPEND main_srcs "purr_node_views.c" "purr_node_views_ui.c" "purr_catrt_msg.c" "purr_catrt_link.c" "purr_catrt_settings.c" "purr_notify.c" "purr_lvgl.c" "purr_ui_config.c" "purr_ui_assets.c" "purr_ui_service.c"
                           # the setup wizard (recovery loader and KittenOS first boot) and what it is made of: the theme and
@@ -41,9 +47,6 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
             # The iPod Video shell (plan7.md "iPod Video build"): the built-in shell of the bigger boards, in place of Froyo. The remote setup wizard and the message builders it uses
             # live with the proximity code (Modules/proximity).
             list(APPEND main_srcs "purr_ipod.c" "purr_demo_node.c" "purr_ipod_slot.c" "purr_wh_kbd.c" "purr_wh_nav.c" "purr_wh_shim.c" "../../Modules/proximity/purr_rsetup.c" "../../Modules/proximity/purr_px_setup.c" "../../Modules/vdisplay/purr_rdclient.c")
-            # the iPod typefaces (UI/fonts/README.md): generated bitmap fonts, one file per size
-            file(GLOB ipod_font_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/ipodfonts/*.c")
-            list(APPEND main_srcs ${ipod_font_srcs})
         elseif(CONFIG_PURR_SHELL_WHEEL)
             # The Click Wheel shell (plan7.md "The Click Wheel shell"): the iPod-style one, with files of its own (purr_wh*.c). It shares no source file with the Type shell
             # or the Android shell (owner's rule, 2026-11-25: the shells are never merged); only one is compiled per image.
@@ -98,12 +101,16 @@ endforeach()
 if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/commands.c" "${CMAKE_CURRENT_LIST_DIR}/purr_ipod.c" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
 endif()
+# the loader image (minimal profile) builds the same files: the same warning is not an error there either
+if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_MINIMAL)
+    set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/commands.c" "${CMAKE_CURRENT_LIST_DIR}/purr_ipod.c" PROPERTIES COMPILE_OPTIONS "-Wno-format-truncation")
+endif()
 # the remote display core lives with the module-side code (Modules/vdisplay); it is compiled into the kernel only until the virtual display driver takes purr_rd_host.c over
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/vdisplay")
 if(CONFIG_PURR_EPD_FAST)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../PurrOSMini/main")     # mini_gfx.h and the fonts of the e-paper home
 endif()
-if(CONFIG_PURR_PROFILE_FULL)      # every full image: purr_shell_headers.h names the pairing and remote-display headers whichever shell is built in
+if(NOT CONFIG_PURR_PROFILE_RECOVERY)      # every full and loader image (purr_shell_abi.c is in both): purr_shell_headers.h names the pairing and remote-display headers whichever shell is built in
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../Modules/proximity")   # the node side of remote setup (purr_node_setup.c)
 endif()
 
