@@ -196,14 +196,16 @@ void epd_home_draw(void)
         snprintf(buf, sizeof(buf), "PURR OS %s", st.version[0] ? st.version : "1.2");
         mini_draw_text(10, y, &mini_font_row, buf, K, W);
         y += 22;
+        line(y, "Waveshare ESP32-S3-ePaper-1.54", K);     /* this device (the home is only built for this board) */
+        y += 16;
         line(y, "Fast screen: InkBoy and", K);
-        line(y + 14, "esp32-ws154 by kuslota (MIT)", K);
-        line(y + 28, "Idea: PaperBoy, Zephray", K);
-        line(y + 46, "Fast and gray drive the panel", K);
-        line(y + 60, "with custom waveforms: use at", K);
-        line(y + 74, "your own risk. Tried on the", K);
-        line(y + 88, "V2 board only. Full credits", K);
-        line(y + 102, "are in the README.", K);
+        line(y + 13, "esp32-ws154 by kuslota (MIT)", K);
+        line(y + 26, "Idea: PaperBoy, Zephray", K);
+        line(y + 42, "Fast and gray drive the panel", K);
+        line(y + 55, "with custom waveforms: use at", K);
+        line(y + 68, "your own risk. Tried on the", K);
+        line(y + 81, "V2 board only. Full credits", K);
+        line(y + 94, "are in the README.", K);
         footer("BOOT back");
         break;
     }

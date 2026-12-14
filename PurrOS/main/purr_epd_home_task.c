@@ -24,6 +24,7 @@
 #include "purr_kernel.h"
 #include "purr_net.h"
 #include "purr_settings.h"
+#include "purr_sysupdate.h"
 
 static const char *TAG = "epd_home";
 
@@ -57,7 +58,11 @@ static void status_cb(epd_home_status_t *o)
     purr_net_status_t ns;
     purr_net_status(&ns);
     snprintf(o->wifi, sizeof(o->wifi), "%s", ns.connected ? ns.ip : "off");
-    snprintf(o->version, sizeof(o->version), "%.23s", esp_app_get_description()->version);
+    /* The version of the system that is installed on this device (the signed kernel slot's header, as Settings > About shows it), not the build
+     * string of the image: that is the tool's (studio's) own version and says nothing about this device. */
+    char kv[16] = "", ov[16];
+    purr_sysupdate_versions(kv, ov);
+    snprintf(o->version, sizeof(o->version), "%.23s", kv[0] ? kv : esp_app_get_description()->version);
 }
 
 static int get_mode_cb(void) { return purr_epd_mode(); }
