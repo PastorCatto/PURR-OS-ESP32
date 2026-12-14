@@ -8,6 +8,7 @@
  * Built so far: the status strip, sign-in (Sign in, Connect to a server, Remote setup), the server picker, remote setup (the shared wizard purr_rsetup over these pages), home,
  * the app list, the lock screen. Not yet: the colours settings, the Server Tools handover after a server is connected, the iPod skin for the shared Settings screens.
  */
+#include "esp_timer.h"
 #include "purr_shell_headers.h"
 
 #include "purr_ipod.h"
@@ -52,6 +53,8 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font
 
 static lv_obj_t *s_hdr, *s_back, *s_title, *s_clock, *s_wifi, *s_body, *s_list, *s_prev, *s_prev_c, *s_toast;
 static lv_obj_t *s_lock_icon, *s_batt_fill;
+static int64_t s_ap_t0;                                  /* when the fetch of the screen on show was asked for (a log line says how long the app took) */
+static lv_obj_t *s_glide;                                /* the chosen-row bar that slides from row to row (a child of the list, behind the rows) */
 static lv_obj_t *s_rows[MAX_ROWS];
 static char s_rowname[MAX_ROWS][ROW_NAME];
 static lv_obj_t *s_ta_user, *s_ta_pass, *s_msg;
@@ -299,7 +302,10 @@ static lv_obj_t *padlock(lv_obj_t *parent, int w, int h, lv_color_t c)
     return p;
 }
 
-/* The battery: an outlined body, a fill by the percentage, a nub. */
+/* The battery: an outlined body (1 px border, rounded), the fill inside it with a 1 px gap, a nub. The fill is a child of the body, so it can never reach the outline. */
+static void batt_anim_w(void *o, int32_t v) { lv_obj_set_width((lv_obj_t *)o, v); }
+static void batt_anim_o(void *o, int32_t v) { lv_obj_set_style_bg_opa((lv_obj_t *)o, (lv_opa_t)v, 0); }
+
 static lv_obj_t *battery_icon(lv_obj_t *parent)
 {
     lv_obj_t *p = box(parent, 0, 0, 22, 11, 0, ink());
@@ -308,9 +314,60 @@ static lv_obj_t *battery_icon(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(body, 1, 0);
     lv_obj_set_style_border_color(body, ink(), 0);
-    s_batt_fill = box(p, 2, 2, 15, 7, 1, ink());
+    lv_obj_set_style_clip_corner(body, true, 0);
+    s_batt_fill = box(body, 1, 1, 15, 7, 2, ink());          /* inside the border: the content area is 17 x 9 */
     box(p, 19, 3, 2, 5, 0, ink());
     return p;
+}
+
+/* The fill follows the percentage (never thinner than 2 px); while charging it sweeps from empty to the level, and under 15 % (not charging) it is red and pulses. */
+static void battery_paint(int pct)
+{
+    static int s_mode = -1;                                   /* 0 plain, 1 charging, 2 low */
+    if (s_batt_fill == NULL) {
+        return;
+    }
+    int p = pct > 100 ? 100 : pct;
+    int w = 15 * p / 100;
+    if (w < 2) {
+        w = 2;
+    }
+    int mode = purr_battery_charging() ? 1 : (p < 15 ? 2 : 0);
+    if (mode != s_mode) {
+        lv_anim_delete(s_batt_fill, batt_anim_w);
+        lv_anim_delete(s_batt_fill, batt_anim_o);
+        lv_obj_set_style_bg_opa(s_batt_fill, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(s_batt_fill, mode == 2 ? lv_color_hex(0xD03030) : ink(), 0);
+        s_mode = mode;
+        if (mode == 1) {
+            lv_anim_t a;
+            lv_anim_init(&a);
+            lv_anim_set_var(&a, s_batt_fill);
+            lv_anim_set_exec_cb(&a, batt_anim_w);
+            lv_anim_set_values(&a, 2, w);
+            lv_anim_set_duration(&a, 1400);
+            lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+            lv_anim_start(&a);
+        } else if (mode == 2) {
+            lv_anim_t a;
+            lv_anim_init(&a);
+            lv_anim_set_var(&a, s_batt_fill);
+            lv_anim_set_exec_cb(&a, batt_anim_o);
+            lv_anim_set_values(&a, LV_OPA_COVER, LV_OPA_20);
+            lv_anim_set_duration(&a, 700);
+            lv_anim_set_playback_duration(&a, 700);
+            lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+            lv_anim_start(&a);
+        }
+    }
+    if (mode == 1) {                                          /* re-aim the sweep at the new level */
+        lv_anim_t *cur = lv_anim_get(s_batt_fill, batt_anim_w);
+        if (cur != NULL) {
+            cur->end_value = w;
+        }
+    } else {
+        lv_obj_set_width(s_batt_fill, w);
+    }
 }
 
 static int ieq(const char *a, const char *b)
@@ -536,8 +593,8 @@ static void clock_tick(lv_timer_t *t)
     strftime(buf, sizeof(buf), "%H:%M", &tm);
     lv_label_set_text(s_clock, buf);
     int pct = -1, mv = 0;
-    if (purr_battery_get(&pct, &mv) && pct >= 0 && s_batt_fill != NULL) {
-        lv_obj_set_width(s_batt_fill, 15 * (pct > 100 ? 100 : pct) / 100 + 1);
+    if (purr_battery_get(&pct, &mv) && pct >= 0) {
+        battery_paint(pct);
     }
     purr_net_status_t ns;
     purr_net_status(&ns);
@@ -613,6 +670,30 @@ static void build_strip(void)
 
 static void preview_show(const char *name);
 
+/* A new page slides in (170 ms): from the right when it is deeper than the last one, from the left when going back. Only when the page is another one (a page that is redrawn for a change stays put). */
+static void slide_x(void *o, int32_t v) { lv_obj_set_x((lv_obj_t *)o, v); }
+static show_fn s_slid_cur;
+static int s_slid_depth;
+
+static void page_slide(int w)
+{
+    if (s_cur == s_slid_cur && s_depth == s_slid_depth) {
+        return;
+    }
+    int back = s_depth < s_slid_depth;
+    s_slid_cur = s_cur;
+    s_slid_depth = s_depth;
+    lv_anim_delete(s_body, slide_x);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_body);
+    lv_anim_set_exec_cb(&a, slide_x);
+    lv_anim_set_values(&a, back ? -w / 3 : w, 0);
+    lv_anim_set_duration(&a, 170);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+
 /* Starts a page: clears the body and the focus group, sets the title. list_w is the width of the row list (the whole width, or a part with a preview beside it). */
 static void page_begin(const char *title, int list_w)
 {
@@ -638,7 +719,7 @@ static void page_begin(const char *title, int list_w)
     lv_obj_remove_style_all(s_list);
     lv_obj_set_size(s_list, list_w, h - HDR_H);
     lv_obj_set_pos(s_list, 0, 0);
-    flat(s_list, lv_color_hex(C_LINE));
+    flat(s_list, lv_color_white());                       /* the lines between rows are the rows' own bottom border, so the sliding bar can pass behind them */
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
     if (list_w < w) {                                    /* the preview pane: dark, the picture of the row that has the focus */
@@ -655,24 +736,69 @@ static void page_begin(const char *title, int list_w)
         s_prev_c = box(s_prev, 0, 0, w - list_w - 1, h - HDR_H, 0, ink());
         lv_obj_set_style_bg_opa(s_prev_c, LV_OPA_TRANSP, 0);
     }
+    page_slide(w);
 }
 
+static void bar_style(lv_obj_t *o)                       /* the chosen row of an iPod list: a lighter upper half, a deeper lower half, a soft step at the middle (the two-stop gradient of this LVGL build cannot hold four stops) */
+{
+    lv_color_t a = accent();
+    lv_obj_set_style_bg_color(o, lv_color_lighten(a, 70), 0);
+    lv_obj_set_style_bg_grad_color(o, lv_color_darken(a, 25), 0);
+    lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_main_stop(o, 118, 0);
+    lv_obj_set_style_bg_grad_stop(o, 138, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+}
+
+static void glide_y(void *o, int32_t v) { lv_obj_set_y((lv_obj_t *)o, v); }
+static void glide_h(void *o, int32_t v) { lv_obj_set_height((lv_obj_t *)o, v); }
+static void glide_gone(lv_event_t *e) { (void)e; s_glide = NULL; }
+
+/* The bar moves to the row that has the focus (120 ms); the first time, or after the page was rebuilt, it just appears there. */
+static void glide_to(lv_obj_t *row)
+{
+    lv_obj_update_layout(row);                           /* sizes and places are settled now (a new page has not been laid out yet) */
+    int y = lv_obj_get_y(row), h = lv_obj_get_height(row) - 1;      /* the row's last pixel is its line */
+    if (s_glide == NULL) {
+        s_glide = lv_obj_create(s_list);
+        lv_obj_remove_style_all(s_glide);
+        lv_obj_remove_flag(s_glide, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(s_glide, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(s_glide, glide_gone, LV_EVENT_DELETE, NULL);
+        lv_obj_set_size(s_glide, s_list_w, h);
+        lv_obj_set_pos(s_glide, 0, y);
+        bar_style(s_glide);
+        lv_obj_move_background(s_glide);                  /* behind every row */
+        return;
+    }
+    lv_anim_delete(s_glide, glide_y);
+    lv_anim_delete(s_glide, glide_h);
+    lv_obj_set_width(s_glide, s_list_w);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_glide);
+    lv_anim_set_duration(&a, 120);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&a, glide_y);
+    lv_anim_set_values(&a, lv_obj_get_y(s_glide), y);
+    lv_anim_start(&a);
+    lv_anim_set_exec_cb(&a, glide_h);
+    lv_anim_set_values(&a, lv_obj_get_height(s_glide), h);
+    lv_anim_start(&a);
+}
+
+/* focused: 0 not chosen, 1 chosen (the row paints its own bar: a primary button), 2 chosen in a list (the sliding bar is behind it, the row itself is clear) */
 static void row_paint(lv_obj_t *row, int focused)
 {
-    if (row == s_primary) {
+    if (row == s_primary && focused != 2) {
         focused = 1;
     }
-    if (focused) {
-        /* the chosen row of an iPod list: a lighter upper half, a deeper lower half, a soft step at the middle (the two-stop gradient of this LVGL build cannot hold four stops) */
-        lv_color_t a = accent();
-        lv_obj_set_style_bg_color(row, lv_color_lighten(a, 70), 0);
-        lv_obj_set_style_bg_grad_color(row, lv_color_darken(a, 25), 0);
-        lv_obj_set_style_bg_grad_dir(row, LV_GRAD_DIR_VER, 0);
-        lv_obj_set_style_bg_main_stop(row, 118, 0);
-        lv_obj_set_style_bg_grad_stop(row, 138, 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    if (focused == 2) {
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    } else if (focused) {
+        bar_style(row);
     } else {
-        flat(row, lv_color_white());
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);      /* the list is white; a sliding bar may be passing behind */
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
         lv_obj_t *c = lv_obj_get_child(row, (int32_t)i);
@@ -697,7 +823,10 @@ static void row_focused(lv_event_t *e)
 {
     lv_obj_t *row = lv_event_get_target(e);
     int on = lv_event_get_code(e) == LV_EVENT_FOCUSED;
-    row_paint(row, on);
+    if (on && row != s_primary && lv_obj_get_parent(row) == s_list) {
+        glide_to(row);
+    }
+    row_paint(row, on && row != s_primary && lv_obj_get_parent(row) == s_list ? 2 : on);
     if (on && s_prev_c != NULL) {
         for (int i = 0; i < s_nrows; i++) {
             if (s_rows[i] == row) {
@@ -724,11 +853,17 @@ static lv_obj_t *add_row_icon(const char *text, const char *icon, const char *va
     s_row_dot = 0;
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, w, rh - 1);
+    lv_obj_set_size(row, w, rh);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(C_LINE), 0);
     lv_obj_set_pos(row, 0, (s_nrows * ROW_H + s_extra));
     s_extra += rh - ROW_H;
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(row, lv_color_darken(accent(), 20), LV_STATE_PRESSED);      /* a press darkens the row for the moment it lasts */
+    lv_obj_set_style_bg_grad_dir(row, LV_GRAD_DIR_NONE, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
     int x = dot ? 16 : 10;
     int ty = sub != NULL ? -9 : 0;                                      /* a two-line row: the name above the middle, the second line below it */
     lv_obj_t *l = label(row, text, IPOD_F_ROW, C_INK);                 /* the label is child 0: row_paint colours it first */
@@ -1055,7 +1190,7 @@ static void signin_rows(int y0, lv_event_cb_t sign_cb, const char *first)
     lv_obj_remove_style_all(holder);
     lv_obj_set_size(holder, w, disp_h() - HDR_H - y0);
     lv_obj_set_pos(holder, 0, y0);
-    flat(holder, lv_color_hex(C_LINE));
+    flat(holder, lv_color_white());
     s_list = holder;
     s_list_w = w;
     s_nrows = 0; s_extra = 0;
@@ -2656,6 +2791,7 @@ static void *ap_render_cb(void *arg)
     if (gen != s_ap_gen || s_cur != show_app_screen || ap_screen_of(&d, &s) != 0) {
         return NULL;
     }
+    ESP_LOGI(TAG, "app screen rows ready in %d ms", (int)((esp_timer_get_time() - s_ap_t0) / 1000));
     lv_obj_clean(s_list);
     lv_group_remove_all_objs(s_group);
     s_nrows = 0; s_extra = 0;
@@ -2719,7 +2855,7 @@ static void *ap_render_cb(void *arg)
         (void)row;
     }
     if (s_nrows == links) {
-        add_strip("Nothing here yet");
+        add_strip(s.hint != NULL && s.hint[0] != '\0' ? s.hint : "Nothing here yet");   /* a screen may say what an empty list means (hint) */
     }
     focus_first();
     return NULL;
@@ -2759,6 +2895,7 @@ static void ap_fetch_task(void *arg)
 
 static void ap_fetch(const purr_uid_screen_t *s)
 {
+    s_ap_t0 = esp_timer_get_time();
     ap_fetch_t *f = calloc(1, sizeof(*f));
     if (f == NULL) {
         return;

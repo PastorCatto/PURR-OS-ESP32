@@ -31,6 +31,7 @@ source = "message"
 [screen.people]
 kind = "list"
 title = "New message"
+hint = "No one to write to yet. Connect a service first."
 source = "people"
 row_title = "{name}"
 row_value = "{svcname}"
