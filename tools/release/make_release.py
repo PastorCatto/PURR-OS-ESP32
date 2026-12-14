@@ -106,6 +106,7 @@ def main():
     ap.add_argument("--drivers", help="the drivers partition image of the board (tools/release/make_drivers_partition.py), published as the 'drivers' component: "
                     "the display, keyboard and touch drivers, installed after the kernel (OTA/SPEC.md)")
     ap.add_argument("--drivers-abi", type=int, default=0, help="the driver bus ABI those drivers need (default: this tree's PURR_DRIVER_BUS_ABI_VERSION)")
+    ap.add_argument("--key-id", default="3", help="the id of the boot key (default 3: the rotated key of 1.1 and later; the old key 1 is deprecated)")
     ap.add_argument("--board", default="tdeck_plus")
     ap.add_argument("--out", required=True)
     ap.add_argument("--key", default=os.path.join(ROOT, "signing_keys", "boot.key"))
@@ -145,10 +146,10 @@ def main():
     with open(a.rec, "rb") as fh, open(kitten, "wb") as out_fh:
         out_fh.write(cpimg.make_image(name, a.version, t, 0, fh.read(), CHIP_IDS[BOARDS[b]]))
     for p in (kernel, loader, kitten):
-        ps("keys", "sign", "--key", a.key, "--image", p, "--key-id", "1")
+        ps("keys", "sign", "--key", a.key, "--image", p, "--key-id", a.key_id)
     ps("bootpkg", "build", "--board", b)
     ps("keys", "sign", "--key", a.key, "--image", os.path.join(ROOT, "bootpkg", "build", b, "bootpkg.bin"), "--out", bootpkg,
-       "--key-id", "1")
+       "--key-id", a.key_id)
     bootldr = None
     if a.bootloader:
         if not a.bootloader_version:
@@ -156,7 +157,7 @@ def main():
         bootldr = os.path.join(r1, "bootloader_%s.cat" % b)
         ps("coreos", "package-component", "--component", "bootloader", "--file", a.bootloader, "--version", a.bootloader_version, "--board", b,
            "--out", bootldr)
-        ps("keys", "sign", "--key", a.key, "--image", bootldr, "--key-id", "1")
+        ps("keys", "sign", "--key", a.key, "--image", bootldr, "--key-id", a.key_id)
     for p in [kernel, loader, kitten, bootpkg] + ([bootldr] if bootldr else []):
         ps("keys", "verify", "--key", a.pub, "--image", p)
 
