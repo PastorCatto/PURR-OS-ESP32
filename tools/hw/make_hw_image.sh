@@ -23,7 +23,7 @@ ROOT=${0:A:h:h:h}
 cd $ROOT
 REL=${1:-$HOME/Desktop/PURR-OS-release}
 OUT=${2:-$ROOT/out/hw/tdeck_plus-blank-flash.bin}
-PY=$HOME/.espressif/python_env/idf5.3_py3.9_env/bin/python
+PY=${PURR_PYTHON:-$HOME/.espressif/python_env/idf5.3_py3.9_env/bin/python}
 ps() { $PY purrstrap/purrstrap.py "$@"; }
 BL=${BL_FROM:-$ROOT/out/boot_tdeck_plus/bootloader/bootloader.bin}                       # BL_FROM: another build of the bootloader (a fix not yet in out/)
 PT=$ROOT/out/stdfull/partition_table/partition-table.bin
@@ -50,7 +50,7 @@ tb=(--mode enforce --force-loader)
 # PRELOAD_DIR=<folder of signed app packages, optionally legal.txt> makes a READY-TO-GO image (FULL=1): the first start runs KittenOS's wizard once (--first-run), which offers those apps,
 # creates the account and asks for Wi-Fi, with nothing downloaded; the packages go into /boot/preload of the root file system (tools/vm/make_root.py, needs gcc), spliced in at the end.
 [[ -z ${PRELOAD_DIR-} ]] || tb+=(--first-run)
-ps keys trust-block --key signing_keys/boot.key $tb --out $W/purrcfg.bin >/dev/null
+ps keys trust-block --key ${BOOT_KEY:-signing_keys/boot.key} $tb --out $W/purrcfg.bin >/dev/null
 $PY - "$OUT" "$W" "$BL" "$PT" "$REL" "$MINIMAL" "$FULL" "${DRIVERS_FROM:-}" <<'PYEOF'
 import struct, sys
 out, w, bl, pt, rel, minimal, full, drivers = sys.argv[1:9]
