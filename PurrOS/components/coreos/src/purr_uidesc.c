@@ -14,12 +14,28 @@ int purr_uid_open(purr_uid_t *d, const uint8_t *blob, uint32_t n)
     if (rd32(blob) != PURR_UID_MAGIC) {
         return PURR_UID_E_MAGIC;
     }
-    if (rd16(blob + 4) != PURR_UID_VERSION) {
+    uint16_t ver = rd16(blob + 4);
+    if (ver != PURR_UID_VERSION && ver != PURR_UID_VERSION_FORM) {
         return PURR_UID_E_VERSION;
+    }
+    uint32_t hdr = ver == PURR_UID_VERSION ? PURR_UID_HDR : PURR_UID_HDR2;
+    uint32_t rec = ver == PURR_UID_VERSION ? PURR_UID_REC : PURR_UID_REC2;
+    if (n < hdr) {
+        return PURR_UID_E_SHORT;
     }
     uint16_t ns = rd16(blob + 6);
     uint32_t so = rd32(blob + 8), sz = rd32(blob + 12);
-    if (ns > PURR_UID_MAX_SCREENS || (uint64_t)PURR_UID_HDR + (uint64_t)ns * PURR_UID_REC > n || so < PURR_UID_HDR + (uint32_t)ns * PURR_UID_REC || (uint64_t)so + sz > n) {
+    uint32_t eo = 0;
+    uint16_t ne = 0;
+    if (ver == PURR_UID_VERSION_FORM) {
+        eo = rd32(blob + 16);
+        ne = rd16(blob + 20);
+    }
+    uint64_t recs_end = (uint64_t)hdr + (uint64_t)ns * rec;
+    if (ns > PURR_UID_MAX_SCREENS || recs_end > n || so < recs_end || (uint64_t)so + sz > n) {
+        return PURR_UID_E_BOUNDS;
+    }
+    if (ver == PURR_UID_VERSION_FORM && (ne > PURR_UID_MAX_ELEMS || eo < recs_end || (uint64_t)eo + (uint64_t)ne * PURR_UID_EREC > so)) {
         return PURR_UID_E_BOUNDS;
     }
     d->b = blob;
@@ -27,6 +43,9 @@ int purr_uid_open(purr_uid_t *d, const uint8_t *blob, uint32_t n)
     d->nscreens = ns;
     d->soff = so;
     d->ssize = sz;
+    d->rec = (uint8_t)rec;
+    d->eoff = eo;
+    d->nelems = ne;
     return PURR_UID_OK;
 }
 
@@ -54,7 +73,8 @@ int purr_uid_screen(const purr_uid_t *d, int i, purr_uid_screen_t *out)
     if (i < 0 || i >= d->nscreens) {
         return PURR_UID_E_BOUNDS;
     }
-    const uint8_t *r = d->b + PURR_UID_HDR + (uint32_t)i * PURR_UID_REC;
+    uint32_t hdr = d->rec == PURR_UID_REC2 ? PURR_UID_HDR2 : PURR_UID_HDR;
+    const uint8_t *r = d->b + hdr + (uint32_t)i * d->rec;
     int bad = 0;
     memset(out, 0, sizeof(*out));
     out->id = str_at(d, rd16(r), &bad);
@@ -64,10 +84,70 @@ int purr_uid_screen(const purr_uid_t *d, int i, purr_uid_screen_t *out)
     for (int k = 0; k < 13; k++) {
         *dst[k] = str_at(d, rd16(r + 4 + 2 * k), &bad);
     }
+    if (d->rec == PURR_UID_REC2) {
+        out->first_elem = rd16(r + 30);
+        out->nelem = rd16(r + 32);
+        if ((uint32_t)out->first_elem + out->nelem > d->nelems) {
+            bad = PURR_UID_E_BOUNDS;
+        }
+    }
     if (bad == 0 && out->id == NULL) {
         bad = PURR_UID_E_BOUNDS;                          /* a screen without a name cannot be found */
     }
     return bad;
+}
+
+int purr_uid_elem(const purr_uid_t *d, const purr_uid_screen_t *s, int i, purr_uid_elem_t *out)
+{
+    if (i < 0 || i >= s->nelem || (uint32_t)s->first_elem + (uint32_t)i >= d->nelems) {
+        return PURR_UID_E_BOUNDS;
+    }
+    const uint8_t *r = d->b + d->eoff + ((uint32_t)s->first_elem + (uint32_t)i) * PURR_UID_EREC;
+    int bad = 0;
+    memset(out, 0, sizeof(*out));
+    out->kind = r[0];
+    out->flags = r[1];
+    if (out->kind < PURR_UID_EL_SECTION || out->kind > PURR_UID_EL_LIST) {
+        return PURR_UID_E_BOUNDS;
+    }
+    const char **dst[7] = {&out->label, &out->key, &out->value, &out->tap, &out->opts, &out->a1, &out->a2};
+    for (int k = 0; k < 7; k++) {
+        *dst[k] = str_at(d, rd16(r + 2 + 2 * k), &bad);
+    }
+    return bad;
+}
+
+int purr_uid_pieces(const char *list)
+{
+    if (list == NULL || list[0] == '\0') {
+        return 0;
+    }
+    int n = 1;
+    for (const char *p = list; *p != '\0'; p++) {
+        n += *p == '|';
+    }
+    return n;
+}
+
+size_t purr_uid_piece(const char *list, int i, char *out, size_t cap)
+{
+    size_t k = 0;
+    if (cap == 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    if (list == NULL || i < 0 || i >= purr_uid_pieces(list)) {
+        return 0;
+    }
+    const char *p = list;
+    for (int n = 0; n < i; n++) {
+        p = strchr(p, '|') + 1;                           /* i < pieces, so every bar is there */
+    }
+    for (; *p != '\0' && *p != '|' && k + 1 < cap; p++) {
+        out[k++] = *p;
+    }
+    out[k] = '\0';
+    return k;
 }
 
 int purr_uid_find(const purr_uid_t *d, const char *id, purr_uid_screen_t *out)

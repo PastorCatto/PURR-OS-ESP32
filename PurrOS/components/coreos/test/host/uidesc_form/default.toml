@@ -1,0 +1,55 @@
+[screen.home]
+kind = "form"
+title = "Network"
+[[screen.home.element]]
+type = "section"
+label = "Wi-Fi"
+[[screen.home.element]]
+type = "toggle"
+label = "Wi-Fi"
+key = "sys.net.wifi.enabled"
+[[screen.home.element]]
+type = "info"
+label = "Status"
+key = "status"
+[[screen.home.element]]
+type = "slider"
+label = "Volume"
+key = "volume"
+min = 0
+max = 100
+step = 5
+[[screen.home.element]]
+type = "choice"
+label = "Band"
+key = "sys.net.band"
+options = ["Auto", "2.4 GHz", "5 GHz"]
+[[screen.home.element]]
+type = "list"
+label = "Networks"
+source = "networks"
+row_title = "{ssid}"
+row_value = "{bars}"
+tap = "open:join?ssid={ssid}"
+[[screen.home.element]]
+type = "button"
+label = "Scan"
+tap = "action:scan"
+style = "primary"
+
+[screen.join]
+kind = "form"
+title = "Join"
+back = "Network"
+[[screen.join.element]]
+type = "field"
+label = "Password"
+key = "password"
+hint = "Typed on the keyboard"
+secret = true
+max = 63
+[[screen.join.element]]
+type = "button"
+label = "Join"
+tap = "action:join"
+style = "danger"

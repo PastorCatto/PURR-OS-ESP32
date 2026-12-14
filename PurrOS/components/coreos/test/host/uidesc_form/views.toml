@@ -1,0 +1,12 @@
+[view.networks]
+fields = ["ssid", "bars", "saved"]
+
+[action.scan]
+[action.join]
+args = ["ssid", "password"]
+
+[key.password]
+type = "text"
+[key.status]
+[key.volume]
+type = "int"

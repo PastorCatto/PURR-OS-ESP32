@@ -91,5 +91,43 @@ class CompileTests(unittest.TestCase):
         self.assertIn('{"default", ui_blob_0,', src)
 
 
+
+FORM_DIR = os.path.join(ROOT, "PurrOS", "components", "coreos", "test", "host", "uidesc_form")
+FVIEWS = open(os.path.join(FORM_DIR, "views.toml"), encoding="utf-8").read()
+FDEFAULT = open(os.path.join(FORM_DIR, "default.toml"), encoding="utf-8").read()
+
+
+class FormTests(unittest.TestCase):
+    def test_a_form_description_compiles_to_version_2(self):
+        blob = uidesc.compile_project(FVIEWS, {"default": FDEFAULT})["default"]
+        magic, ver, n, soff, ssize, eoff, ne, _ = struct.unpack_from("<IHHIIIHH", blob, 0)
+        self.assertEqual((magic, ver, n, ne), (uidesc.MAGIC, 2, 2, 9))
+        self.assertEqual(eoff, uidesc.HDR2 + n * uidesc.REC2)
+        self.assertEqual(soff, eoff + ne * uidesc.EREC)
+        self.assertEqual(len(blob), soff + ssize)
+
+    def test_without_a_form_screen_the_blob_stays_version_1(self):
+        self.assertEqual(struct.unpack_from("<H", uidesc.compile_project(VIEWS, {"d": DEFAULT})["d"], 4)[0], 1)
+
+    def test_mistakes_in_elements_are_named(self):
+        def bad(old, new):
+            return problems(FDEFAULT.replace(old, new, 1), FVIEWS)
+        self.assertIn("is not one of", bad('type = "toggle"', 'type = "dial"'))
+        self.assertIn("not declared", bad('key = "volume"', 'key = "loudness"'))
+        self.assertIn("min < max", bad("max = 100", "max = 0"))
+        self.assertIn("at least two", bad('options = ["Auto", "2.4 GHz", "5 GHz"]', 'options = ["Auto"]'))
+        self.assertIn("not a view", bad('source = "networks"', 'source = "nets"'))
+        self.assertIn("which the view does not give", bad("{ssid}\"\nrow_value", "{nope}\"\nrow_value"))
+        self.assertIn("not a declared action", bad("action:scan", "action:rescan"))
+        self.assertIn("not a screen", bad("open:join", "open:nowhere"))
+        self.assertIn("one of normal, primary, danger", bad('style = "primary"', 'style = "loud"'))
+        self.assertIn("unknown key", bad('label = "Scan"', 'label = "Scan"\ncolour = "red"'))
+        self.assertIn("needs label", bad('type = "button"\nlabel = "Scan"', 'type = "button"'))
+        self.assertIn("belong to a form", problems("[screen.home]\nkind = \"detail\"\nsource = \"threads\"\n[[screen.home.element]]\ntype = \"section\"\nlabel = \"x\"", VIEWS))
+
+    def test_a_form_needs_elements_and_takes_no_row_keys(self):
+        self.assertIn("at least one", problems('[screen.home]\nkind = "form"\ntitle = "X"', FVIEWS))
+        self.assertIn("not from source", problems('[screen.home]\nkind = "form"\nsource = "networks"\n[[screen.home.element]]\ntype = "section"\nlabel = "x"', FVIEWS))
+
 if __name__ == "__main__":
     unittest.main()

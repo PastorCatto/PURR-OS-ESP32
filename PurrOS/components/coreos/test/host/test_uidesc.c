@@ -86,5 +86,56 @@ int main(void)
     }
     CHECK(saw);
     CHECK_EQ(purr_uid_screen(&d, 99, &s), PURR_UID_E_BOUNDS);
+
+    /* version 1 has no elements */
+    CHECK_EQ(purr_uid_open(&d, uid_fixture, sizeof(uid_fixture)), PURR_UID_OK);
+    purr_uid_screen(&d, 0, &s);
+    purr_uid_elem_t el;
+    CHECK(s.nelem == 0 && purr_uid_elem(&d, &s, 0, &el) == PURR_UID_E_BOUNDS);
+
+    /* version 2: a form screen and its elements */
+    CHECK_EQ(purr_uid_open(&d, uid_form_fixture, sizeof(uid_form_fixture)), PURR_UID_OK);
+    CHECK_EQ(d.nscreens, 2);
+    CHECK(purr_uid_find(&d, "home", &s) == 0 && s.kind == PURR_UID_FORM && s.nelem == 7 && s.first_elem == 0 && strcmp(s.title, "Network") == 0);
+    CHECK(purr_uid_elem(&d, &s, 0, &el) == 0 && el.kind == PURR_UID_EL_SECTION && strcmp(el.label, "Wi-Fi") == 0 && el.key == NULL);
+    CHECK(purr_uid_elem(&d, &s, 1, &el) == 0 && el.kind == PURR_UID_EL_TOGGLE && strcmp(el.key, "sys.net.wifi.enabled") == 0);
+    CHECK(purr_uid_elem(&d, &s, 2, &el) == 0 && el.kind == PURR_UID_EL_INFO && strcmp(el.key, "status") == 0);
+    CHECK(purr_uid_elem(&d, &s, 3, &el) == 0 && el.kind == PURR_UID_EL_SLIDER && strcmp(el.opts, "0|100|5") == 0);
+    char piece[16];
+    CHECK_EQ(purr_uid_pieces(el.opts), 3);
+    CHECK(purr_uid_piece(el.opts, 1, piece, sizeof(piece)) == 3 && strcmp(piece, "100") == 0);
+    CHECK_EQ((int)purr_uid_piece(el.opts, 3, piece, sizeof(piece)), 0);
+    CHECK(purr_uid_elem(&d, &s, 4, &el) == 0 && el.kind == PURR_UID_EL_CHOICE && purr_uid_pieces(el.opts) == 3);
+    CHECK(purr_uid_piece(el.opts, 1, piece, sizeof(piece)) == 7 && strcmp(piece, "2.4 GHz") == 0);
+    CHECK(purr_uid_piece(el.opts, 2, piece, 4) == 3 && strcmp(piece, "5 G") == 0);              /* cut */
+    CHECK(purr_uid_elem(&d, &s, 5, &el) == 0 && el.kind == PURR_UID_EL_LIST && strcmp(el.key, "networks") == 0 && strcmp(el.value, "{ssid}") == 0 && strcmp(el.a2, "{bars}") == 0 && el.a1 == NULL && strcmp(el.tap, "open:join?ssid={ssid}") == 0);
+    CHECK(purr_uid_elem(&d, &s, 6, &el) == 0 && el.kind == PURR_UID_EL_BUTTON && PURR_UID_EF_STYLE(el.flags) == 1 && strcmp(el.tap, "action:scan") == 0);
+    CHECK_EQ(purr_uid_elem(&d, &s, 7, &el), PURR_UID_E_BOUNDS);
+    CHECK_EQ(purr_uid_elem(&d, &s, -1, &el), PURR_UID_E_BOUNDS);
+    CHECK(purr_uid_find(&d, "join", &s) == 1 && s.first_elem == 7 && s.nelem == 2 && strcmp(s.back, "Network") == 0);
+    CHECK(purr_uid_elem(&d, &s, 0, &el) == 0 && el.kind == PURR_UID_EL_FIELD && (el.flags & PURR_UID_EF_SECRET) && strcmp(el.opts, "63") == 0 && strcmp(el.value, "Typed on the keyboard") == 0);
+    CHECK(purr_uid_elem(&d, &s, 1, &el) == 0 && PURR_UID_EF_STYLE(el.flags) == 2);
+    CHECK_EQ(purr_uid_pieces(NULL), 0);
+    CHECK_EQ(purr_uid_pieces(""), 0);
+
+    /* damage to a version 2 blob */
+    uint8_t fb[sizeof(uid_form_fixture)];
+    CHECK_EQ(purr_uid_open(&d, uid_form_fixture, 20), PURR_UID_E_SHORT);
+    memcpy(fb, uid_form_fixture, sizeof(fb));
+    fb[20] = 200;                                                              /* more elements than allowed */
+    CHECK_EQ(purr_uid_open(&d, fb, sizeof(fb)), PURR_UID_E_BOUNDS);
+    memcpy(fb, uid_form_fixture, sizeof(fb));
+    fb[16] = 0xF0;                                                             /* the element table starts inside the records */
+    fb[17] = 0x00;
+    CHECK_EQ(purr_uid_open(&d, fb, sizeof(fb)), PURR_UID_E_BOUNDS);
+    memcpy(fb, uid_form_fixture, sizeof(fb));
+    fb[PURR_UID_HDR2 + 32] = 50;                                               /* the first screen claims 50 elements */
+    CHECK_EQ(purr_uid_open(&d, fb, sizeof(fb)), PURR_UID_OK);
+    CHECK_EQ(purr_uid_screen(&d, 0, &s), PURR_UID_E_BOUNDS);
+    memcpy(fb, uid_form_fixture, sizeof(fb));
+    fb[PURR_UID_HDR2 + 2 * PURR_UID_REC2 + 0] = 99;                            /* an element of an unknown kind */
+    CHECK_EQ(purr_uid_open(&d, fb, sizeof(fb)), PURR_UID_OK);
+    purr_uid_screen(&d, 0, &s);
+    CHECK_EQ(purr_uid_elem(&d, &s, 0, &el), PURR_UID_E_BOUNDS);
     TK_DONE("uidesc");
 }
