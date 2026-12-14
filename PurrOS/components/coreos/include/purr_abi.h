@@ -154,7 +154,7 @@ PURR_STATIC_ASSERT(sizeof(purr_image_header_t) == 173, "image header layout chan
  * (the shell's `reboot`, Settings > Restart) starts the same slot again without checking its signature a second time, because the bootloader
  * checked it when the device started and nothing wrote to it since (the proof is a token in RTC memory, see purr_warm_t). A power-up, a crash, a
  * watchdog, an update or a failed start always get the full check. Off by default; refused on a device whose signed trust block locks development
- * mode, and ignored there by the bootloader. Needs a bootloader with warm restart (0.5.1 or newer); an older one never skips. */
+ * mode, and ignored there by the bootloader. Needs a bootloader with warm restart (1.0 or newer); an older one never skips. */
 #define PURR_CFGF_WARM_RESTART     (1u << 16)
 
 /* flags: one-shot unless noted, cleared by the bootloader before handoff */
