@@ -693,6 +693,94 @@ static void test_a_listing_that_overflows_is_reported(void)
     CHECK(reg.dropped >= 70 - 48);                         /* the entries that did not fit are counted as dropped, not lost silently */
 }
 
+
+/* ---------------------------------------------------------------- rollback to the kept version */
+
+static void test_an_update_can_be_rolled_back_and_forward(void)
+{
+    fresh_fs();
+    purr_appmgr_env_t env = env_for(PURR_CHIP_ESP32S3);
+    purr_cfg_t cfg;
+    purr_cfg_defaults(&cfg);
+    purr_app_registry_t reg = {0};
+    appspec_t v1 = {"editor", "1.0.0", PURR_CHIP_ESP32S3, 100, K_SYS};
+    uint32_t len1 = build_app(&v1, s_img);
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len1), PURR_APP_OK);
+    CHECK(!exists("/editor.prev"));                                  /* nothing replaced yet: nothing kept */
+    CHECK_EQ(purr_appmgr_rollback(&s_test_fs, "/", &env, &cfg, "editor", s_scratch, sizeof(s_scratch)), PURR_APP_IO_ERROR);
+
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    appspec_t v2 = {"editor", "2.0.0", PURR_CHIP_ESP32S3, 300, K_SYS};
+    uint32_t len2 = build_app(&v2, s_img);
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len2), PURR_APP_OK);
+    CHECK(exists("/editor.prev/package.cat"));                       /* the replaced version is kept */
+    CHECK(!exists("/editor.old"));
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    CHECK_EQ(reg.count, 1);                                          /* the kept folder is not an app of its own */
+    CHECK(strcmp(purr_appmgr_find(&reg, "editor")->version, "2.0.0") == 0);
+
+    CHECK_EQ(purr_appmgr_rollback(&s_test_fs, "/", &env, &cfg, "editor", s_scratch, sizeof(s_scratch)), PURR_APP_OK);
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    CHECK_EQ(reg.count, 1);
+    CHECK(strcmp(purr_appmgr_find(&reg, "editor")->version, "1.0.0") == 0);      /* back to 1.0.0 */
+    CHECK(exists("/editor.prev/package.cat") && !exists("/editor.old"));         /* and 2.0.0 is the one kept */
+
+    CHECK_EQ(purr_appmgr_rollback(&s_test_fs, "/", &env, &cfg, "editor", s_scratch, sizeof(s_scratch)), PURR_APP_OK);
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    CHECK(strcmp(purr_appmgr_find(&reg, "editor")->version, "2.0.0") == 0);      /* and forward again */
+
+    /* a third update keeps only the last replaced version */
+    appspec_t v3 = {"editor", "3.0.0", PURR_CHIP_ESP32S3, 50, K_SYS};
+    uint32_t len3 = build_app(&v3, s_img);
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len3), PURR_APP_OK);
+    CHECK_EQ(purr_appmgr_rollback(&s_test_fs, "/", &env, &cfg, "editor", s_scratch, sizeof(s_scratch)), PURR_APP_OK);
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    CHECK(strcmp(purr_appmgr_find(&reg, "editor")->version, "2.0.0") == 0);      /* 2.0.0, not 1.0.0 */
+
+    /* a cut after the first rename of a rollback is resolved by recover(): the current version comes back */
+    purr_fs_rename(&fs, "/editor", "/editor.old");
+    purr_appmgr_recover(&s_test_fs, "/");
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    CHECK(strcmp(purr_appmgr_find(&reg, "editor")->version, "2.0.0") == 0);
+    CHECK(exists("/editor.prev/package.cat"));                                   /* the kept one is untouched by recovery */
+
+    /* removing the app takes the kept version with it */
+    CHECK_EQ(purr_appmgr_remove(&s_test_fs, "/", "editor"), 0);
+    CHECK(!exists("/editor") && !exists("/editor.prev"));
+}
+
+static void test_a_kept_version_that_no_longer_verifies_is_not_restored(void)
+{
+    fresh_fs();
+    purr_appmgr_env_t env = env_for(PURR_CHIP_ESP32S3);
+    purr_cfg_t cfg;
+    purr_cfg_defaults(&cfg);
+    purr_app_registry_t reg = {0};
+    appspec_t v1 = {"editor", "1.0.0", PURR_CHIP_ESP32S3, 100, K_SYS};
+    uint32_t len1 = build_app(&v1, s_img);
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len1), PURR_APP_OK);
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    appspec_t v2 = {"editor", "2.0.0", PURR_CHIP_ESP32S3, 300, K_SYS};
+    uint32_t len2 = build_app(&v2, s_img);
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len2), PURR_APP_OK);
+
+    /* the kept package is damaged in flash: its payload no longer matches its header */
+    uint8_t bad[8192];
+    uint32_t n = build_app(&v1, bad);
+    bad[n - 1] ^= 0xFF;
+    CHECK_EQ(purr_fs_write(&fs, "/editor.prev/package.cat", bad, n), 0);
+    CHECK_EQ(purr_appmgr_rollback(&s_test_fs, "/", &env, &cfg, "editor", s_scratch, sizeof(s_scratch)), PURR_APP_BAD_VERIFY);
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    CHECK(strcmp(purr_appmgr_find(&reg, "editor")->version, "2.0.0") == 0);      /* nothing changed */
+
+    /* a kept folder that holds another app's package, and a bad name, are refused */
+    appspec_t other = {"other", "1.0.0", PURR_CHIP_ESP32S3, 100, K_SYS};
+    uint32_t no = build_app(&other, bad);
+    CHECK_EQ(purr_fs_write(&fs, "/editor.prev/package.cat", bad, no), 0);
+    CHECK_EQ(purr_appmgr_rollback(&s_test_fs, "/", &env, &cfg, "editor", s_scratch, sizeof(s_scratch)), PURR_APP_BAD_NAME);
+    CHECK_EQ(purr_appmgr_rollback(&s_test_fs, "/", &env, &cfg, "../etc", s_scratch, sizeof(s_scratch)), PURR_APP_BAD_NAME);
+}
+
 int main(void)
 {
     setup_keys();
@@ -720,5 +808,7 @@ int main(void)
     test_scan_ignores_stray_files_and_incoming();
     test_nested_root_is_isolated_from_filesystem_root();
     test_recover_works_under_a_nested_root();
+    test_an_update_can_be_rolled_back_and_forward();
+    test_a_kept_version_that_no_longer_verifies_is_not_restored();
     TK_DONE("test_appmgr");
 }

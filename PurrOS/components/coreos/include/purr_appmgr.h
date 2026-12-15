@@ -133,6 +133,12 @@ purr_app_result_t purr_appmgr_add_ex(const purr_appmgr_fs_t *fs, const char *roo
  * incomplete, the same as a cut install). */
 int purr_appmgr_remove(const purr_appmgr_fs_t *fs, const char *root, const char *name);
 
+/* An update keeps the version it replaced as "<name>.prev" (one only). Rollback swaps the two: the kept version becomes the app and the version that was current is kept in its
+ * place, so a rollback can be undone the same way. The kept package is verified again by the rules of an install (a key revoked since refuses it). `scratch` is read into to verify.
+ * PURR_APP_IO_ERROR when nothing is kept. Who may ask (an administrator) and the user's confirmation are the caller's. */
+purr_app_result_t purr_appmgr_rollback(const purr_appmgr_fs_t *fs, const char *root, const purr_appmgr_env_t *env, const purr_cfg_t *cfg, const char *name,
+                                       uint8_t *scratch, uint32_t scratch_cap);
+
 const purr_app_entry_t *purr_appmgr_find(const purr_app_registry_t *reg, const char *name);
 
 #ifdef __cplusplus

@@ -12,6 +12,7 @@
  * as long as it takes to rename the new one into place -- never deleted outright before the
  * replacement exists, so a power cut always leaves one complete version findable. */
 #define OLD_SUFFIX   ".old"
+#define PREV_SUFFIX  ".prev"           /* the version an update replaced, kept for one rollback */
 
 const char *purr_app_result_name(purr_app_result_t r)
 {
@@ -216,6 +217,9 @@ void purr_appmgr_scan(const purr_appmgr_fs_t *fs, const char *root, const purr_a
         if (n > 4 && strcmp(l.rows[i].folder + n - 4, OLD_SUFFIX) == 0) {
             continue;                          /* F-34: an update's parked old version: recover() handles it */
         }
+        if (n > 5 && strcmp(l.rows[i].folder + n - 5, PREV_SUFFIX) == 0) {
+            continue;                          /* the kept previous version: not an app of its own (purr_appmgr_rollback) */
+        }
         if (strcmp(l.rows[i].folder, "incoming") == 0) {
             continue;                          /* the transport drop folder, not an app */
         }
@@ -392,7 +396,14 @@ purr_app_result_t purr_appmgr_add_ex(const purr_appmgr_fs_t *fs, const char *roo
             fs->rename(old_dir, final_dir);    /* put the old one back; best-effort */
             return PURR_APP_IO_ERROR;
         }
-        remove_tree(fs, old_dir);       /* with its receipt: the folder used to stay for ever, one more entry in every listing */
+        /* The replaced version is kept, parked as "<name>.prev", so one update can be undone (purr_appmgr_rollback). Only one is kept: an older kept one goes. If the
+         * park fails the old folder is removed as before, so a listing never grows by a stray folder. */
+        char prev_dir[sizeof(final_dir) + sizeof(PREV_SUFFIX)];
+        snprintf(prev_dir, sizeof(prev_dir), "%s%s", final_dir, PREV_SUFFIX);
+        remove_tree(fs, prev_dir);
+        if (fs->rename(old_dir, prev_dir) != 0) {
+            remove_tree(fs, old_dir);   /* with its receipt */
+        }
         return PURR_APP_OK;
     }
     if (fs->rename(tmp_dir, final_dir) != 0) {
@@ -413,5 +424,62 @@ int purr_appmgr_remove(const purr_appmgr_fs_t *fs, const char *root, const char 
         return -1;                              /* there is no such app */
     }
     remove_tree(fs, dir);                       /* the package and its receipt, then the folder */
+    char prev[sizeof(dir) + sizeof(PREV_SUFFIX)];
+    snprintf(prev, sizeof(prev), "%s%s", dir, PREV_SUFFIX);
+    remove_tree(fs, prev);                      /* and the version kept for a rollback */
     return fs->stat(dir, &is_dir, &size) == 0 ? -1 : 0;
+}
+
+/* ---------------------------------------------------------------- rollback */
+
+purr_app_result_t purr_appmgr_rollback(const purr_appmgr_fs_t *fs, const char *root, const purr_appmgr_env_t *env, const purr_cfg_t *cfg, const char *name,
+                                       uint8_t *scratch, uint32_t scratch_cap)
+{
+    if (!purr_name_is_safe(name, strnlen(name, PURR_APP_NAME_LEN + 1) + 1) || strnlen(name, PURR_APP_NAME_LEN + 1) >= PURR_APP_NAME_LEN) {
+        return PURR_APP_BAD_NAME;
+    }
+    char final_dir[PURR_APPMGR_ROOT_MAX + PURR_APP_NAME_LEN + 1];
+    join(final_dir, sizeof(final_dir), root, name);
+    char prev_dir[sizeof(final_dir) + sizeof(PREV_SUFFIX)], old_dir[sizeof(final_dir) + sizeof(OLD_SUFFIX)], prev_file[sizeof(prev_dir) + 16];
+    snprintf(prev_dir, sizeof(prev_dir), "%s%s", final_dir, PREV_SUFFIX);
+    snprintf(old_dir, sizeof(old_dir), "%s%s", final_dir, OLD_SUFFIX);
+    snprintf(prev_file, sizeof(prev_file), "%s/%s", prev_dir, PACKAGE_FILE);
+    int is_dir = 0;
+    uint32_t size = 0;
+    if (fs->stat(prev_file, &is_dir, &size) != 0 || is_dir || size < sizeof(purr_image_header_t) || size > scratch_cap) {
+        return PURR_APP_IO_ERROR;                       /* nothing kept to go back to (or too big to check with the memory given) */
+    }
+    accum_t a = {scratch, scratch_cap, 0};
+    if (fs->read(prev_file, accumulate, &a) != 0) {
+        return PURR_APP_IO_ERROR;
+    }
+    purr_mem_read_ctx_t mrc = {scratch, a.len};
+    purr_image_header_t hdr;
+    purr_verify_result_t vr = check_app_header(env, purr_mem_read, &mrc, a.len, &hdr);
+    if (hdr.magic != PURR_IMAGE_MAGIC || hdr.image_type != PURR_IMG_APP) {
+        return PURR_APP_BAD_MAGIC;
+    }
+    if (strncmp(hdr.name, name, sizeof(hdr.name)) != 0) {
+        return PURR_APP_BAD_NAME;                       /* a folder that holds some other app's package */
+    }
+    if (hdr.chip_id != env->chip_id && hdr.chip_id != PURR_CHIP_ANY) {
+        return PURR_APP_BAD_CHIP;
+    }
+    if (vr != PURR_V_OK && (cfg == NULL || cfg->secure_mode != PURR_SECURE_OFF)) {
+        return PURR_APP_BAD_VERIFY;                     /* the same rule as an install: the kept version must still verify (a key revoked since refuses it) */
+    }
+    /* A swap, so the rollback can itself be undone, in three renames; a cut after any of them is resolved by purr_appmgr_recover (the F-34 rule: the current version
+     * is parked as ".old" first, and a ".old" with no real folder beside it goes back). */
+    remove_tree(fs, old_dir);
+    if (fs->rename(final_dir, old_dir) != 0) {
+        return PURR_APP_IO_ERROR;
+    }
+    if (fs->rename(prev_dir, final_dir) != 0) {
+        fs->rename(old_dir, final_dir);
+        return PURR_APP_IO_ERROR;
+    }
+    if (fs->rename(old_dir, prev_dir) != 0) {
+        remove_tree(fs, old_dir);                       /* the swap is done; only the roll-forward copy is lost */
+    }
+    return PURR_APP_OK;
 }
