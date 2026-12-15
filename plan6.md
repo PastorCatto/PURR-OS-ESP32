@@ -323,3 +323,5 @@ For emulators and games as portable modules (plan5, "Game packages"). Decided wi
 
 **Decided (owner, 2026-12-14, later): 1.2 ships WITH the overhaul, not at the 2026-12-13 checkpoint.** The old `archive/` and `PURR-OS-0.11/` trees stay in the repo. The owner also wants the core OS restructured ("we built it, we got the foundation, now refine everything, then continue building upwards"); that plan is in plan1.md, section "1.2 restructure". The two run as one release: the UI rewrite sits on the restructured core. Order of work and the approval gates are in plan1.md.
 
+**Design pointer (2026-12-14):** the UI core sits inside the 1.2 restructure; layers, the element additions for the Store, Developer Portal and OOBE (wizard, text, qr/image, badge, confirm, progress with cancel) and the key registry are in plan1.md, "1.2 design" D2 and D5.
+
