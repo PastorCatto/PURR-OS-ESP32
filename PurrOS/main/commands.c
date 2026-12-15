@@ -97,6 +97,8 @@
 #include "purr_util.h"
 #include "purr_verify.h"
 #include "purr_wifi.h"
+#include "services/accounts.h"
+#include "services/cmd_common.h"
 
 extern const purr_key_t purr_default_keys[];
 extern const size_t purr_default_keys_count;
@@ -154,7 +156,6 @@ static int kernel_table_fs_stat(const char *path, int *is_dir, uint32_t *size);
 /* Forward-declared for the same reason: app_format/fs_format/reboot_system/net_install/
  * net_forget below all need the shared admin check (F-10), defined with the accounts
  * cluster further down. */
-static int require_admin(purr_cli_t *cli);
 
 /* purr_appmgr's own view of the filesystem (purr_appmgr.h's purr_appmgr_fs_t): the exact same
  * underlying calls the kernel table's fs_* entries make, just gathered under the smaller
@@ -199,10 +200,8 @@ purr_fs_t *purr_login_fs(void)
 
 /* ---------------------------------------------------------------- file ownership (F-10) */
 
-/* Defined with the accounts cluster, further down; forward-declared so the one shared
- * admin boolean has a single definition both fs_allowed() and the destructive-command
+/* The one shared admin boolean (is_admin, services/accounts.c) is what both fs_allowed() and the destructive-command
  * checks build on. */
-static int is_admin(void);
 
 /* Root's uid is always 0; an admin who hasn't su'd still has their own real uid, which is
  * what matters for "do they own this file" (su'ing to root bypasses ownership entirely via
@@ -217,7 +216,7 @@ static uint8_t current_uid(void)
  * given its effective owner (purr_fs_effective_owner walks up to the nearest ancestor with
  * one set, defaulting to root/no-access -- PurrOS/components/coreos/SPEC.md 4.2)? Root and
  * an admin acting on their own behalf always do. */
-static int fs_allowed(const char *path, uint8_t need)
+int fs_allowed(const char *path, uint8_t need)
 {
     if (is_admin()) {
         return 1;
@@ -2669,325 +2668,7 @@ static int cmd_trust(purr_cli_t *cli, int argc, char **argv)
     return 0;
 }
 
-/* ---------------------------------------------------------------- accounts */
-
-static void console_puts_raw(const char *s)
-{
-    while (*s) {
-        purr_console_put(NULL, *s++);
-    }
-    purr_console_flush();
-}
-
-/* A masked line read directly from the keyboard, bypassing the shell's own line editor
- * (which would echo it in the clear). Used for passwords typed mid-command. */
-static void read_masked_line(char *buf, size_t cap)
-{
-    size_t len = 0;
-    for (;;) {
-        char c = purr_kernel_key();
-        if (c == 0) {
-            vTaskDelay(pdMS_TO_TICKS(15));
-            continue;
-        }
-        if (c == '\r' || c == '\n') {
-            break;
-        }
-        if ((c == '\b' || c == 0x7F) && len > 0) {
-            len--;
-            console_puts_raw("\b \b");
-            continue;
-        }
-        if (c >= 0x20 && c <= 0x7E && len < cap - 1) {
-            buf[len++] = c;
-            console_puts_raw("*");
-        }
-    }
-    buf[len] = '\0';
-    console_puts_raw("\n");
-}
-
-/* whoami/id/su/passwd/useradd/userdel/usermod/logout used to be inline commands here --
- * they're now Modules/coreos/login_module.c, the third real slice ported onto the prototype
- * kernel table (purr_kernel_table.h's login_* entries). Unlike the filesystem sweep, every
- * one of these except whoami/id is security-sensitive, so each stays a single opaque,
- * cli-aware kernel_table_login_* function below (same shape as netinstall's net_install and
- * fs_format) -- the module is just argument parsing and dispatch, never touching a password,
- * the shadow file, or an admin check directly. Bodies are unchanged from the old inline
- * commands, just taking their target/role as a plain parameter instead of parsing argv
- * themselves. */
-
-/* F-10: the one shared boolean every admin-only check (accounts, and the destructive
- * whole-device commands in the kernel/core tables below) is built on. Root and an admin
- * acting on their own behalf both count -- same rule fs_allowed() uses for file ownership,
- * above. */
-static int is_admin(void)
-{
-    return purr_login_is_root() || purr_login_current()->role == PURR_ROLE_USER_ADMIN;
-}
-
-static int require_admin(purr_cli_t *cli)
-{
-    if (is_admin()) {
-        return 1;
-    }
-    purr_cli_puts(cli, "only an admin can do that\n");
-    return 0;
-}
-
-static void kernel_table_login_whoami(purr_klogin_who_t *out)
-{
-    const purr_user_t *u = purr_login_current();
-    snprintf(out->name, sizeof(out->name), "%s", u->name);
-    out->uid = u->uid;
-    out->role = u->role;
-    out->is_root = purr_login_is_root();
-}
-
-static void kernel_table_login_logout(void)
-{
-    purr_login_set_root(0);
-    purr_login_request_logout();
-}
-
-/* The login gate itself (login.c), not a shell command: main.c's run_login()/run_shell() call
- * these instead of purr_login_run()/purr_login_skip()/purr_login_take_logout() directly, same
- * reasoning as every other login_* entry -- first-time setup and the login loop both read
- * passwords straight off the keyboard and check them against the shadow file, exactly the kind
- * of thing a module (or, eventually, CoreOS itself, loaded the same way) is never handed
- * directly. Bodies are unchanged from what main.c already called. */
-static void kernel_table_login_run(void)
-{
-    purr_login_run();
-}
-
-static void kernel_table_login_skip(const char *name, purr_user_role_t role)
-{
-    purr_login_skip(name, role);
-}
-
-static int kernel_table_login_take_logout(void)
-{
-    return purr_login_take_logout();
-}
-
-/* The raw keyboard driver, same tier as console_clear/console_flush below: main.c's shell
- * loop reads through this instead of calling purr_kernel_key() directly. */
-static char kernel_table_read_key(void)
-{
-    return purr_kernel_key();
-}
-
-/* F-02 follow-up: raw serial read/write for the optional debug module -- see
- * purr_kernel_table.h's own comment on why this exists and why it's narrow on purpose. Plain
- * stdio over the console's own fd, not a second driver install: ESP-IDF's console subsystem
- * already owns the USB-Serial-JTAG peripheral (it's how every ESP_LOGI call already reaches
- * the serial terminal), so installing usb_serial_jtag's own driver again here would conflict
- * with that, not add a second path to the same wire. */
-static int kernel_table_serial_write(const void *buf, int len)
-{
-    int n = (int)write(fileno(stdout), buf, (size_t)len);
-    fflush(stdout);
-    return n;
-}
-
-/* FreeRTOS wants void(*)(void*) with its own task-handle out-param; the kernel table's own
- * shape is simpler (no handle, nothing ever stops this task) since the one real caller
- * (the debug module) just wants "run forever in the background" with nothing to tear down. */
-static int kernel_table_task_create(void (*entry)(void *arg), const char *name,
-                                    uint32_t stack_words, void *arg, int priority)
-{
-    TaskHandle_t h = NULL;
-    BaseType_t ok = xTaskCreate(entry, name, stack_words, arg, priority, &h);
-    return (ok == pdPASS && h != NULL) ? 0 : -1;
-}
-
-static int kernel_table_serial_read(void *buf, int max, int timeout_ms)
-{
-    fd_set rfds;
-    FD_ZERO(&rfds);
-    FD_SET(fileno(stdin), &rfds);
-    struct timeval tv = {.tv_sec = timeout_ms / 1000, .tv_usec = (timeout_ms % 1000) * 1000};
-    int r = select(fileno(stdin) + 1, &rfds, NULL, NULL, &tv);
-    if (r <= 0) {
-        /* Found live: the USB-Serial-JTAG VFS's select() does not reliably block for the
-         * full timeout -- a caller polling in a tight loop (the debug module's serial
-         * console task) never yielded long enough for the idle task to reset its own
-         * watchdog, which fired repeatedly. This guarantees a real yield every call
-         * regardless of select()'s own blocking fidelity, capped so a caller that passes a
-         * short timeout still gets a short wait, not always the full cap. */
-        TickType_t cap = pdMS_TO_TICKS(20);
-        TickType_t want = pdMS_TO_TICKS(timeout_ms > 0 ? timeout_ms : 0);
-        vTaskDelay(want < cap ? (want == 0 ? 1 : want) : cap);
-        return 0;               /* nothing arrived within the timeout -- not an error */
-    }
-    int n = (int)read(fileno(stdin), buf, (size_t)max);
-    return n < 0 ? -1 : n;
-}
-
-static int kernel_table_login_su(purr_cli_t *cli)
-{
-    if (purr_login_is_root()) {
-        purr_cli_puts(cli, "already root\n");
-        return 0;
-    }
-    if (!require_admin(cli)) {        /* F-10: one shared check, not a third inline copy */
-        return 1;
-    }
-    purr_cli_puts(cli, "password: ");
-    purr_console_flush();
-    char pass[64];
-    read_masked_line(pass, sizeof(pass));
-    int ok = purr_shadow_check(purr_login_shadow(), purr_login_current()->name, pass);
-    memset(pass, 0, sizeof(pass));
-    if (!ok) {
-        purr_cli_puts(cli, "su: incorrect password\n");
-        return 1;
-    }
-    purr_login_set_root(1);
-    return 0;
-}
-
-static int kernel_table_login_passwd(purr_cli_t *cli, const char *target_or_null)
-{
-    const char *target = target_or_null ? target_or_null : purr_login_current()->name;
-    int is_self = strcmp(target, purr_login_current()->name) == 0;
-    if (!is_self && !require_admin(cli)) {    /* F-10: one shared check, not a third inline copy */
-        return 1;
-    }
-    if (purr_user_list_find(purr_login_users(), target) == NULL) {
-        purr_cli_printf(cli, "passwd: no such user '%s'\n", target);
-        return 1;
-    }
-    if (is_self) {
-        purr_cli_puts(cli, "current password: ");
-        purr_console_flush();
-        char current[64];
-        read_masked_line(current, sizeof(current));
-        int ok = purr_shadow_check(purr_login_shadow(), target, current);
-        memset(current, 0, sizeof(current));
-        if (!ok) {
-            purr_cli_puts(cli, "passwd: incorrect password\n");
-            return 1;
-        }
-    }
-    purr_cli_puts(cli, "new password: ");
-    purr_console_flush();
-    char pass1[64], pass2[64];
-    read_masked_line(pass1, sizeof(pass1));
-    purr_cli_puts(cli, "confirm: ");
-    purr_console_flush();
-    read_masked_line(pass2, sizeof(pass2));
-    if (strcmp(pass1, pass2) != 0 || pass1[0] == '\0') {
-        memset(pass1, 0, sizeof(pass1));
-        memset(pass2, 0, sizeof(pass2));
-        purr_cli_puts(cli, "passwd: those did not match, or were empty\n");
-        return 1;
-    }
-    uint8_t salt[PURR_SALT_LEN];
-    purr_login_random_salt(salt);
-    purr_shadow_set(purr_login_shadow(), target, pass1, salt, PURR_PBKDF2_ITERATIONS);
-    memset(pass1, 0, sizeof(pass1));
-    memset(pass2, 0, sizeof(pass2));
-    if (purr_login_persist() != 0) {
-        purr_cli_puts(cli, "passwd: could not save\n");
-        return 1;
-    }
-    purr_cli_puts(cli, "password changed\n");
-    return 0;
-}
-
-static int kernel_table_login_useradd(purr_cli_t *cli, const char *name, int as_admin)
-{
-    if (!require_admin(cli)) {
-        return 1;
-    }
-    purr_user_role_t role = as_admin ? PURR_ROLE_USER_ADMIN : PURR_ROLE_USER_STANDARD;
-    uint8_t uid = purr_user_next_uid(purr_login_users());
-    int r = purr_user_list_add(purr_login_users(), name, uid, role);
-    if (r != PURR_USER_ADDED) {
-        purr_cli_printf(cli, "useradd: %s\n", r == PURR_USER_EXISTS ? "already exists" :
-                        r == PURR_USER_FULL ? "too many accounts" : "invalid name");
-        return 1;
-    }
-    purr_cli_puts(cli, "set their password:\n");
-    purr_console_flush();
-    char pass1[64], pass2[64];
-    purr_cli_puts(cli, "new password: ");
-    purr_console_flush();
-    read_masked_line(pass1, sizeof(pass1));
-    purr_cli_puts(cli, "confirm: ");
-    purr_console_flush();
-    read_masked_line(pass2, sizeof(pass2));
-    if (strcmp(pass1, pass2) != 0 || pass1[0] == '\0') {
-        memset(pass1, 0, sizeof(pass1));
-        memset(pass2, 0, sizeof(pass2));
-        purr_user_list_remove(purr_login_users(), name);
-        purr_cli_puts(cli, "useradd: those did not match, or were empty; not created\n");
-        return 1;
-    }
-    uint8_t salt[PURR_SALT_LEN];
-    purr_login_random_salt(salt);
-    purr_shadow_set(purr_login_shadow(), name, pass1, salt, PURR_PBKDF2_ITERATIONS);
-    memset(pass1, 0, sizeof(pass1));
-    memset(pass2, 0, sizeof(pass2));
-    if (purr_login_persist() != 0) {
-        purr_cli_puts(cli, "useradd: could not save\n");
-        return 1;
-    }
-    purr_cli_printf(cli, "%s created (uid %u, %s)\n", name, uid, role == PURR_ROLE_USER_ADMIN ? "admin" : "standard");
-    return 0;
-}
-
-static int kernel_table_login_userdel(purr_cli_t *cli, const char *name)
-{
-    if (!require_admin(cli)) {
-        return 1;
-    }
-    if (strcmp(name, purr_login_current()->name) == 0) {
-        purr_cli_puts(cli, "userdel: cannot delete the account you are logged in as\n");
-        return 1;
-    }
-    if (purr_user_is_last_admin(purr_login_users(), name)) {
-        purr_cli_puts(cli, "userdel: refusing to remove the last admin\n");
-        return 1;
-    }
-    if (!purr_user_list_remove(purr_login_users(), name)) {
-        purr_cli_printf(cli, "userdel: no such user '%s'\n", name);
-        return 1;
-    }
-    purr_shadow_list_remove(purr_login_shadow(), name);
-    if (purr_login_persist() != 0) {
-        purr_cli_puts(cli, "userdel: could not save\n");
-        return 1;
-    }
-    purr_cli_printf(cli, "%s removed\n", name);
-    return 0;
-}
-
-static int kernel_table_login_usermod(purr_cli_t *cli, const char *name, int as_admin)
-{
-    if (!require_admin(cli)) {
-        return 1;
-    }
-    purr_user_t *u = purr_user_list_find(purr_login_users(), name);
-    if (u == NULL) {
-        purr_cli_printf(cli, "usermod: no such user '%s'\n", name);
-        return 1;
-    }
-    purr_user_role_t role = as_admin ? PURR_ROLE_USER_ADMIN : PURR_ROLE_USER_STANDARD;
-    if (role == PURR_ROLE_USER_STANDARD && purr_user_is_last_admin(purr_login_users(), name)) {
-        purr_cli_puts(cli, "usermod: refusing to demote the last admin\n");
-        return 1;
-    }
-    u->role = role;
-    if (purr_login_persist() != 0) {
-        purr_cli_puts(cli, "usermod: could not save\n");
-        return 1;
-    }
-    purr_cli_printf(cli, "%s is now %s\n", name, role == PURR_ROLE_USER_ADMIN ? "admin" : "standard");
-    return 0;
-}
+/* ---------------------------------------------------------------- accounts: moved to services/accounts.c */
 
 /* ---------------------------------------------------------------- security, without a prompt */
 

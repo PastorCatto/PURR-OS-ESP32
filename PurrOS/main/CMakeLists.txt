@@ -1,4 +1,4 @@
-set(main_srcs "main.c" "commands.c" "recovery_loader.c" "purr_drvpart_plat.c" "recovery_screen.c" "login.c" "purr_slot_trailer.c" "purr_trust_os.c" "purr_resetnote_os.c"
+set(main_srcs "main.c" "commands.c" "services/accounts.c" "recovery_loader.c" "purr_drvpart_plat.c" "recovery_screen.c" "login.c" "purr_slot_trailer.c" "purr_trust_os.c" "purr_resetnote_os.c"
               "purr_catrt.c" "purr_catrt_storage.c" "purr_settings.c" "purr_power_plat.c" "purr_catrt_power.c" "purr_catrt_media.c" "purr_catrt_radio.c" "purr_catrt_files.c" "purr_battery.c" "purr_radio_bars.c" "purr_clock.c" "purr_bootupdate.c" "purr_kbdlight.c"
               "oobe_job.c" "oobe_ui.c" "recovery_app.c" "purr_hwscan_plat.c" "purr_hwsetup.c" "purr_netsettle.c" "purr_sysupdate.c" "oobe_firstboot.c" "purr_lan_discover.c" "purr_recovery_src.c" "purr_drvcmds.c" "purr_catrt_devices.c" "purr_store.c" "purr_builtin_apps.c" "purr_sd.c")
 set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
@@ -74,6 +74,8 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
 endif()
 
 idf_component_register(SRCS ${main_srcs} REQUIRES ${main_reqs})
+# the folder of main itself is on the include path, so the files in its sub-folders (services/, later platform/, ui/, ...) include its headers the same way main's own files do
+target_include_directories(${COMPONENT_LIB} PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 # The boot animation of this OS (the fastboot look, recovery_screen.c): a header made by `purrstrap bootpkg anim --gif file.gif`, named in the environment. Without it the
 # wordmark's light sweep plays. The same image and the same signing: an animation is part of the OS that plays it.
 if(DEFINED ENV{PURR_BOOT_ANIM} AND EXISTS "$ENV{PURR_BOOT_ANIM}")
