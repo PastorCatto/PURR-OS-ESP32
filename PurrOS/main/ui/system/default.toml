@@ -1,0 +1,18 @@
+[screen.home]
+kind = "form"
+title = "Network"
+[[screen.home.element]]
+type = "toggle"
+label = "Wi-Fi"
+key = "sys.net.wifi.enabled"
+[[screen.home.element]]
+type = "info"
+label = "Status"
+key = "sys.net.status"
+[[screen.home.element]]
+type = "section"
+label = "Networks"
+[[screen.home.element]]
+type = "link"
+label = "Choose a network"
+tap = "action:wifi_networks"

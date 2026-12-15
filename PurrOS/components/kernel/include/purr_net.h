@@ -71,6 +71,10 @@ esp_err_t purr_net_save(const char *ssid, const char *pass);
  * the saved network. Remote setup (purr_ipod.c) holds it while it looks for nodes and releases it when it ends. */
 void purr_net_hold(int on);
 
+/* The user's Wi-Fi switch: 0 drops the connection and stops the reconnecting until 1 (which goes back onto the saved network). It does not touch the radio's other users (purr_net_hold). A wired or radio-less build only remembers the state. */
+void purr_net_set_enabled(int on);
+int purr_net_enabled(void);
+
 /* 1 when this build's backend is wired Ethernet (no SSID, no password, no radio), else 0. */
 int purr_net_wired(void);
 

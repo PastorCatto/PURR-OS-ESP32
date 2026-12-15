@@ -31,7 +31,7 @@ if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_SHELL_IPOD)
     list(APPEND main_srcs ${ipod_font_srcs})
 endif()
 if(CONFIG_PURR_BOARD_COLOR_LCD)
-    list(APPEND main_srcs "purr_node_views.c" "purr_node_views_ui.c" "purr_catrt_msg.c" "purr_catrt_link.c" "purr_catrt_settings.c" "purr_notify.c" "purr_lvgl.c" "purr_ui_config.c" "purr_ui_assets.c" "purr_ui_service.c"
+    list(APPEND main_srcs "purr_node_views.c" "purr_node_views_ui.c" "purr_catrt_msg.c" "purr_catrt_link.c" "purr_catrt_settings.c" "purr_notify.c" "purr_lvgl.c" "purr_ui_config.c" "purr_ui_assets.c" "purr_ui_service.c" "purr_ui_keys.c"
                           # the setup wizard (recovery loader and KittenOS first boot) and what it is made of: the theme and
                           # the Settings widgets, in every profile
                           "purr_w10m_theme.c" "purr_w10m_widgets.c" "purr_oobe.c" "purr_wallpaper.c")

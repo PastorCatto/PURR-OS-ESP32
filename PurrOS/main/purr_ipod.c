@@ -24,6 +24,9 @@ void ipod_set_demo_view(int (*fn)(const uint8_t *, int, int (*)(void *, const ui
 #include "purr_rdterm.h"
 #include "purr_rsetup.h"
 #include "purr_uidesc.h"
+#include "purr_form.h"
+#include "purr_ui_keys.h"
+#include "purr_ui_forms.h"
 #include "purr_vm.h"
 
 #define TAG "ipod"
@@ -1976,6 +1979,115 @@ static void show_colours(void);
 static void theme_clicked(lv_event_t *e) { (void)e; go(show_theme); }
 static void colours_clicked(lv_event_t *e) { (void)e; go(show_colours); }
 
+
+/* ---------------------------------------------------------------- form screens (plan1.md D5): a `form` description painted from purr_form rows; the system's Network page is the first */
+
+static purr_uid_t s_fm_d;
+static purr_form_t s_fm;
+static purr_form_row_t *s_fm_rows;                       /* PSRAM: PURR_FORM_MAX_ROWS rows are about 8 KB */
+
+static void show_net_form(void);
+
+static int fm_open(void)
+{
+    purr_keys_t *keys = purr_ui_keys();
+    if (keys == NULL) {
+        return -1;
+    }
+    if (s_fm_rows == NULL) {
+        s_fm_rows = heap_caps_calloc(PURR_FORM_MAX_ROWS, sizeof(*s_fm_rows), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (s_fm_rows == NULL) {
+            return -1;
+        }
+    }
+    if (purr_uid_open(&s_fm_d, s_ui_forms, sizeof(s_ui_forms)) != PURR_UID_OK) {
+        return -1;
+    }
+    return purr_form_open(&s_fm, &s_fm_d, "home", keys, purr_ui_keys_system(), NULL);
+}
+
+static void fm_action(const char *name)
+{
+    if (strcmp(name, "wifi_networks") == 0) {
+        w10m_settings_open_page("wifi");                  /* joining a network keeps its existing page for now */
+    }
+}
+
+static void fm_clicked(lv_event_t *e)
+{
+    int el = (int)(intptr_t)lv_event_get_user_data(e);
+    purr_form_act_t a;
+    memset(&a, 0, sizeof(a));
+    int r = purr_form_activate(&s_fm, el, &a);
+    if (r == PURR_FORM_CHANGED) {
+        show_net_form();                                  /* the rows again, with the new values */
+    } else if (r == PURR_FORM_ACTION) {
+        fm_action(a.target);
+    } else if (r == PURR_FORM_DENIED) {
+        notice_here("Not allowed", "This setting cannot be changed now.");
+    }
+}
+
+static void fm_switch(lv_obj_t *row, int on, int enabled)
+{
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_set_size(sw, 46, 22);
+    lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);       /* the row takes the tap */
+    if (on) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
+    if (!enabled) {
+        lv_obj_set_style_opa(sw, LV_OPA_50, 0);
+    }
+    lv_obj_set_style_bg_color(sw, lv_color_hex(0xBFC5CE), 0);
+    lv_obj_set_style_bg_color(sw, accent(), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -8, 0);
+}
+
+static void fm_paint(void)
+{
+    lv_obj_clean(s_list);
+    lv_group_remove_all_objs(s_group);
+    s_nrows = 0; s_extra = 0;
+    int n = purr_form_rows(&s_fm, s_fm_rows, PURR_FORM_MAX_ROWS);
+    for (int i = 0; i < n; i++) {
+        const purr_form_row_t *r = &s_fm_rows[i];
+        void *arg = (void *)(intptr_t)r->element;
+        switch (r->kind) {
+        case PURR_UID_EL_SECTION:
+            add_strip(r->label);
+            break;
+        case PURR_UID_EL_TOGGLE: {
+            lv_obj_t *row = add_row(r->label, NULL, 0, fm_clicked, arg);
+            if (row != NULL) {
+                fm_switch(row, r->on, r->enabled);
+            }
+            break;
+        }
+        default:
+            add_row(r->label, r->value, r->chevron, r->focusable ? fm_clicked : NULL, arg);
+            break;
+        }
+    }
+    focus_first();
+}
+
+static void show_net_form(void)
+{
+    poll_stop();
+    if (fm_open() != 0) {
+        page_begin("Network", disp_w());
+        add_strip("This page could not open");
+        return;
+    }
+    char title[PURR_FORM_TEXT];
+    snprintf(title, sizeof(title), "%s", s_fm.screen.title != NULL ? s_fm.screen.title : "Network");
+    page_begin(title, disp_w());
+    fm_paint();
+}
+
+static void net_form_clicked(lv_event_t *e) { (void)e; go(show_net_form); }
+
 static void show_settings(void)
 {
     poll_stop();
@@ -2277,7 +2389,7 @@ static void show_home(void)
             add_row(k_named[i], NULL, 1, named_app_clicked, (void *)k_app[i]);
         }
     }
-    add_row("Wi-Fi", NULL, 1, wifi_settings_clicked, NULL);
+    add_row("Wi-Fi", NULL, 1, net_form_clicked, NULL);
     add_row("Settings", NULL, 1, settings_clicked, NULL);
     if (purr_security_dev_active()) {
         add_row("Developer Portal", NULL, 1, devportal_clicked, NULL);
@@ -3890,6 +4002,7 @@ static void trackball_hold(void)
 
 esp_err_t purr_ipod_start(void)
 {
+    purr_ui_keys_boot();                                  /* Wi-Fi saved as off stays off */
     purr_lvgl_set_key_hook(key_hook);
     purr_lvgl_set_key_map(key_map);
     purr_lvgl_set_trackball_hold(trackball_hold, 600);
