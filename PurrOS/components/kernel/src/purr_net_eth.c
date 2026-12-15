@@ -222,6 +222,10 @@ esp_err_t purr_net_save(const char *ssid, const char *pass)
     return ESP_OK;                                   /* a wire has no networks to remember; the link still keeps its own record */
 }
 
+static volatile int s_enabled = 1;               /* the user's Wi-Fi switch has nothing to switch on a wire: it only remembers the state, so the page works the same */
+void purr_net_set_enabled(int on) { s_enabled = on ? 1 : 0; }
+int purr_net_enabled(void) { return s_enabled; }
+
 void purr_net_hold(int on) { (void)on; }          /* a wired device has no radio to lend to the proximity link */
 
 int purr_net_wired(void)
