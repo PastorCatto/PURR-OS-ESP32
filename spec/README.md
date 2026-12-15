@@ -11,6 +11,6 @@ Everything that leaves the device or the repository and is read by another progr
 | Release index (`release.json`) | [release/README.md](release/README.md) | `schema_version` 1 | built: `tools/release/make_release_json.py`, tests in `tools/release/test_make_release_json.py` |
 | Repository index | `docs/14-store-and-repositories.md` | - | exists; schema file to come |
 | App package | planned | - | design only (plan1.md D13) |
-| Toolchain pin (`toolchain.toml`) | planned | - | design only (plan1.md D10) |
+| Toolchain pin (`toolchain.toml`) | [toolchain.toml](toolchain.toml) | `schema_version` 1 | built: `tools/check_toolchain.py` compares it with `source.py` and `idf_component.yml` |
 
 Rules: a contract carries its version; changes are additive inside a major version; a reader refuses a higher major version and says what to update; every change that breaks a vector bumps the version.

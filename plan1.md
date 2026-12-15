@@ -708,3 +708,6 @@ Audit finding: the kernel's bus table (`purr_kernel.c`: `gpio_set_output`, `gpio
 
 ### Progress note (D6): release.json
 `tools/release/make_release_json.py <release-dir>` writes `release.json` (schema 1, spec/release/README.md) from the manifests and the partition CSVs, verifying size and sha256 of every named file; `--check` only verifies. Run against the scratch 1.2 release: 36 components, 3 boards, 0 problems. Not yet part of `make_release.py`'s end step (owner packages the release); toolchain pins are passed on the command line until `toolchain.toml` exists.
+
+### Progress note (D10): toolchain pin
+`spec/toolchain.toml` pins ESP-IDF 5.3.5, the component-manager range and the LVGL range; `tools/check_toolchain.py` fails when `sdk/purrsdk/source.py` or `PurrOS/main/idf_component.yml` disagree (0 differences today). The companion app reads this file to know which compiler to fetch; `make_release_json.py` still takes the pins on its command line (to be read from here next).

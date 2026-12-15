@@ -1,0 +1,12 @@
+# The pinned toolchain of a build from source (plan1.md D10). One place; tools/check_toolchain.py compares it with the code that also names a version.
+schema_version = 1
+
+[esp_idf]
+version = "5.3.5"            # the build and the on-device compile road; the component manager range is ">=5.3.0,<6.0.0"
+manager_range = ">=5.3.0,<6.0.0"
+
+[lvgl]
+range = "~9.2.0"
+
+[host]
+python_min = "3.9"
