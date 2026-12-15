@@ -123,6 +123,12 @@ int main(void)
     CHECK_EQ(purr_keys_set(&r, &sys, "sys.net.wifi.enabled", "0"), PURR_KEY_E_IO);                      /* the provider could not */
     wifi.fail = 0;
 
+    CHECK_EQ(purr_keys_can_set(&r, &sys, "sys.net.wifi.enabled"), 1);
+    CHECK_EQ(purr_keys_can_set(&r, &notes, "sys.net.wifi.enabled"), 0);       /* a system key no permission opens */
+    CHECK_EQ(purr_keys_can_set(&r, &sys, "sys.net.status"), 0);               /* read-only */
+    CHECK_EQ(purr_keys_can_set(&r, &user, "sys.net.password"), 0);
+    CHECK_EQ(purr_keys_can_set(&r, &sys, "sys.nope"), 0);
+
     /* an admin-only key: an app with a permission is not enough */
     purr_key_def_t d_adm = {.name = "sys.security.mode", .type = PURR_KT_CHOICE, .flags = PURR_KF_ADMIN, .perm = 3, .nchoices = 3, .get = cell_get, .set = cell_set, .ctx = &band};
     CHECK_EQ(purr_keys_register(&r, &d_adm, NULL), PURR_KEY_OK);

@@ -149,6 +149,15 @@ static int may_touch(const purr_keys_t *r, int i, const purr_key_caller_t *who)
     return who->perm_ok != NULL && who->perm_ok(who->ctx, r->keys[i].perm) == 1;
 }
 
+int purr_keys_can_set(const purr_keys_t *r, const purr_key_caller_t *who, const char *name)
+{
+    int i = name != NULL ? find_index(r, name) : -1;
+    if (i < 0 || !may_touch(r, i, who) || (r->keys[i].flags & PURR_KF_READONLY)) {
+        return 0;
+    }
+    return !(r->keys[i].flags & PURR_KF_ADMIN) || who->is_system || who->is_admin;
+}
+
 int purr_keys_get(purr_keys_t *r, const purr_key_caller_t *who, const char *name, char *out, size_t cap)
 {
     int i = name != NULL ? find_index(r, name) : -1;

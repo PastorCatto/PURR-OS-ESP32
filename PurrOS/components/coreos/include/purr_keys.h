@@ -86,6 +86,9 @@ void purr_keys_unregister_app(purr_keys_t *r, const char *app_id);
 
 int purr_keys_get(purr_keys_t *r, const purr_key_caller_t *who, const char *name, char *out, size_t cap);
 int purr_keys_set(purr_keys_t *r, const purr_key_caller_t *who, const char *name, const char *value);
+/* Would purr_keys_set accept this caller for this key (it exists, the caller may touch it, it is not read-only, an admin-only key has an admin)? The value is not looked at. A shell
+ * dims a row when this is 0. */
+int purr_keys_can_set(const purr_keys_t *r, const purr_key_caller_t *who, const char *name);
 /* The key's definition (for a shell that paints it: the type, range, choices), or NULL. Readable by anyone; it holds no value. */
 const purr_key_def_t *purr_keys_find(const purr_keys_t *r, const char *name);
 
