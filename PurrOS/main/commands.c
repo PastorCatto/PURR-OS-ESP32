@@ -990,6 +990,7 @@ static int kernel_table_app_format(purr_cli_t *cli)
  * section around one function. */
 static int kernel_table_app_run(purr_cli_t *cli, const char *name);
 
+#if CONFIG_PURR_DEV_COMMANDS
 /* Defined much later, right after load_kernelmods_from() (which load_one_driver_file() reuses
  * load_relocatable_file() alongside) -- forward-declared so it can go in the command table
  * below without moving the driver-loading proof code out of its natural neighborhood. */
@@ -999,6 +1000,7 @@ static int cmd_testdriverload(purr_cli_t *cli, int argc, char **argv);
  * one tests the real kbd_i2c driver module against live hardware instead of a harmless
  * no-op driver. */
 static int cmd_testkbdmodule(purr_cli_t *cli, int argc, char **argv);
+#endif /* CONFIG_PURR_DEV_COMMANDS */
 
 /* ---------------------------------------------------------------- Wi-Fi */
 
@@ -4744,6 +4746,7 @@ static int plant_temp_modules_ex(purr_cli_t *cli, int only_if_missing)
     return 0;
 }
 
+#if CONFIG_PURR_DEV_COMMANDS
 static int cmd_plantmodules(purr_cli_t *cli, int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -4753,7 +4756,9 @@ static int cmd_plantmodules(purr_cli_t *cli, int argc, char **argv)
     purr_cli_puts(cli, "reboot to load them.\n");
     return 0;
 }
+#endif /* CONFIG_PURR_DEV_COMMANDS */
 
+#if CONFIG_PURR_DEV_COMMANDS
 /* AppRuntime/SPEC.md chunk E: the first real .cat app, embedded the same temporary
  * way s_temp_modules/s_temp_kernelmods are above -- no transport onto the device yet
  * (section 7's MTP/SD/serial are all unbuilt), so this is how the test app actually
@@ -4802,6 +4807,7 @@ static int cmd_planthelloapp(purr_cli_t *cli, int argc, char **argv)
                     (unsigned)sizeof(s_hello_app_package), path);
     return 0;
 }
+#endif /* CONFIG_PURR_DEV_COMMANDS */
 
 /* Proof-of-life for the LVGL shell UI chunk (documentation/ UI design, not yet written):
  * proves the flush-callback-to-purr_display_v2_t pipeline actually draws real pixels,
@@ -4812,6 +4818,7 @@ static int cmd_planthelloapp(purr_cli_t *cli, int argc, char **argv)
  * whether purr_lvgl.c is even compiled in) -- waveshare154's 8 MB layout doesn't have the
  * flash budget for LVGL yet; see that CMakeLists comment for the real overflow this avoided. */
 #if CONFIG_PURR_BOARD_COLOR_LCD
+#if CONFIG_PURR_DEV_COMMANDS
 static int cmd_lvgldemo(purr_cli_t *cli, int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -4827,6 +4834,7 @@ static int cmd_lvgldemo(purr_cli_t *cli, int argc, char **argv)
     purr_cli_puts(cli, "lvgl: done\n");
     return 0;
 }
+#endif /* CONFIG_PURR_DEV_COMMANDS */
 #endif
 
 /* ---------------------------------------------------------------- purrctl (plan6.md)
@@ -5009,10 +5017,16 @@ static const purr_cmd_t s_cmds[] = {
     {"wifi", "wifi status | scan | list | join <ssid> [password] | forget <ssid>", cmd_node_wifi},
 #endif
     {"help",    "list the commands",             purr_cli_cmd_help},
+#if CONFIG_PURR_DEV_COMMANDS
     {"plantmodules", "temporary: plant the real modules for testing", cmd_plantmodules},
+#endif
+#if CONFIG_PURR_DEV_COMMANDS
     {"planthelloapp", "temporary: stage the hello test app for appinstall", cmd_planthelloapp},
+#endif
     {"purrctl", "app runtime: dispatch|apps|activeapp|memory|rules|binds|version|events|reload|key", cmd_purrctl},
+#if CONFIG_PURR_DEV_COMMANDS
     {"testdriverload", "temporary: proof of the loadable-driver mechanism", cmd_testdriverload},
+#endif
     {"secure", "security status; enforce / relax / dev on|off (admin)", cmd_secure},
     {"trust", "trust apply <file>: apply a signed trust block (admin)", cmd_trust},
     {"settings", "settings [list] | get <key> | set <key> <value>: the same settings as the Settings app",
@@ -5033,8 +5047,12 @@ static const purr_cmd_t s_cmds[] = {
     {"power", "power [screen on|off | timeout <seconds|never>]: sleep state, wake locks and alarms",
      purr_power_cmd},
 #if CONFIG_PURR_BOARD_COLOR_LCD
+#if CONFIG_PURR_DEV_COMMANDS
     {"lvgldemo", "proof of life: draw one LVGL screen for 15s", cmd_lvgldemo},
+#endif
+#if CONFIG_PURR_DEV_COMMANDS
     {"testkbdmodule", "temporary: test the real kbd_i2c driver module against live hardware", cmd_testkbdmodule},
+#endif
 #endif
 };
 
@@ -6447,6 +6465,7 @@ static void load_kernelmods_from(purr_cli_t *cli, const char *dir)
  * own hard halt-on-missing-display to move from right after purr_kernel_init() to right after
  * purr_modules_setup() (main.c's own comment on why), since it can only load after the
  * filesystem mounts, unlike the compiled-in version it replaced. */
+#if CONFIG_PURR_DEV_COMMANDS
 static const uint8_t s_hello_driver_module[] = {
     0x52, 0x52, 0x55, 0x50, 0x01, 0xad, 0x00, 0x09, 0x00, 0x03, 0x02, 0x05,
     0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x5f, 0x64, 0x72, 0x69, 0x76, 0x65,
@@ -6473,6 +6492,7 @@ static const uint8_t s_hello_driver_module[] = {
     0x00, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00,
     0x00,
 };
+#endif
 
 /* Same verify/relocate/map/call pipeline as load_one_kernelmod_file() above, against the
  * driver boundary (purr_driver_bus_table_t) instead of the kernel-table one. The driver's own
@@ -6906,6 +6926,7 @@ static void load_drivers_from(purr_cli_t *cli, const char *dir)
     }
 }
 
+#if CONFIG_PURR_DEV_COMMANDS
 static int cmd_testdriverload(purr_cli_t *cli, int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -6942,7 +6963,9 @@ static int cmd_testdriverload(purr_cli_t *cli, int argc, char **argv)
     purr_cli_printf(cli, "testdriverload: remove() ran, PASS\n");
     return 0;
 }
+#endif /* CONFIG_PURR_DEV_COMMANDS */
 
+#if CONFIG_PURR_DEV_COMMANDS
 /* The keyboard driver is the real, boot-loaded one, planted from the drivers partition (purr_drvpart_plat.h) by purr_modules_setup(). testkbdmodule stays useful on its own: it
  * exercises the module's probe()/read() directly, independent of whatever the real boot path already bound it to. */
 static int cmd_testkbdmodule(purr_cli_t *cli, int argc, char **argv)
@@ -6999,6 +7022,7 @@ static int cmd_testkbdmodule(purr_cli_t *cli, int argc, char **argv)
                     seen > 0 ? "PASS" : "no keys seen (press keys while it's polling, next time?)");
     return 0;
 }
+#endif /* CONFIG_PURR_DEV_COMMANDS */
 
 /* Called once during boot setup (main.c, right after purr_fs_setup), before login or the
  * shell exist -- not lazily on the first shell command anymore (Modules/SPEC.md section 7.1).

@@ -161,6 +161,14 @@ endmenu
 
 menu "PURR OS test images"
 
+    config PURR_DEV_COMMANDS
+        bool "Developer test commands in the shell (plantmodules, planthelloapp, testdriverload, testkbdmodule, lvgldemo)"
+        default n
+        help
+            Bench commands from early development. They plant embedded test modules and apps, load test drivers and
+            draw a demo screen. A released image does not carry them (plan1.md, "1.2 design" D12: a smaller attack
+            surface and less flash); turn this on only for a development build.
+
     config PURR_TEST_AUTOLOGIN
         bool "Test image: sign in automatically as a built-in account (VM images only)"
         depends on PURR_NET_ETH_W5500
