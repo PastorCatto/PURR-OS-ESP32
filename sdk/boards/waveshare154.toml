@@ -23,3 +23,6 @@ list = ["epaper", "epaper_fast"]
 
 [sdkconfig]
 extra = ["CONFIG_PURR_EPD_FAST=y", "CONFIG_SSD1681_EXPERIMENTAL_INTERRUPT_FRAME_TX=y"]
+
+[bootloader]
+partition_table_lines = true   # this board's bootloader names its partition table (the shared default is the T-Deck layout)

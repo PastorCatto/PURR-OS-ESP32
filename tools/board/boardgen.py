@@ -2,7 +2,7 @@
 """The board generator (plan1.md, "1.2 design" D4): one board file in, everything a build needs from it out.
 
     python3 tools/board/boardgen.py check  <board.toml>...        the problems of each file, in plain words
-    python3 tools/board/boardgen.py build  <board.toml> --out DIR  writes sdkconfig.board.<id>, purr_caps.h and board.cmake into DIR
+    python3 tools/board/boardgen.py build  <board.toml> --out DIR  writes sdkconfig.board.<id>, bootloader-sdkconfig.board.<id>, purr_caps.h and board.cmake into DIR
     python3 tools/board/boardgen.py list                           the boards in sdk/boards/
 
 Standard library only (Python 3.11 or later: tomllib). The device data of a board (pins, buses, parts) is checked and written by the SDK
@@ -136,6 +136,18 @@ def sdkconfig_lines(board):
     return [l for l in L if l]
 
 
+def bootloader_lines(board):
+    """The CONFIG lines of bootloader/sdkconfig.board.<id>: the flash size, and for boards whose bootloader is not built with the shared default table, the partition file."""
+    b, bl, flash = board["board"], board.get("bootloader", {}), board["flash"]
+    L = ["CONFIG_ESPTOOLPY_FLASHSIZE_%dMB=y" % b["flash_mb"]]
+    if bl.get("partition_table_lines"):
+        L += ['CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/%s"' % flash["table"], 'CONFIG_PARTITION_TABLE_FILENAME="partitions/%s"' % flash["table"]]
+    if "partition_table_offset" in bl:
+        L.append("CONFIG_PARTITION_TABLE_OFFSET=%s" % bl["partition_table_offset"])
+    L += bl.get("extra", [])
+    return L
+
+
 def caps_header(board):
     bid = board["board"]["id"]
     caps = board.get("capabilities", {}).get("list", [])
@@ -160,7 +172,9 @@ def build(path, out_dir):
     if errs:
         raise BoardError("%s:\n  %s" % (path, "\n  ".join(errs)))
     os.makedirs(out_dir, exist_ok=True)
-    files = {"sdkconfig.board.%s" % board["board"]["id"]: "\n".join(sdkconfig_lines(board)) + "\n", "purr_caps.h": caps_header(board), "board.cmake": cmake_fragment(board)}
+    bid = board["board"]["id"]
+    files = {"sdkconfig.board.%s" % bid: "\n".join(sdkconfig_lines(board)) + "\n", "bootloader-sdkconfig.board.%s" % bid: "\n".join(bootloader_lines(board)) + "\n",
+             "purr_caps.h": caps_header(board), "board.cmake": cmake_fragment(board)}
     for name, text in files.items():
         with open(os.path.join(out_dir, name), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)

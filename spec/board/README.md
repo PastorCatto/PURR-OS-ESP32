@@ -9,6 +9,7 @@ One file per board, `sdk/boards/<id>.toml` (it stays there until the kit is rebu
 | Output | Used by |
 |---|---|
 | `sdkconfig.board.<id>` | the firmware build (flash size, partition table, PSRAM, fonts, shell, extra options) |
+| `bootloader-sdkconfig.board.<id>` | the bootloader build (`[bootloader] partition_table_lines = true` for boards that name their table there) |
 | `purr_caps.h` | C code: `PURR_CAP_<NAME>` (0 or 1), `PURR_BOARD_ID`, flash and PSRAM sizes |
 | `board.cmake` | CMake: `PURR_BOARD_CAPS` and `PURR_CAP_<NAME>` |
 
@@ -27,6 +28,10 @@ The kernel board file (`PurrOS/components/kernel/boards/<id>.c`) and the device 
 
 Checks: each claim needs its data (`touch` needs `[touch]`, `keyboard` needs `[keyboard]`, unless the device data is in the kernel file), `color_lcd` and `epaper` exclude each other, `epaper_fast` needs `epaper`, the partition table must exist, unknown sections and unknown capabilities are refused.
 
+## Building with the generated files
+
+The firmware and the bootloader take their board options from the file names in `SDKCONFIG_DEFAULTS` (see `bootloader/README.md`), so a build uses a generated fragment by giving that path in place of `sdkconfig.board.<id>`, e.g. `-DSDKCONFIG_DEFAULTS="sdkconfig.defaults;/path/to/out/board/tdeck_plus/sdkconfig.board.tdeck_plus;sdkconfig.profile.full"`. The generated firmware fragment differs from the hand-written one only by `CONFIG_IDF_TARGET` and `CONFIG_PARTITION_TABLE_CUSTOM=y` (the golden test names both).
+
 ## Adding a board
 
 1. Copy the nearest board file in `sdk/boards/` and change `[board]`, `[memory]`, `[flash]`, `[ui]`, `[capabilities]`.
@@ -36,4 +41,4 @@ Checks: each claim needs its data (`touch` needs `[touch]`, `keyboard` needs `[k
 
 ## Status (step 3 of plan1.md D17)
 
-Built: the schema, the check, the three outputs, golden tests (generated options equal the hand-written `sdkconfig.board.*`; capabilities equal the Kconfig derivations). Not built yet: the generator does not yet replace the hand-written files (they stay until the build uses the generated ones), it does not write the bootloader's `sdkconfig.board.*` or the kernel board file, partition layouts are still files rather than named layouts, and no C code tests `PURR_CAP_*` yet (step 8).
+Built: the schema, the check, the three outputs, golden tests (generated options equal the hand-written `sdkconfig.board.*`; capabilities equal the Kconfig derivations). Not built yet: the generator does not yet replace the hand-written files (they stay until the build uses the generated ones), it does not write the kernel board file, partition layouts are still files rather than named layouts, and no C code tests `PURR_CAP_*` yet (step 8).

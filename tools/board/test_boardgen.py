@@ -36,6 +36,12 @@ class Boards(unittest.TestCase):
             self.assertEqual(hand - gen, set(), "%s: a hand-written option the generator does not write" % b)
             self.assertEqual(gen - hand - GENERATED_ONLY, set(), "%s: an option the generator adds" % b)
 
+    def test_the_bootloader_options_are_the_hand_written_ones(self):
+        for b in BOARDS:
+            with open(os.path.join(ROOT, "bootloader", "sdkconfig.board." + b), encoding="utf-8") as fh:
+                hand = {l.strip() for l in fh if l.strip() and not l.lstrip().startswith("#")}
+            self.assertEqual(set(boardgen.bootloader_lines(boardgen.load(path(b)))), hand, b)
+
     def test_the_capabilities_agree_with_kconfig(self):
         kconfig = open(os.path.join(ROOT, "PurrOS", "components", "kernel", "Kconfig"), encoding="utf-8").read()
         lcd = set(m.lower() for m in re.findall(r"PURR_BOARD_([A-Z0-9_]+)", re.search(r"config PURR_BOARD_COLOR_LCD.*?default y if ([^\n]+)", kconfig, re.S).group(1)))
@@ -48,7 +54,7 @@ class Boards(unittest.TestCase):
 
     def test_build_writes_the_three_files(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(boardgen.build(path("tdeck_plus"), d), ["board.cmake", "purr_caps.h", "sdkconfig.board.tdeck_plus"])
+            self.assertEqual(boardgen.build(path("tdeck_plus"), d), ["board.cmake", "bootloader-sdkconfig.board.tdeck_plus", "purr_caps.h", "sdkconfig.board.tdeck_plus"])
             h = open(os.path.join(d, "purr_caps.h")).read()
             self.assertIn("#define PURR_CAP_COLOR_LCD 1", h)
             self.assertIn("#define PURR_CAP_EPAPER 0", h)
