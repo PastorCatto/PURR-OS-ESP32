@@ -315,3 +315,5 @@ The SDK is brought up to spec with the standalone emulator inside it in Part A o
 - **Security:** the app verifies sha256 and the signature of every manifest against bundled public keys, refuses a bad image, never weakens a locked device (it flashes only what the device's trust state allows; a dev-locked device keeps its lock), and flashing a bootloader is the one thing it asks twice.
 - **Technology (to decide):** Kotlin Multiplatform for a shared core (schema checks, release parsing, the ROM-loader protocol) with Android UI first and a desktop or iOS front end later; the alternative is Android-native only. The core is tested against the `spec/` vectors.
 
+**Decided (owner, 2026-12-14):** Kotlin Multiplatform core; custom boards are built **on the phone** (the full SDK and build support inside the app, no PC): natively if possible, else in a Linux ARM64 container; the image is flashed over USB OTG or served as an OTA from the SDK's dev server on the phone. Open questions and the prototype plan are in plan1.md, D16. The SDK rebuild is a later step.
+
