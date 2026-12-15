@@ -292,8 +292,35 @@ static void test_into_terminal(void)
     CHECK_EQ(term.cx, 2);
 }
 
+static int g_admin;
+static int is_admin_now(void) { return g_admin; }
+static int g_ran;
+static int cmd_ran(purr_cli_t *c, int argc, char **argv) { (void)c; (void)argc; (void)argv; g_ran++; return 0; }
+
+static void test_admin_gate(void)
+{
+    static const purr_cmd_t cmds[] = {{"open", "x", cmd_ran}, {"locked", "x", cmd_ran}};
+    static const char *const admin[] = {"locked"};
+    purr_cli_t cli;
+    purr_cli_init(&cli, cmds, 2, sink, NULL, "> ");
+    purr_cli_set_admin_gate(admin, 1, is_admin_now);
+    g_ran = 0; g_admin = 0;
+    CHECK_EQ(purr_cli_run(&cli, "open"), 0);
+    CHECK_EQ(purr_cli_run(&cli, "locked"), 1);                  /* refused before the handler */
+    CHECK_EQ(g_ran, 1);
+    g_admin = 1;
+    CHECK_EQ(purr_cli_run(&cli, "locked"), 0);
+    CHECK_EQ(g_ran, 2);
+    purr_cli_set_admin_gate(admin, 1, NULL);                    /* no check wired: a listed command is refused */
+    CHECK_EQ(purr_cli_run(&cli, "locked"), 1);
+    CHECK_EQ(g_ran, 2);
+    purr_cli_set_admin_gate(NULL, 0, NULL);
+    CHECK_EQ(purr_cli_run(&cli, "locked"), 0);                  /* an empty list changes nothing */
+}
+
 int main(void)
 {
+    test_admin_gate();
     test_term_basics();
     test_term_wrap_and_scroll();
     test_term_dirty();

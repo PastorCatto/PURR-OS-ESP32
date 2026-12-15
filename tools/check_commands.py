@@ -55,6 +55,12 @@ def main():
                 r["file"], r["checks_admin"] = f, bool(ADMIN.search(b))
                 break
     bad = [r for r in rows if "(admin" in r["help"] and r["checks_admin"] is False]
+    m = re.search(r's_admin_cmds\[\]\s*=\s*\{([^}]*)\}', src)
+    listed = re.findall(r'"([^"]+)"', m.group(1)) if m else []
+    by = {r["name"]: r for r in rows}
+    for n in listed:                                  # a name in the admin list must be a real command whose handler also checks inside
+        if n not in by or by[n]["checks_admin"] is not True:
+            bad.append({"name": n, "handler": by[n]["handler"] if n in by else "-", "help": "(admin list)"})
     if "--json" in sys.argv:
         print(json.dumps(rows, indent=1))
     else:

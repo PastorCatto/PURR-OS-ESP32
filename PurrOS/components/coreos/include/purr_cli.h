@@ -57,6 +57,12 @@ int purr_cli_run(purr_cli_t *cli, const char *line);
  * count, or -1 if there are too many words or a quote is left open. */
 int purr_cli_tokenize(char *line, char **argv, int max);
 
+/* Roles (plan1.md D15). The command table's row stays {name, help, fn}: modules built before this have that layout and are copied into the table as they are. A command named in the
+ * admin list is refused before its handler runs unless the check says the person at the prompt is an administrator; with no check set, a listed command is refused (the safe way round).
+ * Whatever the handler checks itself stays: this is a second lock, and the list is data a test can read (tools/check_commands.py). */
+typedef int (*purr_cli_admin_fn)(void);
+void purr_cli_set_admin_gate(const char *const *admin_cmds, int n, purr_cli_admin_fn is_admin);
+
 /* A ready-made "help" command that lists the table. */
 int purr_cli_cmd_help(purr_cli_t *cli, int argc, char **argv);
 

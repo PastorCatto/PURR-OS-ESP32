@@ -80,6 +80,17 @@ int purr_cli_tokenize(char *line, char **argv, int max)
     }
 }
 
+static const char *const *s_admin;
+static int s_nadmin;
+static purr_cli_admin_fn s_is_admin;
+
+void purr_cli_set_admin_gate(const char *const *admin_cmds, int n, purr_cli_admin_fn is_admin)
+{
+    s_admin = admin_cmds;
+    s_nadmin = admin_cmds != NULL && n > 0 ? n : 0;
+    s_is_admin = is_admin;
+}
+
 int purr_cli_run(purr_cli_t *cli, const char *line)
 {
     char buf[PURR_CLI_LINE];
@@ -101,6 +112,12 @@ int purr_cli_run(purr_cli_t *cli, const char *line)
     }
     for (int i = 0; i < cli->ncmds; i++) {
         if (strcmp(cli->cmds[i].name, argv[0]) == 0) {
+            for (int k = 0; k < s_nadmin; k++) {
+                if (strcmp(s_admin[k], argv[0]) == 0 && (s_is_admin == NULL || !s_is_admin())) {
+                    purr_cli_printf(cli, "%s: this needs an administrator\n", argv[0]);
+                    return 1;
+                }
+            }
             return cli->cmds[i].fn(cli, argc, argv);
         }
     }

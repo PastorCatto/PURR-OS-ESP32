@@ -6982,9 +6982,13 @@ int purr_loader_load_drivers(void)
     return bound;
 }
 
+/* The commands that only an administrator may run, checked before the handler (purr_cli.h); each of these also checks inside, and tools/check_commands.py fails when a name here has no check inside. */
+static const char *const s_admin_cmds[] = {"grant", "revoke", "trust"};
+
 const purr_cmd_t *purr_commands(int *count)
 {
     static purr_cmd_t *combined = NULL;
+    purr_cli_set_admin_gate(s_admin_cmds, (int)(sizeof(s_admin_cmds) / sizeof(s_admin_cmds[0])), is_admin);
     static int combined_count = 0;
 
     if (combined == NULL) {
