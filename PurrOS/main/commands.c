@@ -677,6 +677,38 @@ static int kernel_table_app_install(purr_cli_t *cli, const char *file_or_url)
     return 0;
 }
 
+/* approllback <app>: go back to the version an update replaced (the kept `<app>.prev`, appmgr). Admin only (the command table lists it); it is a second install, so the keys and floors apply again. */
+static int cmd_approllback(purr_cli_t *cli, int argc, char **argv)
+{
+    if (!require_admin(cli) || !need_fs(cli)) {
+        return 1;
+    }
+    if (argc != 2) {
+        purr_cli_puts(cli, "usage: approllback <app>\n");
+        return 1;
+    }
+    char root[64];
+    user_apps_root(root, sizeof(root), purr_login_current()->name);
+    SCRATCH_GUARD(s_install_lock);
+    uint8_t *scratch = app_scratch();
+    if (scratch == NULL) {
+        purr_cli_puts(cli, "approllback: out of memory\n");
+        return 1;
+    }
+    purr_cfg_t cfg;
+    purr_appmgr_env_t env = apps_env(&cfg);
+    if (purr_security_unsigned_apps_allowed()) {
+        cfg.secure_mode = PURR_SECURE_OFF;
+    }
+    purr_app_result_t r = purr_appmgr_rollback(&s_appmgr_fs, root, &env, &cfg, argv[1], scratch, APP_SCRATCH_CAP);
+    if (r != PURR_APP_OK) {
+        purr_cli_printf(cli, "approllback: %s%s\n", purr_app_result_name(r), r == PURR_APP_IO_ERROR ? " (no earlier version is kept)" : "");
+        return 1;
+    }
+    purr_cli_printf(cli, "%s: back to the version before the last update (run it again to undo)\n", argv[1]);
+    return 0;
+}
+
 static int kernel_table_app_remove(purr_cli_t *cli, const char *name)
 {
     if (!need_fs(cli)) return 1;
@@ -4710,6 +4742,7 @@ static const purr_cmd_t s_cmds[] = {
 #endif
     {"secure", "security status; enforce / relax / dev on|off (admin)", cmd_secure},
     {"trust", "trust apply <file>: apply a signed trust block (admin)", cmd_trust},
+    {"approllback", "approllback <app>: back to the version before the last update (admin)", cmd_approllback},
     {"settings", "settings [list] | get <key> | set <key> <value>: the same settings as the Settings app",
      purr_settings_cmd},
     {"perms", "perms [app | reset <app>]: what apps are allowed to do (admin to change)", purr_perms_cmd},
@@ -6983,7 +7016,7 @@ int purr_loader_load_drivers(void)
 }
 
 /* The commands that only an administrator may run, checked before the handler (purr_cli.h); each of these also checks inside, and tools/check_commands.py fails when a name here has no check inside. */
-static const char *const s_admin_cmds[] = {"grant", "revoke", "trust"};
+static const char *const s_admin_cmds[] = {"grant", "revoke", "trust", "approllback"};
 
 const purr_cmd_t *purr_commands(int *count)
 {

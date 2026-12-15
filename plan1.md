@@ -726,3 +726,6 @@ Added to `ui` (one place: `call()` checks the four strings and the text buffer o
 
 ### Progress note (D15, 2026-12-15): a role gate in the CLI
 `purr_cli_set_admin_gate(names, n, is_admin)` (purr_cli.c, 94 host checks incl. the gate): a command named in the list is refused before its handler unless the check passes, and with no check wired it is refused. The table row did not change on purpose: loaded modules copy `{name, help, fn}` rows by `memcpy` (a fourth field would have broken every module built before). `commands.c` lists `grant`, `revoke`, `trust`; `tools/check_commands.py` fails when a listed name has no admin check inside its handler or is not a command. The wider registry (each service registering its commands with a role) stays open: it needs the module ABI to grow a version.
+
+### Progress note (D13, 2026-12-15): rollback has a command
+`approllback <app>` (commands.c, admin only, in the admin list) calls `purr_appmgr_rollback` on the signed-in user's apps folder with the same scratch buffer, environment and secure-mode rule as `appinstall`; running it again undoes it. Scratch kernel builds (0x213080). No Store or Settings screen offers it yet; no host test of the command itself (the manager function has 174 checks); to be tried in the VM with two versions of one app.
