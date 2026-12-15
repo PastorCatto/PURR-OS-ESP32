@@ -7,6 +7,7 @@ Everything that leaves the device or the repository and is read by another progr
 | Contract | Where | Version | Status |
 |---|---|---|---|
 | Board file (`sdk/boards/<id>.toml`) | [board/README.md](board/README.md) | `schema_version` 1 | built: `tools/board/boardgen.py`, tests in `tools/board/test_boardgen.py` |
+| Catcall table and what guards each (`spec/catcalls.toml`) | [catcalls.toml](catcalls.toml) | `schema_version` 1 | built: `tools/check_catcalls.py` compares it with `catcall_get` and the permission names in the code |
 | Release manifest (`release.json`) | planned | - | design only (plan1.md D6) |
 | Repository index | `docs/14-store-and-repositories.md` | - | exists; schema file to come |
 | App package | planned | - | design only (plan1.md D13) |

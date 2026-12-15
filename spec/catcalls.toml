@@ -1,0 +1,105 @@
+# The catcall table of the OS and what guards each one (plan1.md, "1.2 design" D12). Read by tools/check_catcalls.py, which compares it with catcall_get() in PurrOS/main/purr_catrt.c
+# and with the permission names each implementing file uses. A catcall with no permission must say why (`open_because`); every such row is a hardening question for step 7.
+schema_version = 1
+
+[[catcall]]
+name = "console"
+files = ["purr_catrt.c"]
+permissions = []
+open_because = "write and read the app's own console; only the app with focus receives input"
+
+[[catcall]]
+name = "app"
+files = ["purr_catrt.c"]
+permissions = []
+open_because = "the app's own lifecycle (close, focus request, home); the manager may refuse a focus request"
+
+[[catcall]]
+name = "sched"
+files = ["purr_catrt.c"]
+permissions = []
+open_because = "the app's own timers, released when it stops"
+
+[[catcall]]
+name = "system"
+files = ["purr_catrt.c"]
+permissions = []
+open_because = "read-only facts about the system (to review in step 7: which facts)"
+
+[[catcall]]
+name = "event"
+files = ["purr_catrt.c"]
+permissions = []
+open_because = "the app's own bus subscriptions and posts"
+
+[[catcall]]
+name = "ui"
+files = ["purr_catrt_ui.c"]
+permissions = []
+kind = "ui"
+open_because = "handed only to an app of kind ui; draws the app's own window (the legacy imperative catcall, plan6.md)"
+
+[[catcall]]
+name = "game"
+files = ["purr_catrt_game.c"]
+permissions = []
+kind = "game"
+open_because = "handed only to an app of kind game; the full-surface tier; holding the menu key returns to the OS"
+
+[[catcall]]
+name = "power"
+files = ["purr_catrt_power.c"]
+permissions = ["PURR_PERM_KEEP_AWAKE", "PURR_PERM_WAKE_ALARM"]
+
+[[catcall]]
+name = "storage"
+files = ["purr_catrt_storage.c"]
+permissions = []
+open_because = "the app's own folder only (to verify in step 7 that a path cannot leave it, and add a pointer check)"
+
+[[catcall]]
+name = "store"
+files = ["purr_store.c"]
+permissions = ["PURR_PERM_INSTALL_APPS"]
+
+[[catcall]]
+name = "devices"
+files = ["purr_catrt_devices.c"]
+permissions = ["PURR_PERM_MANAGE_DEVICES"]
+admin_only = true
+
+[[catcall]]
+name = "files"
+files = ["purr_catrt_files.c"]
+permissions = ["PURR_PERM_SHARED_STORAGE", "PURR_PERM_SYSTEM_FILES"]
+
+[[catcall]]
+name = "messaging"
+files = ["purr_catrt_msg.c"]
+permissions = ["PURR_PERM_MESSAGING"]
+
+[[catcall]]
+name = "contacts"
+files = ["purr_catrt_msg.c"]
+permissions = ["PURR_PERM_CONTACTS"]
+
+[[catcall]]
+name = "media"
+files = ["purr_catrt_media.c"]
+permissions = ["PURR_PERM_AUDIO"]
+
+[[catcall]]
+name = "radio"
+files = ["purr_catrt_radio.c"]
+permissions = ["PURR_PERM_RADIO"]
+
+[[catcall]]
+name = "link"
+files = ["purr_catrt_link.c"]
+permissions = ["PURR_PERM_LINK"]
+
+[[catcall]]
+name = "settings"
+files = ["purr_catrt_settings.c"]
+permissions = []
+open_because = "opens a Settings page for the app in front; no data leaves (to review in step 7: which pages a sideloaded app should be able to open)"
