@@ -263,6 +263,9 @@ static int cc_service_register(const char *key, const char *name, const char *ta
     if (g != 0) {
         return g;
     }
+    if ((key != NULL && !purr_catrt_str_ok(key, 16)) || (name != NULL && !purr_catrt_str_ok(name, 48)) || (tag != NULL && !purr_catrt_str_ok(tag, 16))) {
+        return PURR_MSGCC_BAD;
+    }
     if (caller_app(app, sizeof(app)) < 0 || key == NULL || key[0] == '\0' || strlen(key) >= sizeof(s_svc[0].key) || name == NULL || text_max < 1) {
         return PURR_MSGCC_BAD;
     }
@@ -326,6 +329,9 @@ static int cc_next_outgoing(purr_cc_msg_t *out, char *peer, size_t peer_cap)
     if (g != 0) {
         return g;
     }
+    if ((out != NULL && !purr_catrt_ptr_ok(out, sizeof(*out), 1)) || (peer != NULL && !purr_catrt_ptr_ok(peer, peer_cap, 1))) {
+        return PURR_MSGCC_BAD;
+    }
     if (out == NULL || caller_app(app, sizeof(app)) < 0) {
         return PURR_MSGCC_BAD;
     }
@@ -386,6 +392,9 @@ static int cc_incoming(const char *peer, const char *peer_name, const char *text
     if (g != 0) {
         return g;
     }
+    if ((peer != NULL && !purr_catrt_str_ok(peer, 64)) || (peer_name != NULL && !purr_catrt_str_ok(peer_name, 64)) || (text != NULL && !purr_catrt_str_ok(text, PURR_MSG_TEXT_MAX + 1)) || (attach != NULL && !purr_catrt_str_ok(attach, 128))) {
+        return PURR_MSGCC_BAD;
+    }
     if (peer == NULL || text == NULL || caller_app(app, sizeof(app)) < 0) {
         return PURR_MSGCC_BAD;
     }
@@ -424,6 +433,9 @@ static int cc_services(int i, purr_cc_msg_service_t *out)
     if (g != 0) {
         return g;
     }
+    if (out != NULL && !purr_catrt_ptr_ok(out, sizeof(*out), 1)) {
+        return PURR_MSGCC_BAD;
+    }
     int n = 0, found = 0;
     lock();
     for (int k = 0; k < MAX_SVC && out != NULL; k++) {
@@ -454,6 +466,9 @@ static int cc_threads(int i, purr_cc_msg_thread_t *out)
     int g = gate_msg();
     if (g != 0) {
         return g;
+    }
+    if (out != NULL && !purr_catrt_ptr_ok(out, sizeof(*out), 1)) {
+        return PURR_MSGCC_BAD;
     }
     int found = 0;
     lock();
@@ -491,6 +506,9 @@ static int cc_messages(uint32_t thread, int skip, purr_cc_msg_t *out, int max)
     if (g != 0) {
         return g;
     }
+    if (out != NULL && (max < 0 || !purr_catrt_ptr_ok(out, (size_t)max * sizeof(*out), 1))) {
+        return PURR_MSGCC_BAD;
+    }
     int n = 0;
     lock();
     purr_msgstore_t *st = store();
@@ -519,6 +537,9 @@ static int cc_thread_for(const char *service, const char *peer, const char *peer
     if (g != 0) {
         return g;
     }
+    if ((service != NULL && !purr_catrt_str_ok(service, 32)) || (peer != NULL && !purr_catrt_str_ok(peer, 64)) || (peer_name != NULL && !purr_catrt_str_ok(peer_name, 64))) {
+        return PURR_MSGCC_BAD;
+    }
     lock();
     purr_msgstore_t *st = store();
     int32_t th = st != NULL ? purr_msgstore_thread(st, service, peer, peer_name) : PURR_MSGCC_BAD;
@@ -531,6 +552,9 @@ static int cc_send(const char *service, const char *peer, const char *peer_name,
     int g = gate_msg();
     if (g != 0) {
         return g;
+    }
+    if ((service != NULL && !purr_catrt_str_ok(service, 32)) || (peer != NULL && !purr_catrt_str_ok(peer, 64)) || (peer_name != NULL && !purr_catrt_str_ok(peer_name, 64)) || (text != NULL && !purr_catrt_str_ok(text, PURR_MSG_TEXT_MAX + 1)) || (attach != NULL && !purr_catrt_str_ok(attach, 128)) || (msg_id != NULL && !purr_catrt_ptr_ok(msg_id, sizeof(*msg_id), 1))) {
+        return PURR_MSGCC_BAD;
     }
     if (service == NULL || peer == NULL || text == NULL || (text[0] == '\0' && (attach == NULL || attach[0] == '\0'))) {
         return PURR_MSGCC_BAD;
@@ -625,6 +649,9 @@ static int cc_usage(uint32_t *used, uint32_t *limit)
     if (g != 0) {
         return g;
     }
+    if ((used != NULL && !purr_catrt_ptr_ok(used, sizeof(*used), 1)) || (limit != NULL && !purr_catrt_ptr_ok(limit, sizeof(*limit), 1))) {
+        return PURR_MSGCC_BAD;
+    }
     lock();
     purr_msgstore_t *st = store();
     if (used) *used = st ? purr_msgstore_used(st) : 0;
@@ -668,6 +695,9 @@ static int cc_export_all(const char *path)
     int g = gate_msg();
     if (g != 0) {
         return g;
+    }
+    if (path != NULL && !purr_catrt_str_ok(path, 128)) {
+        return PURR_MSGCC_BAD;
     }
     if (!export_path_ok(path)) {
         return PURR_MSGCC_BAD;
@@ -750,6 +780,9 @@ static int cc_peers_set(const char *addr, const char *name)
     if (g != 0) {
         return g;
     }
+    if ((addr != NULL && !purr_catrt_str_ok(addr, 64)) || (name != NULL && !purr_catrt_str_ok(name, 64))) {
+        return PURR_MSGCC_BAD;
+    }
     if (caller_app(app, sizeof(app)) < 0 || addr == NULL || addr[0] == '\0') {
         return PURR_MSGCC_BAD;
     }
@@ -779,6 +812,9 @@ static int cc_peers(const char *service, int i, char *addr, size_t addr_cap, cha
     int g = gate_msg();
     if (g != 0) {
         return g;
+    }
+    if ((service != NULL && !purr_catrt_str_ok(service, 32)) || (addr != NULL && !purr_catrt_ptr_ok(addr, addr_cap, 1)) || (name != NULL && !purr_catrt_ptr_ok(name, name_cap, 1))) {
+        return PURR_MSGCC_BAD;
     }
     int found = 0;
     lock();

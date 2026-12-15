@@ -162,6 +162,9 @@ static void lifecycle(int slot, int ev)
 
 static int cc_lcd_write(int x, int y, int w, int h, const uint16_t *pixels)
 {
+    if (w < 0 || h < 0 || (pixels != NULL && w > 0 && h > 0 && !purr_catrt_ptr_ok(pixels, (size_t)w * (size_t)h * 2, 0))) {
+        return -1;
+    }
     if (pixels == NULL || purr_catrt_caller(NULL, 0) != s_owner || s_owner < 0) {
         return -1;
     }

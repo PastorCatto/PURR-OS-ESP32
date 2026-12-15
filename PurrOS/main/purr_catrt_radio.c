@@ -65,6 +65,9 @@ static int cc_count(void)
 
 static int cc_lease(const purr_cc_radio_cfg_t *cfg)
 {
+    if (cfg != NULL && !purr_catrt_ptr_ok(cfg, sizeof(*cfg), 0)) {
+        return -1;
+    }
     char app[32];
     int g = gate(app, sizeof(app));
     if (g != 0) {
@@ -141,6 +144,9 @@ static int holding(const char *app)
 
 static int cc_send(const uint8_t *data, size_t len, uint32_t timeout_ms)
 {
+    if (len > 0 && (data == NULL || !purr_catrt_ptr_ok(data, len, 0))) {
+        return -1;
+    }
     char app[32];
     int g = gate(app, sizeof(app));
     if (g != 0) {
@@ -160,6 +166,9 @@ static int cc_send(const uint8_t *data, size_t len, uint32_t timeout_ms)
 
 static int cc_receive(uint8_t *buf, size_t cap, purr_cc_radio_rx_t *info, uint32_t timeout_ms)
 {
+    if ((buf != NULL && !purr_catrt_ptr_ok(buf, cap, 1)) || (info != NULL && !purr_catrt_ptr_ok(info, sizeof(*info), 1))) {
+        return -1;
+    }
     char app[32];
     int g = gate(app, sizeof(app));
     if (g != 0) {
@@ -186,6 +195,9 @@ static int cc_receive(uint8_t *buf, size_t cap, purr_cc_radio_rx_t *info, uint32
 
 static int cc_holder(char *app, size_t cap)
 {
+    if (app != NULL && !purr_catrt_ptr_ok(app, cap, 1)) {
+        return -1;
+    }
     lock();
     reap();
     int r = s_holder[0] != '\0';

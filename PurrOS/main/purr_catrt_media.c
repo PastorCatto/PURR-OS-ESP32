@@ -29,6 +29,9 @@ static void put_text(char *dst, const char *src)
 
 static int cc_report(const purr_cc_media_info_t *in)
 {
+    if (in != NULL && !purr_catrt_ptr_ok(in, sizeof(*in), 0)) {
+        return -1;
+    }
     if (in == NULL) {
         return PURR_MEDIA_BAD;
     }
@@ -69,6 +72,9 @@ static void cc_clear(void)
 
 static int cc_next_command(int *cmd, uint32_t *arg)
 {
+    if ((cmd != NULL && !purr_catrt_ptr_ok(cmd, sizeof(*cmd), 1)) || (arg != NULL && !purr_catrt_ptr_ok(arg, sizeof(*arg), 1))) {
+        return -1;
+    }
     char app[PURR_MEDIA_APP];
     if (purr_catrt_caller(app, sizeof(app)) < 0) {
         return 0;

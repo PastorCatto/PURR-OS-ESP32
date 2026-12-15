@@ -979,6 +979,16 @@ static void *exec(void *arg)
 
 static int call(req_t *r)
 {
+    /* every entry of the table funnels through here: the strings an app hands in, and the buffer it wants text written to, must lie in its own memory (purr_catrt_ptr_ok) */
+    const char *const strs[4] = {r->s1, r->s2, r->s3, r->s4};
+    for (int i = 0; i < 4; i++) {
+        if (strs[i] != NULL && !purr_catrt_str_ok(strs[i], 1024)) {
+            return -1;
+        }
+    }
+    if (r->op == OP_GET_TEXT && (r->buf == NULL || !purr_catrt_ptr_ok(r->buf, r->cap, 1))) {
+        return -1;
+    }
     r->slot = purr_catrt_caller(r->name, sizeof(r->name));
     if (r->slot < 0) {
         return -1;

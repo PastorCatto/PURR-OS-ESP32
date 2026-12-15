@@ -166,7 +166,7 @@ static int cc_start(const char *what, const char *a, const char *b)
     if (g != 0) {
         return g;
     }
-    if (what == NULL) {
+    if (what == NULL || !purr_catrt_str_ok(what, 32) || (a != NULL && !purr_catrt_str_ok(a, 128)) || (b != NULL && !purr_catrt_str_ok(b, 128))) {
         return PURR_DEVICES_BAD;
     }
     if (s_job.busy) {
@@ -190,7 +190,7 @@ static int cc_start(const char *what, const char *a, const char *b)
 
 static int cc_result(char *out, size_t cap)
 {
-    if (out == NULL || cap == 0) {
+    if (out == NULL || cap == 0 || !purr_catrt_ptr_ok(out, cap, 1)) {
         return PURR_DEVICES_BAD;
     }
     snprintf(out, cap, "%s", s_last);
@@ -209,7 +209,7 @@ static int cc_list(const char *what, int i, char *a, size_t acap, char *b, size_
     if (g != 0) {
         return g;
     }
-    if (what == NULL || a == NULL || b == NULL || i < 0) {
+    if (what == NULL || a == NULL || b == NULL || i < 0 || !purr_catrt_str_ok(what, 32) || !purr_catrt_ptr_ok(a, acap, 1) || !purr_catrt_ptr_ok(b, bcap, 1)) {
         return PURR_DEVICES_BAD;
     }
     a[0] = b[0] = '\0';
@@ -292,7 +292,7 @@ static int cc_info(const char *what, char *out, size_t cap)
     if (g != 0) {
         return g;
     }
-    if (what == NULL || out == NULL || cap == 0) {
+    if (what == NULL || out == NULL || cap == 0 || !purr_catrt_str_ok(what, 32) || !purr_catrt_ptr_ok(out, cap, 1)) {
         return PURR_DEVICES_BAD;
     }
     out[0] = '\0';

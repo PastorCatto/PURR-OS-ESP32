@@ -797,6 +797,9 @@ static void cc_print(const char *s)
 
 static int cc_read_line(char *buf, size_t cap, int timeout_ms)
 {
+    if (buf != NULL && cap > 0 && !purr_catrt_ptr_ok(buf, cap, 1)) {
+        return -1;
+    }
     (void)timeout_ms;                           /* console input for apps comes with the shell hookup */
     if (cap) {
         buf[0] = '\0';
@@ -938,6 +941,9 @@ static int64_t cc_unix_time(void)
 /* The time in the device's zone (the TZ the settings applied); < 0 while the clock is unset. */
 static int cc_local_time(purr_cc_tm_t *out)
 {
+    if (out != NULL && !purr_catrt_ptr_ok(out, sizeof(*out), 1)) {
+        return -1;
+    }
     time_t t = time(NULL);
     if (out == NULL || t < 1000000000) {
         return -1;
@@ -961,6 +967,9 @@ static const purr_cc_system_t s_cc_system = {
 
 static int cc_emit(const char *name, const char *data)
 {
+    if ((name != NULL && !purr_catrt_str_ok(name, 64)) || (data != NULL && !purr_catrt_str_ok(data, 128))) {
+        return -1;
+    }
     rtdev_t *d = cur_dev();
     if (d == NULL || name == NULL) {
         return -1;
@@ -973,6 +982,9 @@ static int cc_emit(const char *name, const char *data)
 
 static int cc_subscribe(const char *prefix)
 {
+    if (prefix != NULL && !purr_catrt_str_ok(prefix, 64)) {
+        return -1;
+    }
     rtdev_t *d = cur_dev();
     if (d == NULL || prefix == NULL) {
         return -1;
@@ -983,6 +995,9 @@ static int cc_subscribe(const char *prefix)
 
 static void cc_unsubscribe(const char *prefix)
 {
+    if (prefix != NULL && !purr_catrt_str_ok(prefix, 64)) {
+        return;
+    }
     rtdev_t *d = cur_dev();
     if (d && prefix) {
         post_async(R_UNSUB, prefix, NULL, d->id);

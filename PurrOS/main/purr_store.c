@@ -1223,6 +1223,9 @@ static int gate(int admin_only)
 
 static int cc_start(const char *what, const char *a, const char *b)
 {
+    if ((what != NULL && !purr_catrt_str_ok(what, 32)) || (a != NULL && !purr_catrt_str_ok(a, 192)) || (b != NULL && !purr_catrt_str_ok(b, 192))) {
+        return -1;
+    }
     if (what == NULL) {
         return PURR_STORE_BAD;
     }
@@ -1252,6 +1255,9 @@ static int cc_start(const char *what, const char *a, const char *b)
 
 static int cc_result(char *out, size_t cap)
 {
+    if (out != NULL && !purr_catrt_ptr_ok(out, cap, 1)) {
+        return -1;
+    }
     if (out == NULL || cap == 0) {
         return PURR_STORE_BAD;
     }
@@ -1261,6 +1267,9 @@ static int cc_result(char *out, size_t cap)
 
 static int cc_pending(char *out, size_t cap)
 {
+    if (out != NULL && !purr_catrt_ptr_ok(out, cap, 1)) {
+        return -1;
+    }
     if (out == NULL || cap == 0) {
         return PURR_STORE_BAD;
     }

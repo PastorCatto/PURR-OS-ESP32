@@ -87,6 +87,9 @@ static int cc_connect(const uint8_t id[8])
 
 static int cc_send(const uint8_t id[8], int channel, const uint8_t *data, size_t len)
 {
+    if (id == NULL || !purr_catrt_ptr_ok(id, 8, 0) || (len > 0 && (data == NULL || !purr_catrt_ptr_ok(data, len, 0)))) {
+        return -1;
+    }
     int g = gate();
     if (g != 0) {
         return g;
@@ -99,6 +102,9 @@ static int cc_send(const uint8_t id[8], int channel, const uint8_t *data, size_t
 
 static int cc_recv(const uint8_t id[8], int *channel, uint8_t *buf, size_t cap)
 {
+    if (id == NULL || !purr_catrt_ptr_ok(id, 8, 0) || (channel != NULL && !purr_catrt_ptr_ok(channel, sizeof(*channel), 1)) || (buf != NULL && !purr_catrt_ptr_ok(buf, cap, 1))) {
+        return -1;
+    }
     int g = gate();
     if (g != 0) {
         return g;
