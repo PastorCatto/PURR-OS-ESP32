@@ -42,7 +42,16 @@ typedef struct {
     /* 1 if the file is there (whether or not it reads), 0 if not. Lets the runtime tell "first boot, no config yet" from "the config is there and did not read": the second must
      * never be answered by overwriting it with the default. NULL: the old behaviour (a failed read counts as missing). */
     int  (*file_exists)(const char *path);
+    /* The memory of a loaded app's image, as the data view and the code view (two aliases of the same pages), for the pointer rule (purr_userptr.h). NULL: no image ranges, so
+     * the app's pointers are checked against its stack only and a catcall that takes a buffer refuses an app's own globals: always set it. */
+    int  (*image)(void *handle, void **data, void **code, size_t *len);
 } purr_catrt_platform_t;
+
+/* The pointer rule for catcalls (plan1.md D12): 1 when [p, p+len) is memory the calling app owns (its image, its task stack) with the access asked for; 1 also when the caller is
+ * not an app task (the kernel calling its own table). A catcall that takes a buffer from an app asks this before it touches the buffer. purr_catrt_str_ok: a NUL-terminated string
+ * of at most max bytes (the NUL included) inside the app's memory. A refusal is counted and logged once per app. */
+int purr_catrt_ptr_ok(const void *p, size_t len, int write);
+int purr_catrt_str_ok(const char *s, size_t max);
 
 /* Starts the manager task and loads /etc/apps.conf (planting a default one the first time), then
  * opens its exec-once apps. Safe to call once, after the filesystem is mounted. */

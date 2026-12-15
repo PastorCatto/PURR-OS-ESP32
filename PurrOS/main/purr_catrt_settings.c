@@ -27,7 +27,7 @@ static int cc_open(const char *page)
     if (!si.foreground) {
         return PURR_SETTINGS_BACKGROUND;
     }
-    if (page == NULL || strlen(page) > 56) {
+    if (page == NULL || !purr_catrt_str_ok(page, 57) || strlen(page) > 56) {
         return PURR_SETTINGS_BAD;
     }
     char copy[60];

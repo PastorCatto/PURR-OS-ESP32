@@ -147,6 +147,9 @@ static int fh_flush(fh_t *f)
 static int cc_open(const char *rel, int flags)
 {
     char path[STORE_PATH];
+    if (!purr_catrt_str_ok(rel, STORE_PATH)) {
+        return -1;
+    }
     int slot = full_path(rel, path, sizeof(path), (flags & PURR_CC_O_WRITE) != 0);
     if (slot < 0 || (flags & (PURR_CC_O_READ | PURR_CC_O_WRITE)) == 0) {
         return -1;
@@ -203,7 +206,7 @@ static fh_t *get(int h)
 static int cc_read(int h, void *buf, size_t len)
 {
     fh_t *f = get(h);
-    if (f == NULL || !(f->flags & PURR_CC_O_READ) || buf == NULL) {
+    if (f == NULL || !(f->flags & PURR_CC_O_READ) || buf == NULL || !purr_catrt_ptr_ok(buf, len, 1)) {
         return -1;
     }
     size_t n = f->pos < f->len ? f->len - f->pos : 0;
@@ -218,7 +221,7 @@ static int cc_read(int h, void *buf, size_t len)
 static int cc_write(int h, const void *buf, size_t len)
 {
     fh_t *f = get(h);
-    if (f == NULL || !(f->flags & PURR_CC_O_WRITE) || buf == NULL) {
+    if (f == NULL || !(f->flags & PURR_CC_O_WRITE) || buf == NULL || !purr_catrt_ptr_ok(buf, len, 0)) {
         return -1;
     }
     if (f->flags & PURR_CC_O_APPEND) {
@@ -279,12 +282,18 @@ static int cc_close(int h)
 static int cc_mkdir(const char *rel)
 {
     char path[STORE_PATH];
+    if (!purr_catrt_str_ok(rel, STORE_PATH)) {
+        return -1;
+    }
     return full_path(rel, path, sizeof(path), 1) < 0 ? -1 : purr_fs_mkdir(purr_login_fs(), path) < 0 ? -1 : 0;
 }
 
 static int cc_remove(const char *rel)
 {
     char path[STORE_PATH];
+    if (!purr_catrt_str_ok(rel, STORE_PATH)) {
+        return -1;
+    }
     return full_path(rel, path, sizeof(path), 0) < 0 ? -1 : purr_fs_remove(purr_login_fs(), path) < 0 ? -1 : 0;
 }
 
@@ -293,6 +302,9 @@ static int cc_stat(const char *rel, uint32_t *size, int *is_dir)
     char path[STORE_PATH];
     int d = 0;
     uint32_t sz = 0;
+    if (!purr_catrt_str_ok(rel, STORE_PATH) || (size && !purr_catrt_ptr_ok(size, sizeof(*size), 1)) || (is_dir && !purr_catrt_ptr_ok(is_dir, sizeof(*is_dir), 1))) {
+        return -1;
+    }
     if (full_path(rel, path, sizeof(path), 0) < 0 || purr_fs_stat(purr_login_fs(), path, &d, &sz) < 0) {
         return -1;
     }
@@ -319,7 +331,7 @@ static void list_adapter(void *vctx, const char *name, int is_dir, uint32_t size
 static int cc_list(const char *rel, void (*cb)(const char *, int, uint32_t, void *), void *ctx)
 {
     char path[STORE_PATH];
-    if (cb == NULL) {
+    if (cb == NULL || !purr_catrt_ptr_ok((const void *)cb, 1, 0) || (rel != NULL && !purr_catrt_str_ok(rel, STORE_PATH))) {
         return -1;
     }
     if (rel == NULL || rel[0] == '\0' || strcmp(rel, ".") == 0) {       /* the app's own folder itself */

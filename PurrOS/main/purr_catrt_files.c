@@ -32,7 +32,7 @@ static int is_admin_now(void)
 /* A clean absolute path: starts with "/", no empty, "." or ".." parts, no backslash. */
 static int path_ok(const char *p)
 {
-    if (p == NULL || p[0] != '/' || strlen(p) > PATH_MAX_LEN || strchr(p, '\\') != NULL) {
+    if (p == NULL || !purr_catrt_str_ok(p, PATH_MAX_LEN + 1) || p[0] != '/' || strlen(p) > PATH_MAX_LEN || strchr(p, '\\') != NULL) {
         return 0;
     }
     if (p[1] == '\0') {
@@ -93,7 +93,7 @@ static int map(int rc)
 static int cc_home(char *buf, size_t cap)
 {
     const char *user = purr_login_current()->name;
-    if (user[0] == '\0' || buf == NULL || cap < 8) {
+    if (user[0] == '\0' || buf == NULL || cap < 8 || !purr_catrt_ptr_ok(buf, cap, 1)) {
         return PURR_FILES_BAD;
     }
     return snprintf(buf, cap, "/home/%.24s", user);
@@ -115,7 +115,7 @@ static void list_thunk(void *vctx, const char *name, int is_dir, uint32_t size)
 static int cc_list(const char *path, void (*cb)(const char *name, int is_dir, uint32_t size, void *ctx), void *ctx)
 {
     int a = allow(path, 0);
-    if (a != 0 || cb == NULL) {
+    if (a != 0 || cb == NULL || !purr_catrt_ptr_ok((const void *)cb, 1, 0)) {
         return a != 0 ? a : PURR_FILES_BAD;
     }
     list_ctx_t l = {cb, ctx};
@@ -127,6 +127,9 @@ static int cc_stat(const char *path, uint32_t *size, int *is_dir)
     int a = allow(path, 0);
     if (a != 0) {
         return a;
+    }
+    if ((size && !purr_catrt_ptr_ok(size, sizeof(*size), 1)) || (is_dir && !purr_catrt_ptr_ok(is_dir, sizeof(*is_dir), 1))) {
+        return PURR_FILES_BAD;
     }
     uint32_t sz = 0;
     int dir = 0;
@@ -170,10 +173,10 @@ static int rd_cb(void *vctx, const void *data, uint32_t n)
     return 0;
 }
 
-static int cc_read(const char *path, uint32_t offset, void *buf, size_t len)
+static int read_impl(const char *path, uint32_t offset, void *buf, size_t len, int from_app)
 {
     int a = allow(path, 0);
-    if (a != 0 || buf == NULL || len == 0) {
+    if (a != 0 || buf == NULL || len == 0 || (from_app && !purr_catrt_ptr_ok(buf, len, 1))) {
         return a != 0 ? a : PURR_FILES_BAD;
     }
     rd_t r = {buf, len, 0, offset, 0};
@@ -182,6 +185,11 @@ static int cc_read(const char *path, uint32_t offset, void *buf, size_t len)
         return PURR_FILES_BAD;
     }
     return (int)r.got;
+}
+
+static int cc_read(const char *path, uint32_t offset, void *buf, size_t len)
+{
+    return read_impl(path, offset, buf, len, 1);
 }
 
 /* The whole of a file into PSRAM, with the calling app's permission, for the ui catcall's pictures. 0 and *out (the caller frees it) / *len, else a PURR_FILES_* code. */
@@ -200,7 +208,7 @@ int purr_catrt_files_load(const char *path, uint8_t **out, size_t *len, size_t m
     if (buf == NULL) {
         return PURR_FILES_BAD;
     }
-    int got = cc_read(path, 0, buf, size);               /* one read: cc_read starts from the top each time */
+    int got = read_impl(path, 0, buf, size, 0);               /* one read: cc_read starts from the top each time */
     if (got != (int)size) {
         free(buf);
         return got < 0 ? got : PURR_FILES_BAD;

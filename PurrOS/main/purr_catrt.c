@@ -7,6 +7,7 @@
  */
 #include "esp_attr.h"
 #include "purr_catrt.h"
+#include "purr_userptr.h"
 #include "purr_battery.h"
 
 #include <stdio.h>
@@ -86,6 +87,8 @@ typedef struct {
     TimerHandle_t timer[MAX_TIMERS];
     char line[96];
     int linelen;
+    purr_up_set_t up;             /* the memory the app owns: image (two views) and task stack, for purr_catrt_ptr_ok */
+    uint8_t up_refused;           /* refusals logged (one line per app, then silent) */
 } rtdev_t;
 
 static rtdev_t s_dev[PURR_RT_MAX_APPS];
@@ -195,6 +198,40 @@ int purr_catrt_event_next(uint32_t *cursor, char *line, size_t cap)
     snprintf(line, cap, "%s", s_ring[*cursor % EVENT_RING]);
     (*cursor)++;
     return 1;
+}
+
+static rtdev_t *cur_dev(void);
+
+int purr_catrt_ptr_ok(const void *p, size_t len, int write)
+{
+    rtdev_t *d = cur_dev();
+    if (d == NULL) {
+        return 1;                                 /* not an app task: the kernel itself */
+    }
+    if (purr_up_ok(&d->up, p, len, write ? PURR_UP_W : PURR_UP_R)) {
+        return 1;
+    }
+    if (!d->up_refused) {
+        d->up_refused = 1;
+        ESP_LOGW(TAG, "%s: a catcall refused a buffer outside the app's memory (%p, %u bytes)", d->name, p, (unsigned)len);
+    }
+    return 0;
+}
+
+int purr_catrt_str_ok(const char *s, size_t max)
+{
+    rtdev_t *d = cur_dev();
+    if (d == NULL) {
+        return 1;
+    }
+    if (purr_up_str_ok(&d->up, s, max)) {
+        return 1;
+    }
+    if (!d->up_refused) {
+        d->up_refused = 1;
+        ESP_LOGW(TAG, "%s: a catcall refused a string outside the app's memory (%p)", d->name, (const void *)s);
+    }
+    return 0;
 }
 
 static rtdev_t *cur_dev(void)
@@ -447,6 +484,17 @@ static int host_load(void *ctx, const char *name, purr_rt_app_t *out)
     d->in_use = 1;
     d->handle = handle;
     snprintf(d->name, sizeof(d->name), "%s", name);
+    purr_up_init(&d->up);
+    if (s_plat->image) {
+        void *dv = NULL, *cv = NULL;
+        size_t il = 0;
+        if (s_plat->image(handle, &dv, &cv, &il) == 0 && il != 0) {
+            purr_up_add(&d->up, dv, il, PURR_UP_R | PURR_UP_W);
+            if (cv != NULL && cv != dv) {
+                purr_up_add(&d->up, cv, il, PURR_UP_R | PURR_UP_W);
+            }
+        }
+    }
 
     memset(out, 0, sizeof(*out));
     out->table = &d->t2;
@@ -583,6 +631,10 @@ static void app_task(void *arg)
 {
     rtdev_t *d = arg;
     app_msg_t m;
+    {
+        uint8_t *lo = (uint8_t *)pxTaskGetStackStart(xTaskGetCurrentTaskHandle());
+        purr_up_add(&d->up, lo, d->task_in_fast || !d->ext_stack ? APP_STACK_BYTES : APP_STACK_EXT_BYTES, PURR_UP_R | PURR_UP_W);
+    }
     for (;;) {
         if (xQueueReceive(d->q, &m, portMAX_DELAY) != pdTRUE) {
             continue;
@@ -719,7 +771,7 @@ static void con_flush_line(rtdev_t *d)
 static void cc_write(const char *buf, size_t len)
 {
     rtdev_t *d = cur_dev();
-    if (d == NULL || buf == NULL) {
+    if (d == NULL || buf == NULL || !purr_catrt_ptr_ok(buf, len, 0)) {
         return;
     }
     /* The foreground app writes to the terminal; everything an app prints also goes to the
@@ -738,7 +790,7 @@ static void cc_write(const char *buf, size_t len)
 
 static void cc_print(const char *s)
 {
-    if (s) {
+    if (s && purr_catrt_str_ok(s, 4096)) {
         cc_write(s, strlen(s));
     }
 }
@@ -759,7 +811,7 @@ static const purr_cc_console_t s_cc_console = {
 static int cc_app_info(purr_app_info_t *out)
 {
     rtdev_t *d = cur_dev();
-    if (d == NULL || out == NULL) {
+    if (d == NULL || out == NULL || !purr_catrt_ptr_ok(out, sizeof(*out), 1)) {
         return -1;
     }
     const purr_rt_inst_t *in = purr_rt_get(&s_rt, d->id);
@@ -799,7 +851,7 @@ static int cc_request_focus(void)
 static int cc_post_self(const char *name, const char *data)
 {
     rtdev_t *d = cur_dev();
-    if (d == NULL || name == NULL) {
+    if (d == NULL || name == NULL || !purr_catrt_str_ok(name, 64) || (data != NULL && !purr_catrt_str_ok(data, 128))) {
         return -1;
     }
     post_async(R_POST, name, data, d->id);

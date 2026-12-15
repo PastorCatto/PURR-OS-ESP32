@@ -5773,6 +5773,7 @@ static int kernel_table_app_run(purr_cli_t *cli, const char *name)
 typedef struct {
     uint8_t *databuf;
     void *exec_ptr;
+    size_t len;                       /* the size of the image's pages (what the allocator gave), for the pointer rule */
 } catrt_loaded_t;
 
 static int catrt_try_load(const char *path, const purr_app_table_t **table, void **handle)
@@ -5807,6 +5808,7 @@ static int catrt_try_load(const char *path, const purr_app_table_t **table, void
     }
     l->databuf = databuf;
     l->exec_ptr = exec_ptr;
+    l->len = heap_caps_get_allocated_size(databuf);
     *table = t;
     *handle = l;
     return 0;
@@ -5839,6 +5841,18 @@ static int catrt_platform_load(const char *name, const purr_app_table_t **table,
     }
     snprintf(path, sizeof(path), "/apps/%s/package.cat", name);
     return catrt_try_load(path, table, handle);
+}
+
+static int catrt_platform_image(void *handle, void **data, void **code, size_t *len)
+{
+    const catrt_loaded_t *l = handle;
+    if (l == NULL) {
+        return -1;
+    }
+    *data = l->databuf;
+    *code = l->exec_ptr;
+    *len = l->len;
+    return 0;
 }
 
 static void catrt_platform_unload(void *handle)
@@ -5925,6 +5939,7 @@ void purr_catrt_setup(purr_cli_t *cli)
     }
     static const purr_catrt_platform_t plat = {
         .load = catrt_platform_load,
+        .image = catrt_platform_image,
         .unload = catrt_platform_unload,
         .save_state = catrt_save_state,
         .load_state = catrt_load_state,
