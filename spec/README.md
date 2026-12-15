@@ -1,0 +1,15 @@
+# spec/: the contracts other programs read
+
+*Current as of the 1.2 work (2026-12-14).*
+
+Everything that leaves the device or the repository and is read by another program (the SDK, purrstrap, the companion app) is written down here, with test vectors, so two implementations cannot drift apart (plan1.md, "1.2 design" D6).
+
+| Contract | Where | Version | Status |
+|---|---|---|---|
+| Board file (`sdk/boards/<id>.toml`) | [board/README.md](board/README.md) | `schema_version` 1 | built: `tools/board/boardgen.py`, tests in `tools/board/test_boardgen.py` |
+| Release manifest (`release.json`) | planned | - | design only (plan1.md D6) |
+| Repository index | `docs/14-store-and-repositories.md` | - | exists; schema file to come |
+| App package | planned | - | design only (plan1.md D13) |
+| Toolchain pin (`toolchain.toml`) | planned | - | design only (plan1.md D10) |
+
+Rules: a contract carries its version; changes are additive inside a major version; a reader refuses a higher major version and says what to update; every change that breaks a vector bumps the version.

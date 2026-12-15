@@ -1,0 +1,21 @@
+# Heltec WiFi LoRa 32 V3 (ESP32-S3, 8 MB flash, no PSRAM, SX1262, OLED): a remote-managed mesh node. Device data is still in PurrOS/components/kernel/boards/heltec_v3.c.
+
+[board]
+id = "heltec_v3"
+name = "Heltec WiFi LoRa 32 V3"
+chip = "esp32s3"
+device_data = "kernel"          # the pins, buses and parts are still in PurrOS/components/kernel/boards/heltec_v3.c; remove this line when they move here
+flash_mb = 8
+psram_mb = 0
+
+[memory]
+psram_mode = "none"
+
+[flash]
+table = "heltec_v3.csv"
+
+[capabilities]
+list = ["node_session", "lora"]
+
+[sdkconfig]
+extra = ["CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4", "CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=6", "CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=6", "CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n", "CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n", "CONFIG_ESP_WIFI_MGMT_SBUF_NUM=12", "CONFIG_ESP_TASK_WDT_TIMEOUT_S=15"]

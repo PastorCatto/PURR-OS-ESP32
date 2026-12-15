@@ -1,0 +1,25 @@
+# Waveshare ESP32-S3-ePaper-1.54 (8 MB flash, 8 MB PSRAM, 1.54 inch e-paper, two buttons). Device data is still in PurrOS/components/kernel/boards/waveshare154.c.
+
+[board]
+id = "waveshare154"
+name = "Waveshare ESP32-S3-ePaper-1.54"
+chip = "esp32s3"
+device_data = "kernel"          # the pins, buses and parts are still in PurrOS/components/kernel/boards/waveshare154.c; remove this line when they move here
+flash_mb = 8
+psram_mb = 8
+
+[memory]
+psram_mode = "oct"
+psram_speed_mhz = 80
+mbedtls_external = true
+malloc_always_internal = 4096
+bss_external = true
+
+[flash]
+table = "waveshare154.csv"
+
+[capabilities]
+list = ["epaper", "epaper_fast"]
+
+[sdkconfig]
+extra = ["CONFIG_PURR_EPD_FAST=y", "CONFIG_SSD1681_EXPERIMENTAL_INTERRUPT_FRAME_TX=y"]

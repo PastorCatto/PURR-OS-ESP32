@@ -1,0 +1,29 @@
+# LilyGO T-Deck (ESP32-S3, 16 MB flash, 8 MB PSRAM). Device data (pins, buses, parts) is still in PurrOS/components/kernel/boards/tdeck.c; it moves
+# into this file when the kit is rebuilt (plan1.md, "1.2 design" D4). What is here already drives the build: flash, memory, partitions, the UI and the capabilities.
+
+[board]
+id = "tdeck"
+name = "LilyGO T-Deck"
+chip = "esp32s3"
+device_data = "kernel"          # the pins, buses and parts are still in PurrOS/components/kernel/boards/tdeck.c; remove this line when they move here
+flash_mb = 16
+psram_mb = 8
+
+[memory]
+psram_mode = "oct"             # oct, quad or none; the module's PSRAM bus
+psram_speed_mhz = 80
+mbedtls_external = true        # mbedTLS buffers in PSRAM
+malloc_always_internal = 4096  # allocations under this size stay in internal RAM
+bss_external = true            # .bss may live in PSRAM
+
+[flash]
+table = "tdeck.csv"       # a file in PurrOS/partitions/ (named shared layouts come with the generator's second step)
+
+[ui]
+default_mode = "android"       # the shell planted in /ui/mode.conf on first boot
+shell = "none"                 # the shell compiled in as the official one: ipod, type, wheel or none
+fonts = [12, 16, 20, 28, 40]   # the Montserrat sizes LVGL is built with
+lvgl_clib_malloc = true        # LVGL takes its memory from the system heap
+
+[capabilities]
+list = ["color_lcd", "touch", "keyboard", "trackball", "lora", "sd"]
