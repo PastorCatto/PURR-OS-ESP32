@@ -130,3 +130,7 @@ Plan references: [plan2.md](../plan2.md) (display and driver bus), [plan8.md](..
 ## The driver partition and updates (2026-11-21)
 
 The drivers a board cannot start without live in the raw `drivers` partition (flash map v3, ten 8 KB slots, [Drivers/SPEC.md](../Drivers/SPEC.md) section 4a). A release lists them as the `drivers` component, which is installed **after** the kernel: the kernel serves every driver built for a bus ABI from `PURR_DRIVER_BUS_ABI_MIN` (4) up to its own version, so drivers already on a device work with every later kernel, while a driver built for a newer table than the kernel running is skipped (with a line in the log) and the older ones still load. The floor is never raised; a test fails the build if it is. `netinstall drivers` installs the component by hand, and Settings > Updates names it when the partition differs from the release's.
+
+## Pins a driver may not drive (1.2, 2026-12-15)
+
+A driver is signed code but runs with the kernel's rights, so the kernel's bus table refuses pins that would hurt the machine: `purr_pin_drivable(pin)` says no to a negative or out-of-range number, to the flash and PSRAM lines (on a board with octal PSRAM, GPIO 33 to 37 too) and to the USB pins. `gpio_set_output`, `gpio_set_input_pullup`, `gpio_get`, `gpio_write` and `i2c_add_device` ask it before they touch the IDF; a refusal is logged ("refused") and returns an error to the driver. Per-driver ownership of pins (a driver may use only the pins its board entry names) is designed in [plan1.md](../plan1.md) (D14) and not built.

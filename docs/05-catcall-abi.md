@@ -135,6 +135,10 @@ A constraint that surprises people: **callbacks must return quickly.** The `on_c
 | `apps` shows "broken: tomllib" | Python older than 3.11 | Use Python 3.11 or newer |
 | Permission asked in `on_create` is refused | The starting app was counted as background | Fixed 2026-11-01; UI apps starting up count as foreground |
 
+## The pointer rule (1.2, 2026-12-15)
+
+The chip has no memory protection unit: an app and the kernel share one address space, so the catcall boundary is the only wall. Every catcall that takes a string or a buffer from an app asks `purr_catrt_ptr_ok` or `purr_catrt_str_ok` first (`purr_catrt.h`). The answer comes from `purr_userptr` (a small set of ranges per app, read and write modes, host-tested): the app's image (its data and code views) and its task stack. A pointer outside that set, a length that wraps past the end of the address space, a write into a read-only range, or a string with no end inside the app's memory is refused; the call returns its usual "bad argument" and one line is logged for the app ("a catcall refused a buffer outside the app's memory"). The rule covers `console`, `app`, `settings`, `storage`, `files`, `ui`, `devices`, `messaging`, `link`, `radio`, `media`, `game`, `event` and the Store catcall; `power` takes no pointers. A caller that is not an app task (the kernel calling its own table) is let through. What is not covered: a pointer the kernel gave the app and the app hands back as an opaque handle (the handle is looked up, not dereferenced), and buffers a catcall grants an app that lie outside its image (none exist today; when one does, it is added to the set with `purr_up_add`).
+
 ## What is not finished
 
 - **SDK side of the runtime** is tracked in [plan5.md](../plan5.md) (it absorbed plan6 phase D). The mini-library (`printf`, strings, containers), privilege enforcement, and four more templates in [AppSDK/SPEC.md](../AppSDK/SPEC.md) are not built; the one template is the v1 stub.

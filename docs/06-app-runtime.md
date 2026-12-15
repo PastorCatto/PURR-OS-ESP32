@@ -147,3 +147,7 @@ Host tests for the manager, permissions and app manager (seconds): `cd PurrOS/co
 - **Plan and code differ** on the app stack rule (see above), and the older [AppManager/SPEC.md](../AppManager/SPEC.md) still describes a separate `apps` partition and a 1 MB area; apps live on `root` now.
 
 Plan references: [plan6.md](../plan6.md) (runtime design), [plan5.md](../plan5.md) (SDK and lifecycle), [plan10.md](../plan10.md) (power and wake alarms), [plan8.md](../plan8.md) (the Store installs).
+
+## Updates keep the last version (1.2, 2026-12-15)
+
+An install is a transaction (stage in `<name>.tmp`, check the staged copy's hash, park the old version, rename the new one in; a cut at any step is repaired at the next boot by `purr_appmgr_recover`). Since 1.2 the version an update replaces is parked as `<name>.prev` (one only; the next update replaces it) instead of being deleted. `purr_appmgr_rollback` swaps the kept version and the current one in three renames, so the rollback can itself be undone; the kept package is verified again by the rules of an install (a damaged package, another app's package or a revoked key is refused). Nothing calls it from a command or a screen yet: that is the next step in [plan1.md](../plan1.md) (D13). Host test: `run.py appmgr`.
