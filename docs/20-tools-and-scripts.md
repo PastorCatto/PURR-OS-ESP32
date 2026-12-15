@@ -10,6 +10,13 @@
 - Documentation checks: `python3 tools/docs/check_links.py` and `python3 tools/docs/count_words.py docs`.
 - Do not run firmware builds, the emulator or anything that signs unless the owner asked.
 
+## 1.2 additions (2026-12-14)
+
+- `tools/board/boardgen.py` (and `test_boardgen.py`): the board file generator, [chapter 19](19-boards.md).
+- `tools/check_commands.py`: lists the shell's built-in commands, their handlers and whether each checks for an administrator.
+- `tools/check_catcalls.py`: compares `spec/catcalls.toml` with the catcalls the code hands out and the permissions each file uses.
+- The test suites leave temporary folders: run them with `TMPDIR` on a disk with room.
+
 ## What it is for
 
 These scripts exist so that working knowledge lives in the repository and not in a session. The VM scripts say so directly: they "live in the repo (not in a session scratchpad) so a wiped `/tmp` cannot lose them" ([tools/vm/README.md](../tools/vm/README.md)).

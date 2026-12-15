@@ -10,6 +10,12 @@
 - Devices that "Find hardware" discovers are saved to `/etc/board.conf` and bound to drivers at boot.
 - Specs: [Boards/SPEC.md](../Boards/SPEC.md) (draft 0.1) and [sdk/docs/03-boards.md](../sdk/docs/03-boards.md).
 
+## 1.2: one file per board (work in progress)
+
+*Added 2026-12-14; the rest of this chapter still describes 1.1 and is rewritten when the restructure finishes (plan1.md, "1.2 design").*
+
+The goal is that a board is **one file**. Today `sdk/boards/<id>.toml` exists for all five firmware boards and carries, besides the device data of the older boards, the sections the build needs: `[memory]`, `[flash]` (the partition table), `[ui]`, `[capabilities]`, `[bootloader]` and `[sdkconfig]`. `python3 tools/board/boardgen.py build sdk/boards/<id>.toml --out DIR` writes the firmware's and the bootloader's `sdkconfig.board.<id>`, `purr_caps.h` (`PURR_CAP_*`) and `board.cmake`; its tests prove the generated options equal the hand-written files. The build does not use the generated files yet and the C code still tests the Kconfig board options. See [spec/board/README.md](../spec/board/README.md).
+
 ## What it is for
 
 The rule is plug and play: adding a board should mean adding data, not changing other code. A driver never hard-codes a pin; it reads its pins from the board table ([PurrOS/components/kernel/SPEC.md](../PurrOS/components/kernel/SPEC.md) section 2, the origin of the rule). The owner's goal for the T-Deck Plus is "100 percent supported": every part with a driver a person can read and rebuild ([sdk/DESIGN.md](../sdk/DESIGN.md)).
