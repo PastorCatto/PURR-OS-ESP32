@@ -174,6 +174,21 @@ static void test_pin_none_never_conflicts(void)
     CHECK(purr_pins_owner(PURR_PIN_NONE) == NULL);
 }
 
+static void test_pins_a_driver_may_not_drive(void)
+{
+    CHECK_EQ(purr_pin_drivable(-1), 0);                               /* "no such pin" */
+    CHECK_EQ(purr_pin_drivable(49), 0);
+    CHECK_EQ(purr_pin_drivable(19), 0);                               /* USB */
+    CHECK_EQ(purr_pin_drivable(20), 0);
+    CHECK_EQ(purr_pin_drivable(26), 0);                               /* flash */
+    CHECK_EQ(purr_pin_drivable(32), 0);
+    CHECK_EQ(purr_pin_drivable(36), 0);                               /* octal PSRAM (a host build counts as octal) */
+    int ok[] = {0, 1, 8, 10, 11, 12, 18, 21, 38, 40, 41, 42, 45, 46, 47, 48};     /* every pin the T-Deck Plus, Playtime and Waveshare boards use, and the strapping pins */
+    for (unsigned i = 0; i < sizeof(ok) / sizeof(ok[0]); i++) {
+        CHECK_EQ(purr_pin_drivable(ok[i]), 1);
+    }
+}
+
 static void test_same_owner_can_reclaim_its_own_pin(void)
 {
     /* A device with the same pin listed twice (or re-bound) is not a self-conflict. */
@@ -575,6 +590,7 @@ int main(void)
     test_probe_failure_is_recorded_and_isolated();
     test_pin_conflict_stops_that_device_only();
     test_pin_none_never_conflicts();
+    test_pins_a_driver_may_not_drive();
     test_same_owner_can_reclaim_its_own_pin();
     test_priority_is_just_recorded();
     test_rebind_resets_previous_state();

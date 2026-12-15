@@ -35,8 +35,26 @@
 
 static const char *TAG = "kernel";
 
+/* A driver reaches pins only through the bus table below, and a pin that is a flash, PSRAM or USB line (or does not exist) is refused there (purr_pin_drivable). -1 means "this
+ * part has no such pin" and is skipped without a word, as before; anything else refused is logged once per pin. */
+static uint64_t s_refused_logged;
+static int pin_ok(int pin)
+{
+    if (purr_pin_drivable(pin)) {
+        return 1;
+    }
+    if (pin >= 0 && pin < 64 && !(s_refused_logged & (1ULL << pin))) {
+        s_refused_logged |= 1ULL << pin;
+        ESP_LOGW("kernel", "a driver asked for pin %d, which is a flash, PSRAM or USB line or not on this chip: refused", pin);
+    }
+    return 0;
+}
+
 static void pin_out(int pin, int level)
 {
+    if (!pin_ok(pin)) {
+        return;
+    }
     gpio_config_t io = {.pin_bit_mask = 1ULL << pin, .mode = GPIO_MODE_OUTPUT};
     gpio_config(&io);
     gpio_set_level((gpio_num_t)pin, level);
@@ -44,6 +62,9 @@ static void pin_out(int pin, int level)
 
 static void pin_in_pullup(int pin)
 {
+    if (!pin_ok(pin)) {
+        return;
+    }
     gpio_config_t io = {.pin_bit_mask = 1ULL << pin, .mode = GPIO_MODE_INPUT,
                         .pull_up_en = GPIO_PULLUP_ENABLE};
     gpio_config(&io);
@@ -268,6 +289,9 @@ static int bus_spi_transfer(uint32_t handle, const uint8_t *tx, uint8_t *rx, siz
 
 static uint32_t bus_i2c_add_device(int port, int sda_pin, int scl_pin, uint16_t addr, int clock_hz)
 {
+    if (!pin_ok(sda_pin) || !pin_ok(scl_pin)) {
+        return 0;
+    }
     i2c_master_bus_handle_t bus_h;
     if (shared_i2c_bus(port, sda_pin, scl_pin, &bus_h) != ESP_OK) {
         return 0;
@@ -397,8 +421,8 @@ static void bus_i2c_remove_device(uint32_t handle)
 
 static void bus_gpio_set_output(int pin, int level) { pin_out(pin, level); }
 static void bus_gpio_set_input_pullup(int pin) { pin_in_pullup(pin); }
-static int bus_gpio_get(int pin) { return gpio_get_level((gpio_num_t)pin); }
-static void bus_gpio_write(int pin, int level) { gpio_set_level((gpio_num_t)pin, level); }
+static int bus_gpio_get(int pin) { return pin_ok(pin) ? gpio_get_level((gpio_num_t)pin) : 0; }
+static void bus_gpio_write(int pin, int level) { if (pin_ok(pin)) { gpio_set_level((gpio_num_t)pin, level); } }
 static void bus_delay_ms(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
 static uint64_t bus_now_us(void) { return (uint64_t)esp_timer_get_time(); }
 

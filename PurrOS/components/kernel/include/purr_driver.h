@@ -70,6 +70,9 @@ typedef enum {
 
 /* ---------------------------------------------------------------- pin registry */
 
+/* 1 if a driver may drive `pin` at all (it exists on the chip and is not a flash, PSRAM or USB line), else 0. The bus table's gpio and i2c entries refuse any other pin. */
+int purr_pin_drivable(int pin);
+
 /* Claims `pin` for `owner`. 0 on success. On conflict, returns nonzero and leaves the
  * existing claim untouched -- purr_pins_owner(pin) says who already has it. Claiming
  * PURR_PIN_NONE always succeeds and claims nothing (a device with no pin in that slot). */

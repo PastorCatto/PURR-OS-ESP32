@@ -14,6 +14,27 @@ static int valid_pin(int pin)
     return pin >= 0 && pin < PIN_SLOTS;
 }
 
+/* Pins no driver may ever drive: the chip's flash lines, the USB pair, the pins that do not exist, and (when the board's PSRAM is octal) the lines the PSRAM uses. A driver is signed
+ * code but it runs with the kernel's rights, and a write to a flash pin does not fail politely. The same masks as the scan's (coreos purr_hwscan.c, purr_hw_reserved_hard_s3), with one
+ * difference found in review: on an ESP32-S3 without octal PSRAM (the Heltec V3's S3FN8) pins 33 to 37 are free and the board uses them (Vext 36, LED 35, battery divider 37), so they
+ * are refused only when CONFIG_SPIRAM_MODE_OCT is set. The ESP32 (CYD) loses its flash pins 6 to 11. A host test build has no sdkconfig and counts as octal. */
+int purr_pin_drivable(int pin)
+{
+#if defined(CONFIG_IDF_TARGET_ESP32)
+    return pin >= 0 && pin <= 39 && !(pin >= 6 && pin <= 11) && pin != 24 && !(pin >= 28 && pin <= 31);
+#else
+    if (pin < 0 || pin > 48 || pin == 19 || pin == 20 || (pin >= 22 && pin <= 32)) {
+        return 0;
+    }
+#if defined(CONFIG_SPIRAM_MODE_OCT) || !defined(CONFIG_IDF_TARGET_ESP32S3)
+    if (pin >= 33 && pin <= 37) {
+        return 0;
+    }
+#endif
+    return 1;
+#endif
+}
+
 int purr_pins_claim(int pin, const char *owner)
 {
     if (pin == PURR_PIN_NONE) {
