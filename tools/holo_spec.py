@@ -113,6 +113,55 @@ DATA = [
   ("config_tabTransitionDuration", "250", "ms"), ("config_folderAnimDuration", "120", "ms"), ("config_dropAnimMinDuration", "100", "ms"),
   ("config_dropAnimMaxDuration", "500", "ms"), ("config_dragFadeOutDuration", "250", "ms"),
  ]),
+ ("frameworks/base", "core/res/res/values/config.xml", [
+  ("config_shortAnimTime", "200", "ms"), ("config_mediumAnimTime", "400", "ms"), ("config_longAnimTime", "500", "ms"),
+  ("config_activityShortDur", "150", "ms, dialog fade"), ("config_activityDefaultDur", "220", "ms, dialog scale"),
+ ]),
+ ("frameworks/base", "core/res/res/anim/activity_open_enter.xml", [
+  ("open: alpha 0 to 1 in 300 ms~", r'fromAlpha="0\.0"\s+android:toAlpha="1\.0".*?android:duration="300"', "an app opens: fades in"),
+  ("open: scale .8 to 1 in 300 ms~", r'fromXScale="\.8"\s+android:toXScale="1\.0".*?android:duration="300"', "an app opens: grows from 80%"),
+ ]),
+ ("frameworks/base", "core/res/res/anim/activity_close_exit.xml", [
+  ("close: alpha 1 to 0 in 300 ms~", r'fromAlpha="1\.0"\s+android:toAlpha="0\.0".*?android:duration="300"', "an app closes: fades out"),
+  ("close: scale 1 to .8 in 300 ms~", r'fromXScale="1\.0"\s+android:toXScale="\.8".*?android:duration="300"', "an app closes: shrinks to 80%"),
+ ]),
+ ("frameworks/base", "core/res/res/anim/dialog_enter.xml", [
+  ("dialog: scale .9 to 1 over the default activity time~", r'fromXScale="0\.9"\s+android:toXScale="1\.0".*?config_activityDefaultDur', "a dialog appears: 90% to 100%, 220 ms"),
+  ("dialog: alpha over the short activity time~", r'fromAlpha="0\.0"\s+android:toAlpha="1\.0".*?config_activityShortDur', "a dialog appears: fades in, 150 ms"),
+ ]),
+ ("frameworks/base", "core/res/res/anim/lock_screen_exit.xml", [
+  ("lock exit: scale 1 to 1.10 over the short time~", r'fromXScale="1\.0"\s+android:toXScale="1\.10".*?config_shortAnimTime', "unlocking: the lock screen grows 10% and fades, 200 ms"),
+ ]),
+ ("frameworks/base", "core/res/res/anim/toast_enter.xml", [
+  ("toast: alpha over the long time~", r'fromAlpha="0\.0"\s+android:toAlpha="1\.0".*?config_longAnimTime', "a toast fades in, 500 ms"),
+ ]),
+ ("frameworks/base", "packages/SystemUI/res/values/styles.xml", [
+  ("TextAppearance.StatusBar.Clock~", r'name="TextAppearance\.StatusBar\.Clock".*?<item name="android:textSize">16dp', "the status bar clock"),
+  ("TextAppearance.StatusBar.Expanded.Clock~", r'name="TextAppearance\.StatusBar\.Expanded\.Clock">\s*<item name="android:textSize">32dp', "the large clock in the shade"),
+  ("TextAppearance.StatusBar.Expanded.Date~", r'name="TextAppearance\.StatusBar\.Expanded\.Date">\s*<item name="android:textSize">12dp', "the date in the shade"),
+  ("TextAppearance.QuickSettings.TileView~", r'name="TextAppearance\.QuickSettings\.TileView">\s*<item name="android:textSize">12dp', "a quick settings tile label"),
+  ("TextAppearance.QuickSettings.Clock~", r'name="TextAppearance\.QuickSettings\.Clock".*?<item name="android:textSize">20dp', "the clock tile"),
+  ("TextAppearance.QuickSettings.Date~", r'name="TextAppearance\.QuickSettings\.Date".*?<item name="android:textSize">14dp', "the date tile"),
+ ]),
+ ("frameworks/base", "packages/Keyguard/res/values/dimens.xml", [
+  ("keyguard_lockscreen_outerring_diameter", "270dp", "the glow ring (slide to unlock)"), ("glowpadview_target_placement_radius", "135dip", ""),
+  ("glowpadview_inner_radius", "15dip", ""), ("kg_status_clock_font_size", "75dp", "the lock screen clock"),
+  ("kg_status_line_font_size", "12dp", "the line under it"), ("kg_pin_key_height", "60dp", "a PIN key"),
+  ("keyguard_security_width", "320dp", "the PIN / password area"), ("keyguard_security_height", "400dp", ""),
+  ("keyguard_avatar_size", "66dp", ""), ("kg_edge_swipe_region_size", "24dp", "swipe from the edge"),
+  ("widget_big_font_size", "80dp", ""), ("big_font_size", "120dp", ""),
+ ]),
+ ("frameworks/base", "packages/Keyguard/res/values/colors.xml", [
+  ("clock_white", "#ffffffff", "lock screen clock"), ("clock_gray", "#80ffffff", ""), ("keyguard_avatar_frame_pressed_color", "#ff35b5e5", ""),
+ ]),
+ ("Launcher3", "src/com/android/launcher3/DynamicGrid.java", [
+  ("grid: DEFAULT_ICON_SIZE_DP~", r'DEFAULT_ICON_SIZE_DP = 60;', "the base app icon size (dp) used by the phone profiles"),
+  ("grid: Nexus 4 335x567 4x4 icon 60 text 13 hotseat 5 icon 56~", r'"Nexus 4",\s*335, 567,\s*4, 4,\s*DEFAULT_ICON_SIZE_DP, 13, \(hasAA \? 5 : 5\), 56', "profile"),
+  ("grid: Nexus S 296x491.33 4x4 icon 48 text 13 hotseat 5 icon 48~", r'"Nexus S",\s*296, 491\.33f,\s*4, 4,\s*48, 13, \(hasAA \? 5 : 5\), 48', "profile"),
+  ("grid: Stubby 255x450 3x4 icon 48 text 13 hotseat 5 icon 48~", r'"Stubby",\s*255, 450,\s*3, 4,\s*48, 13, \(hasAA \? 5 : 5\), 48', "profile"),
+  ("grid: Large Phone 406x694 5x5 icon 64 text 14.4 hotseat 5 icon 56~", r'"Large Phone",\s*406, 694,\s*5, 5,\s*64,\s*14\.4f,\s*5,\s*56', "profile"),
+  ("grid: Nexus 7 575x904 5x6 icon 72 text 14.4 hotseat 7 icon 60~", r'"Nexus 7",\s*575, 904,\s*5, 6,\s*72,\s*14\.4f,\s*7,\s*60', "profile"),
+ ]),
 ]
 
 def fetch(src, path):
@@ -146,11 +195,18 @@ Tag `%s`. `dp` is Android's density-independent pixel; our design unit is the sa
 
 """
 TAIL = """
-## Not read yet / to find
-- **Where the home grid and dock sizes come from:** in 4.4 they are computed in code (`Launcher3` `DeviceProfile.java`: cell and hotseat sizes per device), not in the XML above, which only has margins, durations and limits. To read next, with the layouts `launcher.xml`, `workspace_screen.xml`, `hotseat.xml`.
-- **SystemUI layouts:** `status_bar.xml`, `status_bar_expanded.xml`, `quick_settings_*`, the recents layouts, the navigation bar's key layout and icons; the lock screen; the Holo control metrics that are only in drawables (switch, seekbar, spinner, button 9-patches: their pixel sizes are in the images, which we do not copy: measured on the real thing or read from the 9-patch headers).
-- **Text weights and the font:** `system_fonts.xml` at this tag lists `sans-serif` first with `Roboto-Regular/Bold/Italic/BoldItalic` (and `sans-serif-light` is `Roboto-Light`); Holo text sizes are the three `TextAppearance` sizes above plus the action bar and notification sizes.
-- **The boot animation** (timing and frames), the Holo transitions (durations of window and activity animations), the sounds.
+## Layout facts read from code and layouts (not value tables)
+- **Home grid (`DeviceProfile.java`, `DynamicGrid.java`):** the grid is not in XML. A table of profiles (minimum width dp, minimum height dp, rows, columns, icon dp, label sp, hotseat count, hotseat icon dp) is interpolated by inverse-distance weighting for the real screen. Formulas: `hotseatBarHeight = iconSize + 4*edgeMargin`; `cellHeight = iconSize + iconDrawablePadding + label text height`; `searchBarSpace = searchBarHeight + topOffset` with the top offset 2x the edge margin (4x on tablets). The profiles checked above are a sample; the full table is in `DynamicGrid.java` (eleven rows, from "Super Short Stubby" 255x300 dp, 2x3 cells, to the 20-inch tablet 1527x2527 dp, 7x7).
+- **Launcher3 layout (`launcher.xml`):** a `DragLayer` holds the `Workspace`, the hotseat, the page indicator, the search/drop-target bar and the apps pane (`AppsCustomizeTabHost`: a tab strip over a paged grid). Icon labels are `sans-serif-condensed`, white with a 2 px shadow `#B0000000`; the drawer pane is `#80FFFFFF`.
+- **SystemUI layouts:** status bar side padding 6 dip, notification icons left, system icons right, battery 10.5x16 dp, clock 16 dp; navigation bar keys back, home, recents at 80 dip each (menu key 40 dip), in landscape the bar is vertical (42 dp wide) with the same keys; shade header 48 dp with 50 dp clear and settings buttons; Recents card 164x145 dp beside an 88 dip label column.
+- **Lock screen (`packages/Keyguard`):** a glow ring 270 dp for slide-to-unlock, a 75 dp clock, a 12 dp status line, PIN keys 60 dp high in a 320x400 dp area, and a 24 dp edge swipe region.
+- **Boot animation (`cmds/bootanimation/BootAnimation.cpp`, `android()`):** black background; the picture `android-logo-shine` is drawn twice side by side and scrolled horizontally through the picture `android-logo-mask` (centred), offset `(1 - frac(t)) * shineWidth` with `t = 4 * elapsed_16.667ms_units / shineWidth`, one frame about every 83 ms (12 fps). We draw our own mask and shine; we do not copy the two pictures, and the Android name and robot are not used.
+- **Sounds (`data/sounds`):** ogg/wav folders `effects` (Dock, Lock, Unlock, KeypressStandard, camera_click, LowBattery and others), `notifications`, `ringtones`, `alarms`. Inventory only; ours will be original.
+
+## Not read, and why
+- **Holo control metrics that live only in drawables** (the switch, seekbar and spinner artwork, button 9-patches): pixel sizes are in images we do not copy. We take the layout minimums above (button 48x64 dip, switch min width 96 dip, seekbar 13 dip, tab 80 to 180 dip, preference rows 64 dip, icons 48 dp) and draw our own.
+- **Notification templates, number picker, keyguard layout internals:** not needed for the first shell (read when a screen needs them).
+- **Font:** `system_fonts.xml` lists `sans-serif` as Roboto Regular/Bold/Italic and `sans-serif-light` as Roboto Light; the font choice for our build is open (flash).
 - `styles_holo.xml` does not exist at this tag (404); the Holo styles are inside `styles.xml` and `themes.xml`.
 """
 
