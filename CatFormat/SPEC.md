@@ -151,3 +151,23 @@ on a board). A file over any limit is rejected before anything is allocated.
 - **Payload compression,** given that the device keeps the whole file.
 - **Manifest format.** JSON is proposed here. It has to agree with the manifest format
   decision in the SDK spec.
+
+## 12. The app-meta footer (1.2; this is what the code does today)
+
+Sections 1 to 11 describe the first design (several payloads, a JSON manifest block); what is built is the signed image header (`purr_image_header_t`, 173 bytes) followed by one module payload. This section is an addition to the built format.
+
+An app may tell the launcher two things without being loaded: its **generic icon name** (one of `spec/icons/vocabulary.toml`) and its **own picture**. Both are optional and an app without them is exactly as before.
+
+```
+[ image header, signed ]     flags bit 8 (PURR_IMGF_APP_META) = "the payload ends in a footer"
+[ payload ................ [ footer, 64 bytes ] ]     covered by payload_sha256, so by the signature
+[ picture, 6912 bytes ]      after the payload; its SHA-256 is in the footer
+```
+
+Footer (little endian): `magic "PMET"` u32, `version` u8 (1), `icon_format` u8 (0 none, 1 RGB565A8), `icon_w`, `icon_h` u8 (48 and 48 for the picture purrstrap writes; the reader accepts up to 64), `icon_offset` u32 (from the start of the file, at or after the end of the payload), `icon_size` u32 (exactly w * h * 3, at most 8192), `icon_sha256` 32 bytes, `generic` 16 bytes (lower case letters, NUL ended).
+
+- **Why a flag and not a pointer in the header:** the header is fixed at 173 bytes and the bootloader and every installed image depend on that; the flag lives in the high byte of `flags` (the low byte is the module subtype), which the header signature already covers and older readers ignore.
+- **Why the footer ends the payload:** the loader treats everything after the relocation tables as code, so the 64 bytes are loaded with the app (never run: nothing relocates into them), but the picture after the payload is never loaded with it. Putting the picture inside the payload would load 6.9 KB into PSRAM on every launch; at the start it would shift every offset the loader reads.
+- **Signing:** `purrstrap keys sign` rewrites only the header and recomputes the payload hash from the payload slice, so bytes after the payload survive it. The picture is protected through its hash in the footer.
+- **Reading (`purr_appmeta_read`):** the file may be hostile. A missing flag is not an error (an older app). A footer that is too short, has the wrong magic or version, or a name that is not lower case letters is refused; so is a picture whose size is not w * h * 3, is over 8 KB, starts inside the payload or runs past the end of the file. The picture is read and its hash checked before it is used; a bad one is ignored and the launcher falls back to the pack (plan1.md D19).
+- **Manifest:** `[display] icon = "<generic name>"` and `icon_image = "<48 x 48 PNG>"`, read by `purrstrap apps build` (`scripts/apps.py`, `lib/appmeta.py`). A wrong name or a picture that is not 48 x 48 stops the build.

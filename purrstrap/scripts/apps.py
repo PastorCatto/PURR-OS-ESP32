@@ -108,6 +108,39 @@ def _load_script(name):
     return mod
 
 
+def _app_meta(ctx, project, manifest, manifest_path):
+    """What the manifest's [display] says for the launcher (plan1.md D19, "Icons"): `icon` is one of the generic names (spec/icons/vocabulary.toml), `icon_image`
+    a 48 x 48 PNG kept in the package. Returns (generic, picture bytes or None), None when the manifest says neither (the package is then byte for byte what it was
+    before), or 1 after saying what is wrong."""
+    from lib import appmeta
+    disp = manifest.get("display", {}) if isinstance(manifest.get("display", {}), dict) else {}
+    generic, image = str(disp.get("icon", "") or ""), str(disp.get("icon_image", "") or "")
+    if not generic and not image:
+        return None
+    bad = appmeta.check_name(generic, appmeta.vocabulary(ctx.repo_root))
+    if bad:
+        ctx.error(f"{manifest_path}: [display] {bad}")
+        return 1
+    picture = None
+    if image:
+        path = image if os.path.isabs(image) else os.path.join(project, image)
+        if not os.path.isfile(path):
+            ctx.error(f"{manifest_path}: [display] icon_image {image!r}: no such file")
+            return 1
+        ua = _load_script("uiassets")
+        try:
+            w, h, channels, pixels = ua.decode_png(path)
+        except ValueError as exc:
+            ctx.error(f"{manifest_path}: [display] icon_image: {exc}")
+            return 1
+        if (w, h) != (appmeta.ICON_PX, appmeta.ICON_PX):
+            ctx.error(f"{manifest_path}: [display] icon_image is {w}x{h}; it must be exactly {appmeta.ICON_PX}x{appmeta.ICON_PX} (nothing is resampled)")
+            return 1
+        picture = ua.to_rgb565a8(w, h, channels, pixels)
+    return (generic or "app", picture)
+
+
+
 def build(ctx, project, board, out):
     manifest_path = os.path.join(project, "manifest.toml")
     if not os.path.isfile(manifest_path):
@@ -152,7 +185,10 @@ def build(ctx, project, board, out):
         sources.append(_ui_source(ctx, project))
         if sources[-1] is None:
             return 1
-    return _modules.build(ctx, board, ",".join(sources), entry, "app", name, version, out)
+    meta = _app_meta(ctx, project, manifest, manifest_path)
+    if meta == 1:
+        return 1
+    return _modules.build(ctx, board, ",".join(sources), entry, "app", name, version, out, app_meta=meta)
 
 
 SCRIPT = Script(

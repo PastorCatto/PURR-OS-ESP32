@@ -40,6 +40,9 @@ extern "C" {
 
 /* Low 8 bits of the header flags hold the subtype of a system module. */
 #define PURR_FLAGS_SUBTYPE(flags)  ((flags) & 0xFFu)
+/* The high byte of the header flags (signed with the header). PURR_IMGF_APP_META: the last PURR_APPMETA_SIZE bytes of the payload are an app-meta footer (purr_appmeta.h):
+ * the app's generic icon name and, optionally, where its own picture sits in the file after the payload. Set only on apps; every older image has the bit clear. */
+#define PURR_IMGF_APP_META         (1u << 8)
 
 #define PURR_MOD_KERNEL            1
 #define PURR_MOD_COREOS            2

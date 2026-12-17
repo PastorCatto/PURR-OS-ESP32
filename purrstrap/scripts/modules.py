@@ -16,6 +16,7 @@ import os
 import shutil
 import struct
 
+from lib import appmeta as pappmeta
 from lib import image as pimg
 from lib.model import Action, Param, Script
 
@@ -288,7 +289,7 @@ def pack_payload(entry_offset, data_relocs, code_relocs, code):
     return body
 
 
-def build(ctx, board, source, entry, kind, name, version, out):
+def build(ctx, board, source, entry, kind, name, version, out, app_meta=None):
     if board not in BOARDS:
         ctx.error(f"unknown board {board}")
         return 1
@@ -343,7 +344,11 @@ def build(ctx, board, source, entry, kind, name, version, out):
         image_type, subtype = pimg.IMG_APP, 0
     else:
         image_type, subtype = pimg.IMG_MODULE, KINDS[kind]
-    image = pimg.make_image(name, version, image_type, subtype, payload, chip_id)
+    trailer = b""
+    if app_meta is not None and kind == APP_KIND:           # (generic icon name, picture or None): the app-meta footer ends the payload, the picture follows it (lib/appmeta.py)
+        payload, trailer = pappmeta.attach(payload, pimg.HEADER_SIZE, app_meta[0], app_meta[1])
+        subtype |= pappmeta.IMGF_APP_META
+    image = pimg.make_image(name, version, image_type, subtype, payload, chip_id) + trailer
 
     dest = out or os.path.join(out_dir, f"{name}.cat")
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
