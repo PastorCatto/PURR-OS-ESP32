@@ -189,3 +189,17 @@
 
    END OF TERMS AND CONDITIONS
 
+
+------------------------------------------------------------------------------
+More pictures in this folder (see MANIFEST.toml for the source of each):
+
+ - Pictures from the Android 4.4.4 source (apps, development samples, SystemUI, Launcher3,
+   Settings): Copyright (C) The Android Open Source Project, Apache License 2.0 (above).
+ - app_terminal.png: the launcher icon of the Android Terminal Emulator project by Jack Palevich
+   (https://github.com/jackpal/Android-Terminal-Emulator, tag v1.0.60), Apache License 2.0.
+ - Android robot: app_store.png and app_terminal.png contain the Android robot. The Android robot
+   is reproduced or modified from work created and shared by Google and used according to terms
+   described in the Creative Commons 3.0 Attribution License.
+ - The Google Play / Android Market application icon is proprietary and is not used; app_store.png
+   is the Market bag drawn by the open source launcher for its "get more apps" button.
+------------------------------------------------------------------------------

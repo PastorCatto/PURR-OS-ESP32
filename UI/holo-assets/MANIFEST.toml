@@ -73,6 +73,24 @@ sha256 = "1665f4d999314491f91a823e0c180651f661e4f13bd4441aa7f06d69fd337936"
 what = "navigation key Recents"
 
 [[icon]]
+name = "nav_back_land"
+source = "frameworks/base packages/SystemUI/res/drawable-xhdpi/ic_sysbar_back_land.png"
+sha256 = "e8d81295b49e9f2f424870adcd7920a9b779a3534f0f4926e69bccdf6af9bbc1"
+what = "navigation key Back, bar at the side"
+
+[[icon]]
+name = "nav_home_land"
+source = "frameworks/base packages/SystemUI/res/drawable-xhdpi/ic_sysbar_home_land.png"
+sha256 = "a55391a2886c0039fbde080e5de913a10fae3e34459d020b8b6bc6582f9115ac"
+what = "navigation key Home, bar at the side"
+
+[[icon]]
+name = "nav_recent_land"
+source = "frameworks/base packages/SystemUI/res/drawable-xhdpi/ic_sysbar_recent_land.png"
+sha256 = "02bfa3c0c26c4aec14141f1dd007fff24318b2bf974ea819b7112c6153574ab7"
+what = "navigation key Recents, bar at the side"
+
+[[icon]]
 name = "nav_menu"
 source = "frameworks/base packages/SystemUI/res/drawable-xhdpi/ic_sysbar_menu.png"
 sha256 = "23b5b1cf78bde43e84c735d34a2c510c4d30d2bc7ba319c49be643ded9b89dba"
@@ -174,5 +192,59 @@ source = "packages/apps/Launcher3 res/drawable-xhdpi/ic_pageindicator_default.pn
 sha256 = "7b2d6363cc4040f008c156aeb31170fbb75f075e9d4412e8e5042befa2a3f25f"
 what = "home: page dot"
 
+[[icon]]
+name = "app_notes"
+source = "development samples/NotePad/res/drawable-hdpi/app_notes.png"
+sha256 = "60dfe6e59967ce1ca96fb1304772b48e4b9e7b70a42411089b6d125673a25d88"
+what = "notebook icon of the NotePad sample app (72 px); 4.4.4 has no Notes app in the open source"
+
+[[icon]]
+name = "app_music"
+source = "packages/apps/Music res/drawable-hdpi/app_music.png"
+sha256 = "213e04f992c28dc41e77b94f4acece1cfa1a59762d6d55742e9a0b0ffa2d35d0"
+what = "speaker icon of the Music app (72 px; the 4.4.4 Music app has no launcher mipmap, this is its app icon)"
+
+[[icon]]
+name = "app_files"
+source = "packages/providers/DownloadProvider ui/res/mipmap-xhdpi/ic_launcher_download.png"
+sha256 = "612089302c6be00973e9d9a084d5b7bd182201907e1e43c7edc5db046ca487d6"
+what = "the Downloads app icon (96 px): the nearest official launcher icon for a file manager"
+
+[[icon]]
+name = "app_store"
+source = "packages/apps/Launcher3 res/drawable-xhdpi/ic_launcher_market_holo.png"
+sha256 = "7b7ad10ded0bedbd2827b09441ea01c710dc3d1c17aa66c770a083136f30f74f"
+what = "the Market bag the 4.4 launcher draws for its 'get more apps' button (64 px); it contains the Android robot (CC BY 3.0)"
+
+[[icon]]
+name = "app_tools"
+source = "development apps/Development/res/mipmap-hdpi/ic_launcher_devtools.png"
+sha256 = "0189beb6625c9b63fe1f660a0a9f93fc4fd593e60ad72ecf488ec55057dee899"
+what = "the Dev Tools gear of the development apps (72 px), as in internal builds"
+
+[[icon]]
+name = "app_games"
+source = "development samples/Snake/res/drawable-hdpi/ic_launcher.png"
+sha256 = "51e6032ec48cb02150384064c055a309d87e13426c6a2a7accc2c305e3b6f7d2"
+what = "the Snake sample game's icon (72 px)"
+
+[[icon]]
+name = "app_network"
+source = "packages/apps/Settings res/drawable-xhdpi/ic_settings_wifi.png"
+sha256 = "9ad9e8b664a6a038bf0a973283460afb709e548574b4351948ef43b74f9ad94f"
+what = "Settings' Wi-Fi power-control picture (96 px)"
+
+[[icon]]
+name = "app_devices"
+source = "packages/apps/Settings res/drawable-xhdpi/ic_settings_bluetooth.png"
+sha256 = "67e20a20a453067be131ba589fb1f25108bc1493e6628d526a04fadf7878eae2"
+what = "Settings' Bluetooth power-control picture (96 px)"
+
+[[icon]]
+name = "app_terminal"
+source = "github:jackpal/Android-Terminal-Emulator@v1.0.60 res/drawable-xhdpi/ic_launcher.png"
+sha256 = "e59d05dbf64f2fa482e461c56c16e40b75aa99d80a280eab4a9ca57761be7636"
+what = "launcher icon of Android Terminal Emulator 1.0.60 (Apache 2.0, 2013; 96 px); it contains the Android robot (CC BY 3.0)"
+
 # vocabulary names with no official icon in the 4.4.4 source (ours are drawn, see plan1.md D20)
-none = ["files", "music", "store", "devices", "network", "notes", "games", "maps", "tools", "terminal"]
+none = ["maps"]

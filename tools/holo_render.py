@@ -99,9 +99,11 @@ def img(name, x, y, w, h, extra=""):
     return '<image href="%s" x="%.1f" y="%.1f" width="%.1f" height="%.1f" %s/>' % (uri(name), x, y, w, h, extra)
 
 OFFICIAL = {"messages": "app_messages", "contacts": "app_contacts", "photos": "app_photos", "camera": "app_camera", "video": "app_video",
-            "settings": "app_settings", "calculator": "app_calculator", "clock": "app_clock", "browser": "app_browser"}
+            "settings": "app_settings", "calculator": "app_calculator", "clock": "app_clock", "browser": "app_browser",
+            "notes": "app_notes", "music": "app_music", "files": "app_files", "store": "app_store", "terminal": "app_terminal", "tools": "app_tools",
+            "games": "app_games", "network": "app_network", "devices": "app_devices"}
 def app_icon(x, y, s, kind, col):
-    """an app icon: the official picture when the 4.4.4 source has one, else a tile with a plain glyph that we draw (files, music, store, devices, network, notes, games, maps, tools, terminal)."""
+    """an app icon: the official picture when the 4.4.4 source has one, else a tile with a plain glyph that we draw (maps only)."""
     if kind in OFFICIAL:
         return img(OFFICIAL[kind], x, y, s, s)
     return '<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f" fill="%s"/>' % (x + s*.08, y + s*.08, s*.84, s*.84, s*.14, col) + glyph(kind, x, y, s)
@@ -109,18 +111,34 @@ def app_icon(x, y, s, kind, col):
 def text(x, y, s, size, fill="#fff", anchor="start", weight="normal", extra=""):
     return '<text x="%.1f" y="%.1f" font-size="%.1f" fill="%s" text-anchor="%s" font-weight="%s" %s>%s</text>' % (x, y, size, fill, anchor, weight, extra, esc(s))
 
+NAV_SIDE = False
+def set_layout(side):
+    """the navigation bar at the bottom (default) or at the side (a Settings > PURR tweaks choice): moves the content rectangle."""
+    global CW, CH, B, NAV_SIDE
+    NAV_SIDE = side
+    CW, CH, B = (W - 42, H - STATUS_H, H) if side else (W, H - STATUS_H - NAV_H, H - NAV_H)
+
 def status_bar(tint=False, clock="12:30"):
-    """25 dp; icons are the official ones (signal, Wi-Fi); the battery is code-drawn in 4.4 too (10.5 x 16 dp meter)."""
-    o = '<rect x="0" y="0" width="%d" height="%d" fill="%s" fill-opacity="%s"/>' % (W, STATUS_H, BAR_TRANS, ".4" if tint else "1")
-    o += text(W - 8, 18, clock, 16, anchor="end")                       # the clock (16 dp, TextAppearance.StatusBar.Clock)
-    bx = W - 8 - 44 - 28
-    o += '<rect x="%.1f" y="5" width="10.5" height="16" rx="1" fill="none" stroke="#fff" stroke-opacity=".4"/><rect x="%.1f" y="11" width="8.5" height="9" fill="#fff"/>' % (bx + 12, bx + 13)
-    o += img("st_wifi", bx - 22, 4, 19.5, 18, "") + img("st_signal", bx - 44, 4, 19.5, 18)
+    """25 dp; the signal and Wi-Fi icons are the official ones; the battery is code-drawn in 4.4 too (a 10.5 x 16 dp meter) and sits left of the clock, with room."""
+    o = '<rect x="0" y="0" width="%d" height="%d" fill="%s" fill-opacity="%s"/>' % (CW, STATUS_H, BAR_TRANS, ".4" if tint else "1")
+    o += text(CW - 8, 18, clock, 16, anchor="end")                       # the clock, 16 dp (TextAppearance.StatusBar.Clock)
+    bx = CW - 8 - 40 - 9 - 10.5                                          # battery: 40 dp of clock, 9 dp gap
+    o += '<rect x="%.1f" y="4" width="4" height="2" fill="#fff" fill-opacity=".4"/><rect x="%.1f" y="6" width="10.5" height="15" rx="1" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.2"/>' % (bx + 3.25, bx)
+    o += '<rect x="%.1f" y="%.1f" width="8.1" height="%.1f" fill="#fff"/>' % (bx + 1.2, 6 + 1.2 + 12.6 * .18, 12.6 * .82)
+    wx = bx - 8 - 19.5
+    o += img("st_wifi", wx, 4, 19.5, 18) + img("st_signal", wx - 22, 4, 19.5, 18)
     o += '<circle cx="14" cy="12.5" r="4.5" fill="%s"/><circle cx="30" cy="12.5" r="4.5" fill="%s"/>' % (BLUE, GREEN)
     return o
 
 def nav_bar(tint=False):
-    """the 4.4 navigation bar at the bottom: 48 dp tall, Back, Home and Recents of 80 x 48 dp each (the official key pictures), centred."""
+    """the 4.4 navigation bar: at the bottom 48 dp tall with Back, Home and Recents of 80 x 48 dp (the official keys), centred; or at the side 42 dp wide with the landscape keys."""
+    if NAV_SIDE:
+        o = '<rect x="%d" y="0" width="%d" height="%d" fill="%s" fill-opacity="%s"/>' % (CW, W - CW, H, BAR_TRANS, ".4" if tint else "1")
+        kw, kh = W - CW, (W - CW) * 80 / 48.0
+        y0 = (H - 3 * kh) / 2
+        for i, n in enumerate(("nav_recent_land", "nav_home_land", "nav_back_land")):
+            o += img(n, CW, y0 + i * kh, kw, kh)
+        return o
     o = '<rect x="0" y="%d" width="%d" height="%d" fill="%s" fill-opacity="%s"/>' % (B, W, NAV_H, BAR_TRANS, ".4" if tint else "1")
     x0 = (W - 240) / 2
     for i, n in enumerate(("nav_back", "nav_home", "nav_recent")):
@@ -141,29 +159,51 @@ SCREENS = []
 def screen(title, note, body):
     SCREENS.append((title, note, body))
 
-def boot_frame(t, shine=True):
-    """Our current boot screen (bootpkg, plan3 W8): pure black, the wordmark of the OS that is starting in brushed silver with its faint reflection, a padlock below.
-    The animation is the 4.4 mechanism: a band of light scrolls through the wordmark (the mask), looping, 12 frames a second.  The wordmark here is drawn with a bold monospace face standing in for the boot font."""
-    n = int(t * 100)
-    cx, base = W / 2, 150
-    word = '<text x="%.1f" y="%d" font-size="62" font-weight="900" text-anchor="middle" font-family="\'DejaVu Sans Mono\', Consolas, monospace" letter-spacing="7">PURR OS</text>' % (cx, base)
-    silver = '<linearGradient id="sv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f4f8"/><stop offset=".48" stop-color="#cfcfd8"/><stop offset=".5" stop-color="#8d8d96"/><stop offset="1" stop-color="#e6e6ec"/></linearGradient>'
-    refl = '<linearGradient id="rf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>'
-    clip = '<clipPath id="m%d"><text x="%.1f" y="%d" font-size="62" font-weight="900" text-anchor="middle" font-family="\'DejaVu Sans Mono\', Consolas, monospace" letter-spacing="7">PURR OS</text></clipPath>' % (n, cx, base)
-    shine_w = 120; x0 = cx - 210 + (t - math.floor(t)) * 420 - shine_w / 2
-    off = 0
-    bandg = '<linearGradient id="sh%d" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' % n
-    band = ''
-    if shine:
-        band = '<g clip-path="url(#m%d)"><rect x="%.1f" y="60" width="%d" height="110" fill="url(#sh%d)"/><rect x="%.1f" y="60" width="%d" height="110" fill="url(#sh%d)"/></g>' % (n, x0 - off, shine_w, n, x0 - off + shine_w, shine_w, n)
-    lock = '<rect x="%.1f" y="228" width="14" height="10" fill="#8a8a8a"/><path d="M%.1f 228 v-4 a5 5 0 0 1 10 0 v4" fill="none" stroke="#8a8a8a" stroke-width="2"/>' % (cx - 7, cx - 5)
-    return svg('<defs>%s%s%s%s</defs><text x="%.1f" y="%d" font-size="62" font-weight="900" text-anchor="middle" font-family="\'DejaVu Sans Mono\', Consolas, monospace" letter-spacing="7" fill="url(#sv)">PURR OS</text><g transform="translate(0 %d) scale(1 -1)" opacity=".5"><text x="%.1f" y="%d" font-size="62" font-weight="900" text-anchor="middle" font-family="\'DejaVu Sans Mono\', Consolas, monospace" letter-spacing="7" fill="url(#rf)">PURR OS</text></g>%s%s' % (silver, refl, clip, bandg, cx, base, base * 2 + 6, cx, base, band, lock))
+FONT = None
+def glyphs():
+    """the real boot font: Unscii 8x8 from PurrOS/components/kernel/src/purr_font_data.c (0x20.. , one byte per row, leftmost pixel = bit 7)."""
+    global FONT
+    if FONT is None:
+        import re
+        t = open(os.path.join(ROOT, "PurrOS", "components", "kernel", "src", "purr_font_data.c")).read()
+        FONT = [[int(x, 16) for x in m.group(1).split(",")] for m in re.finditer(r"\{((?:0x[0-9A-Fa-f]{2},?\s*){8})\}", t)]
+    return FONT
 
-for i, t in enumerate((0.2, 0.5, 0.8)):
-    screen("Boot, frame %d of 3" % (i + 1), "Our current boot look kept (black, the wordmark of the OS that starts in brushed silver with its reflection, the padlock) with the 4.4 animation: a band of light moves through the wordmark as through a mask, looping at 12 frames a second (our present one sweeps once across, driven by the verify progress). The face here is a stand-in for the boot font." if i == 0 else "", boot_frame(t))
+def silver(r, g):
+    """bootpkg/src/pkg_ui_fastboot.inc silver(): the brushed silver of glyph row r, brightened towards white by g (0..5)."""
+    base = 226 - r * 8 if r < 4 else 168 - (r - 4) * 14
+    v = base + (255 - base) * g // 5
+    return "#%02x%02x%02x" % (v, v, min(255, v + 6))
 
-CX = W / 2
+def boot_frame(pos):
+    """Our current boot screen (the bootpkg code ported, in 320 x 240 pixels): pure black, the OS wordmark in the 8x8 boot font at scale 5 in brushed silver, a faint reflection of its
+    lower three rows, a padlock below. Only the animation changes: the band of light (36 px half width, slanted 6 px per glyph row) moves through the wordmark as through a mask
+    and loops (the 4.4 mechanism) instead of sweeping once with the verify progress."""
+    word, sc, BAND, Y_WORD = "PURR OS", 5, 36, 84
+    x0 = (320 - len(word) * 8 * sc) // 2
+    g = glyphs(); o = ""
+    for ci, ch in enumerate(word):
+        rows = g[ord(ch) - 0x20]
+        for r in range(8):
+            for c in range(8):
+                if rows[r] & (0x80 >> c):
+                    xk = x0 + ci * 8 * sc + c * sc
+                    d = abs(xk + sc // 2 - (pos + r * 6))
+                    o += '<rect x="%d" y="%d" width="%d" height="%d" fill="%s"/>' % (xk, Y_WORD + r * sc, sc, sc, silver(r, 0 if d >= BAND else (BAND - d) * 5 // BAND))
+        for k in range(3):
+            r = 7 - k; v = 60 - k * 20
+            for c in range(8):
+                if rows[r] & (0x80 >> c):
+                    o += '<rect x="%d" y="%d" width="%d" height="%d" fill="#%02x%02x%02x"/>' % (x0 + ci * 8 * sc + c * sc, Y_WORD + 8 * sc + 4 + k * sc, sc, sc, v, v, v + 4)
+    cx = 160   # the padlock, closed and grey (locked device)
+    o += '<rect x="%d" y="172" width="14" height="10" fill="#8a8a8a"/><path d="M%d 172 v-4 a5 5 0 0 1 10 0 v4" fill="none" stroke="#8a8a8a" stroke-width="2"/>' % (cx - 7, cx - 5)
+    return svg('<g transform="translate(0 0) scale(1.3333)">%s</g>' % o)
+
+for i, pos in enumerate((70, 150, 230)):
+    screen("Boot, frame %d of 3" % (i + 1), "Our current boot screen, ported from the boot package code: black, the wordmark in the real 8x8 boot font in brushed silver, its faint reflection and the padlock. The animation is the 4.4 mechanism: a band of light moves through the wordmark as through a mask, looping at 12 frames a second (today's sweeps once, driven by the verify progress). Three frames of the loop." if i == 0 else "", boot_frame(pos))
+
 def lock():
+    CX = CW / 2
     o = wallpaper() + status_bar(True, "12:30")
     o += text(CX, 112, "12:30", 75 * .72, "#fff", "middle", extra='font-weight="300"')
     o += text(CX, 134, "Wednesday, 17 December", 12, "#fff", "middle", extra='fill-opacity=".8"')
@@ -190,14 +230,14 @@ def home():
             s = 34
             x = EDGE + c * cw_ + (cw_ - s) / 2; y = top + r * ch_ + 1
             o += app_icon(x, y, s, k, col) + text(x + s / 2, y + s + 10, n, 9.5, "#fff", "middle", extra='style="paint-order:stroke" stroke="#000" stroke-opacity=".5" stroke-width="1.5"')
-    o += ''.join('<circle cx="%.1f" cy="%.1f" r="2.6" fill="#fff" fill-opacity="%s"/>' % (CX - 9 + i * 9, B - hot_h - 5, "1" if i == 1 else ".4") for i in range(3))
-    o += '<rect x="0" y="%.1f" width="%d" height="%d" fill="#000" fill-opacity=".25"/>' % (B - hot_h, W, hot_h)
+    o += ''.join('<circle cx="%.1f" cy="%.1f" r="2.6" fill="#fff" fill-opacity="%s"/>' % (CW / 2 - 9 + i * 9, B - hot_h - 5, "1" if i == 1 else ".4") for i in range(3))
+    o += '<rect x="0" y="%.1f" width="%d" height="%d" fill="#000" fill-opacity=".25"/>' % (B - hot_h, CW, hot_h)
     hs = 38; order = ("contacts", "messages", None, "browser", "camera")
     for i, k in enumerate(order):
         x = (CW - 5 * (hs + 26)) / 2 + i * (hs + 26) + 13; y = B - hot_h + (hot_h - hs) / 2
         o += img("home_allapps", x - 2, y - 2, hs + 4, hs + 4) if k is None else app_icon(x, y, hs, k, "#888")
     return svg(o + nav_bar(True))
-screen("Home", "Five icons across (owner's request; the 4.4 profile for this size would give %d x %d), three rows, the search bar with the official magnifier, page dots, and the hotseat with the official all-apps key in the middle. Icons are the official 4.4.4 pictures where the source has one; the grey-tile ones (Files, Music, Store, Devices, Network, Notes, Games, Tools, Terminal) have no official icon in 4.4.4 and are ours for now." % (G_COLS, G_ROWS), home())
+screen("Home", "Five icons across (owner's request; the 4.4 profile for this size would give %d x %d), three rows, the search bar with the official magnifier, page dots, the hotseat with the official all-apps key in the middle. Every icon is an official picture (see UI/holo-assets/MANIFEST.toml for where each came from)." % (G_COLS, G_ROWS), home())
 
 def drawer():
     o = '<rect width="%d" height="%d" fill="#000" fill-opacity=".85"/>' % (W, H) + status_bar(True)
@@ -209,7 +249,7 @@ def drawer():
     for i, (n, k, col) in enumerate(APPS):
         r, c = divmod(i, cols); x = 8 + c * cw_ + (cw_ - s) / 2; y = STATUS_H + 46 + r * 62
         o += app_icon(x, y, s, k, col) + text(x + s / 2, y + s + 11, n, 9.5, "#fff", "middle")
-    o += ''.join('<circle cx="%.1f" cy="%.1f" r="2.4" fill="#fff" fill-opacity="%s"/>' % (CX - 9 + i * 9, B - 8, "1" if i == 0 else ".4") for i in range(3))
+    o += ''.join('<circle cx="%.1f" cy="%.1f" r="2.4" fill="#fff" fill-opacity="%s"/>' % (CW / 2 - 9 + i * 9, B - 8, "1" if i == 0 else ".4") for i in range(3))
     return svg(wallpaper() + o + nav_bar(True))
 screen("App drawer", "The tab strip (52 dp in the source, 36 here), the blue active tab, a translucent pane, six columns of apps, page dots. Opens in 350 ms, closes in 600 ms.", drawer())
 
@@ -256,22 +296,74 @@ def quick():
     return svg(o + nav_bar(False))
 screen("Quick settings", "Tiles with the official quick-settings icons (32 dp), 12 dp capitals, the blue base line on an active tile, and now the grab handle at the bottom, as on the shade. (Owner: looks good.)", quick())
 
+def action_bar(title, icon):
+    o = '<rect x="0" y="%d" width="%d" height="%d" fill="#111"/><rect x="0" y="%d" width="%d" height="2" fill="%s"/>' % (STATUS_H, CW, ACTION_H, STATUS_H + ACTION_H - 2, CW, BLUE)
+    return o + '<path d="M24 %d l-5 5 l5 5" fill="none" stroke="#fff" stroke-width="1.8"/>' % (STATUS_H + 19) + img(icon, 32, STATUS_H + 10, 28, 28) + text(68, STATUS_H + 30, title, 18, "#fff")
+
+def row(y, ic, title, sub, right=None, h=52):
+    o = img(ic, 10, y + (h - 30) / 2, 30, 30) + text(52, y + h / 2 - 2, title, 14.5, "#fff") + (text(52, y + h / 2 + 13, sub, 10.5, "#bebebe") if sub else "")
+    if right == "on":
+        o += '<rect x="%d" y="%d" width="46" height="20" fill="#222" stroke="#444"/><rect x="%d" y="%d" width="23" height="20" fill="%s"/>' % (CW - 62, y + h / 2 - 10, CW - 39, y + h / 2 - 10, BLUE) + text(CW - 51, y + h / 2 + 4, "ON", 9, "#fff", "middle")
+    elif right == "off":
+        o += '<rect x="%d" y="%d" width="46" height="20" fill="#222" stroke="#444"/><rect x="%d" y="%d" width="23" height="20" fill="#555"/>' % (CW - 62, y + h / 2 - 10, CW - 62, y + h / 2 - 10) + text(CW - 28, y + h / 2 + 4, "OFF", 9, "#999", "middle")
+    return o + '<rect x="0" y="%d" width="%d" height="1" fill="#fff" fill-opacity=".12"/>' % (y + h - 1, CW)
+
+def header(y, t):
+    return text(12, y + 15, t.upper(), 11, BLUE, weight="bold") + '<rect x="0" y="%d" width="%d" height="1.5" fill="%s"/>' % (y + 19, CW, BLUE)
+
 def settings():
-    o = '<rect x="0" y="0" width="%d" height="%d" fill="#000"/>' % (W, H) + status_bar(False)
-    o += '<rect x="0" y="%d" width="%d" height="%d" fill="#111"/><rect x="0" y="%d" width="%d" height="2" fill="%s"/>' % (STATUS_H, CW, ACTION_H, STATUS_H + ACTION_H - 2, CW, BLUE)
-    o += '<path d="M24 %d l-5 5 l5 5" fill="none" stroke="#fff" stroke-width="1.8"/>' % (STATUS_H + 19) + img("app_settings", 32, STATUS_H + 10, 28, 28) + text(68, STATUS_H + 30, "Settings", 18, "#fff")
+    o = '<rect width="%d" height="%d" fill="#000"/>' % (W, H) + status_bar(False) + action_bar("Settings", "app_settings")
     y = STATUS_H + ACTION_H
-    rows = (("Wi-Fi", "Connected to office", "sw1", "qs_wifi"), ("Display", "Brightness 70%, scale 1.5x", None, "qs_brightness"), ("Location", "Off", None, "qs_location"), ("Bluetooth", "Off", None, "qs_bluetooth"))
-    for n, sub, sw, ic in rows:
-        h = 56
-        if y + h > B: break
-        o += img(ic, 10, y + 12, 32, 32) + text(52, y + 24, n, 18 * .8, "#fff") + text(52, y + 42, sub, 14 * .75, "#bebebe")
-        if sw:
-            o += '<rect x="%d" y="%d" width="46" height="20" fill="#222" stroke="#444"/><rect x="%d" y="%d" width="23" height="20" fill="%s"/>' % (CW - 62, y + 18, CW - 39, y + 18, BLUE) + text(CW - 51, y + 33, "ON", 9, "#fff", "middle")
-        o += '<rect x="0" y="%d" width="%d" height="1" fill="#fff" fill-opacity=".12"/>' % (y + h - 1, CW)
-        y += h
+    for ic, t, sub, r in (("qs_wifi", "Wi-Fi", "Connected to office", "on"), ("qs_bluetooth", "Bluetooth", "Off", "off"), ("qs_brightness", "Display", "Brightness auto, scale 1.5x", None), ("qs_location", "Location", "Off", None)):
+        o += row(y, ic, t, sub, r, 49); y += 49
     return svg(o + nav_bar(False))
-screen("Settings", "A form screen painted in the look: action bar 48 dp with the blue underline, rows of 56 dp with the official icons, the switch at the end of a row, summary text in grey.", settings())
+screen("Settings", "A form screen painted in the look: action bar 48 dp with the blue underline, rows with the official Settings icons, switches at the end of a row. Wi-Fi and Bluetooth here are the device's own radios; the Devices and Network apps stay separate for remote nodes.", settings())
+
+def settings2():
+    o = '<rect width="%d" height="%d" fill="#000"/>' % (W, H) + status_bar(False) + action_bar("Settings", "app_settings")
+    y = STATUS_H + ACTION_H
+    for ic, t, sub in (("app_files", "Storage", "12.4 GB of 29 GB used"), ("app_clock", "Date and time", "Automatic"), ("app_tools", "PURR tweaks", "Navigation bar, scale, home screen, internal apps"), ("app_settings", "About", "PURR OS 1.2")):
+        o += row(y, ic, t, sub, None, 49); y += 49
+    o += '<rect x="0" y="%d" width="%d" height="49" fill="%s" fill-opacity=".18"/>' % (STATUS_H + ACTION_H + 98, CW, BLUE)
+    return svg(o + nav_bar(False))
+screen("Settings, further down", "The new tab, like the custom ROMs' own menu for tweaks: 'PURR tweaks' with the Dev Tools gear (highlighted: it is the row being touched). Personalisation first, a few internal switches in it.", settings2())
+
+def tweaks():
+    o = '<rect width="%d" height="%d" fill="#000"/>' % (W, H) + status_bar(False) + action_bar("PURR tweaks", "app_tools")
+    y = STATUS_H + ACTION_H
+    o += header(y + 2, "Navigation bar"); y += 24
+    o += text(12, y + 16, "Position", 14.5, "#fff") + text(12, y + 30, "Bottom is the 4.4 default; Side suits a wide screen", 10.5, "#bebebe")
+    sx = CW - 150
+    o += '<rect x="%d" y="%d" width="138" height="26" fill="#222" stroke="#444"/><rect x="%d" y="%d" width="69" height="26" fill="%s"/>' % (sx, y + 6, sx, y + 6, BLUE)
+    o += text(sx + 34, y + 24, "Bottom", 12, "#fff", "middle") + text(sx + 103, y + 24, "Side", 12, "#ccc", "middle")
+    y += 44; o += '<rect x="0" y="%d" width="%d" height="1" fill="#fff" fill-opacity=".12"/>' % (y - 1, CW)
+    o += header(y + 2, "Look"); y += 24
+    o += text(12, y + 16, "UI scale", 14.5, "#fff") + text(CW - 12, y + 16, "1.50x", 12, BLUE, "end")
+    o += '<rect x="12" y="%d" width="%d" height="3" fill="#444"/><rect x="12" y="%d" width="%d" height="3" fill="%s"/><circle cx="%d" cy="%d" r="8" fill="%s"/>' % (y + 28, CW - 24, y + 28, (CW - 24) * .25, BLUE, 12 + (CW - 24) * .25, y + 29.5, BLUE)
+    o += text(12, y + 44, "1x", 9, "#999") + text(CW - 12, y + 44, "3x, in steps of 0.25", 9, "#999", "end")
+    y += 52; o += '<rect x="0" y="%d" width="%d" height="1" fill="#fff" fill-opacity=".12"/>' % (y - 1, CW)
+    o += text(12, y + 16, "Home screen columns", 14.5, "#fff") + text(CW - 12, y + 16, "5", 12, BLUE, "end") + text(12, y + 30, "Automatic gives the 4.4 profile for the screen", 10.5, "#bebebe")
+    return svg(o + nav_bar(False))
+screen("PURR tweaks (1): personalisation", "The first half of the new tab: the navigation bar position (Bottom or Side, applies at once), the UI scale 1x to 3x in quarter steps, the number of home screen columns.", tweaks())
+
+def tweaks2():
+    o = '<rect width="%d" height="%d" fill="#000"/>' % (W, H) + status_bar(False) + action_bar("PURR tweaks", "app_tools")
+    y = STATUS_H + ACTION_H
+    o += header(y + 2, "Status bar"); y += 24
+    o += row(y, "st_signal", "Battery percentage", "Next to the battery icon", "off", 46); y += 46
+    o += header(y + 2, "Internal"); y += 24
+    o += row(y, "app_tools", "Dev Tools app", "Gears icon in the app list. Not on a locked device", "on", 46); y += 46
+    o += row(y, "app_terminal", "Terminal app", "Administrators only; no flashing, no keys", "off", 46); y += 46
+    return svg(o + nav_bar(False))
+screen("PURR tweaks (2): internal", "The second half: the status bar battery percentage, and the internal switches: the Dev Tools app (the gear) and the Terminal. On a dev-locked device the internal section is not shown at all; it never weakens a locked device.", tweaks2())
+
+def home_side():
+    set_layout(True)
+    try:
+        return home()
+    finally:
+        set_layout(False)
+screen("Home with the navigation bar at the side", "The same home with the option set to Side: the landscape keys (the official ones) in a 42 dp bar at the right, Recents at the top and Back at the bottom as on 4.4 landscape. The content rectangle becomes 385 x 295 dp.", home_side())
 
 def dialog():
     o = wallpaper() + '<rect width="%d" height="%d" fill="#000" fill-opacity=".6"/>' % (W, H) + status_bar(True)
@@ -297,9 +389,9 @@ def appwin():
 screen("An app window (light)", "The content rectangle is %d x %d dp (below the status bar, above the navigation bar). Action bar 48 dp with the app's own icon and title (the app's own picture from its package wins). Light theme: #f3f3f3 behind white cards. (Owner: looks good.)" % (CW, CH), appwin())
 
 def toast():
-    o = wallpaper() + status_bar(True) + '<rect x="%d" y="%d" width="190" height="34" fill="#404040" fill-opacity=".95"/>' % ((CW - 190) // 2, B - 64 - 34) + text(CW / 2, B - 64 - 12, "Saved to Notes", 14, "#fff", "middle")
+    o = wallpaper() + status_bar(True) + '<rect x="%d" y="%d" width="190" height="34" fill="#404040" fill-opacity=".95"/>' % ((CW - 190) // 2, B - 46 - 34) + text(CW / 2, B - 46 - 12, "Saved to Notes", 14, "#fff", "middle")
     return svg(o + nav_bar(True))
-screen("Toast", "64 dp above the bottom edge, fades in over 500 ms; square corners as is (owner liked it).", toast())
+screen("Toast", "46 dp above the navigation bar (the source has 64; moved down a little at the owner's request), fades in over 500 ms; square corners as is.", toast())
 
 CSS = """body{margin:0;background:#1b1b1b;color:#ddd;font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
 header{padding:28px 32px 8px}h1{margin:0 0 6px;font-size:24px;font-weight:600;color:#fff}.sub{color:#9aa;max-width:900px}
@@ -316,7 +408,7 @@ def page():
 <div class="sub">Generated by <code>tools/holo_render.py</code> from the numbers in <code>UI/holo-444-spec.md</code> (read from the public 4.4.4 source; 175 values, re-checked by <code>tools/holo_spec.py --check</code>). The icons are the official 4.4.4 pictures (<code>UI/holo-assets</code>, <code>tools/holo_assets.py</code>); everything else is drawn here from plain shapes. Not run on a device or in the emulator. Layout is landscape 320&times;240 px = 427&times;320 dp at 0.75 px/dp (our assumption, ldpi) with the status bar on top (25 dp) and the navigation bar at the bottom (48 dp): content rectangle %d&times;%d dp.</div></header>
 <div class="bar"><b>UI scale</b><input id="s" type="range" min="4" max="12" step="1" value="4"><span id="v"></span><span style="color:#889">(quarters, 4 = 1x ... 12 = 3x; the picture is vector, so this is how big a real screen would be shown)</span></div>
 <div class="grid" id="g">%s</div>
-<footer>Known gaps in this draft: fonts are the browser's sans-serif (the shell's font is not chosen: flash); the 1x layout of the lock screen ring, the drawer tab strip and the shade rows is shrunk from the source sizes so they fit 247 dp tall, which the metric table has to decide properly; the status bar shows placeholder icons; sounds and transitions are not shown (durations are in the spec sheet).</footer>
+<footer>Known gaps in this draft: fonts are the browser's sans-serif (the shell's font is not chosen: flash); the 1x layout of the lock screen ring, the drawer tab strip and the shade rows is shrunk from the source sizes so they fit 247 dp tall, which the metric table has to decide properly; the lock ring, the drawer and the shade are not at their source sizes; sounds and transitions are not shown (durations are in the spec sheet).</footer>
 <script>var s=document.getElementById('s'),v=document.getElementById('v'),g=document.getElementById('g');function u(){var q=+s.value,k=q/4;v.textContent=k.toFixed(2)+'x';g.style.setProperty('--w',(320*k)+'px');}s.oninput=u;u();</script>""" % (CSS, CW, CH, cards)
 
 if __name__ == "__main__":

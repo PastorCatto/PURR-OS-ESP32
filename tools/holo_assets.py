@@ -6,10 +6,11 @@
 
 Owner decision, 2026-12-17: "pull in official Android icons, like what we did with Froyo". These are the Android Open Source Project's own
 pictures, Apache License 2.0 (UI/holo-assets/NOTICE, THIRD_PARTY.md). Tag android-4.4.4_r2. Source: gitiles res archives of the app or SystemUI.
-Only icons that exist in the 4.4.4 source are taken; the vocabulary names with no official icon are listed in the manifest as 'none' (we draw those).
-No robot, no Google-only (closed) apps.
+Icons come from the 4.4.4 source (apps, SystemUI, Launcher3, the development tree samples) and, for the terminal only, from the Apache 2.0 Android Terminal Emulator project
+(jackpal, tag v1.0.60). Where 4.4.4 has no launcher icon for a vocabulary name, the closest official one is taken (see "what"). Some of these pictures contain the Android
+robot (Market bag, terminal): Google's robot is licensed CC BY 3.0, notice in NOTICE. The real Google Play / Market app icon is proprietary and is NOT used.
 """
-import hashlib, io, os, sys, tarfile, urllib.request
+import base64, hashlib, io, os, sys, tarfile, urllib.request
 
 TAG = "android-4.4.4_r2"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -34,6 +35,9 @@ PICK = [
  ("nav_back",       "SystemUI",    "drawable-xhdpi/ic_sysbar_back.png",            "navigation key Back (160x96 px = 80x48 dp)"),
  ("nav_home",       "SystemUI",    "drawable-xhdpi/ic_sysbar_home.png",            "navigation key Home"),
  ("nav_recent",     "SystemUI",    "drawable-xhdpi/ic_sysbar_recent.png",          "navigation key Recents"),
+ ("nav_back_land", "SystemUI",    "drawable-xhdpi/ic_sysbar_back_land.png",       "navigation key Back, bar at the side"),
+ ("nav_home_land", "SystemUI",    "drawable-xhdpi/ic_sysbar_home_land.png",       "navigation key Home, bar at the side"),
+ ("nav_recent_land","SystemUI",   "drawable-xhdpi/ic_sysbar_recent_land.png",     "navigation key Recents, bar at the side"),
  ("nav_menu",       "SystemUI",    "drawable-xhdpi/ic_sysbar_menu.png",            "navigation key Menu (overflow)"),
  ("st_signal",      "SystemUI",    "drawable-xhdpi/stat_sys_signal_4_fully.png",   "status bar: signal, full"),
  ("st_wifi",        "SystemUI",    "drawable-xhdpi/stat_sys_wifi_signal_4_fully.png", "status bar: Wi-Fi, full"),
@@ -51,9 +55,18 @@ PICK = [
  ("home_search",    "Launcher3",   "drawable-xhdpi/ic_home_search_normal_holo.png","home: the search magnifier"),
  ("home_dot_on",    "Launcher3",   "drawable-xhdpi/ic_pageindicator_current.png",  "home: page dot, current"),
  ("home_dot_off",   "Launcher3",   "drawable-xhdpi/ic_pageindicator_default.png",  "home: page dot"),
+ ("app_notes",      "file:development",                        "samples/NotePad/res/drawable-hdpi/app_notes.png",  "notebook icon of the NotePad sample app (72 px); 4.4.4 has no Notes app in the open source"),
+ ("app_music",      "file:packages/apps/Music",                "res/drawable-hdpi/app_music.png",                  "speaker icon of the Music app (72 px; the 4.4.4 Music app has no launcher mipmap, this is its app icon)"),
+ ("app_files",      "file:packages/providers/DownloadProvider", "ui/res/mipmap-xhdpi/ic_launcher_download.png",      "the Downloads app icon (96 px): the nearest official launcher icon for a file manager"),
+ ("app_store",      "file:packages/apps/Launcher3",            "res/drawable-xhdpi/ic_launcher_market_holo.png",   "the Market bag the 4.4 launcher draws for its 'get more apps' button (64 px); it contains the Android robot (CC BY 3.0)"),
+ ("app_tools",      "file:development",                        "apps/Development/res/mipmap-hdpi/ic_launcher_devtools.png", "the Dev Tools gear of the development apps (72 px), as in internal builds"),
+ ("app_games",      "file:development",                        "samples/Snake/res/drawable-hdpi/ic_launcher.png",  "the Snake sample game's icon (72 px)"),
+ ("app_network",    "file:packages/apps/Settings",             "res/drawable-xhdpi/ic_settings_wifi.png",          "Settings' Wi-Fi power-control picture (96 px)"),
+ ("app_devices",    "file:packages/apps/Settings",             "res/drawable-xhdpi/ic_settings_bluetooth.png",     "Settings' Bluetooth power-control picture (96 px)"),
+ ("app_terminal",   "github:jackpal/Android-Terminal-Emulator@v1.0.60", "res/drawable-xhdpi/ic_launcher.png",       "launcher icon of Android Terminal Emulator 1.0.60 (Apache 2.0, 2013; 96 px); it contains the Android robot (CC BY 3.0)"),
 ]
 # vocabulary names (spec/icons/vocabulary.toml) with no official 4.4.4 launcher icon: ours are drawn
-NONE = ["files", "music", "store", "devices", "network", "notes", "games", "maps", "tools", "terminal"]
+NONE = ["maps"]
 
 _cache = {}
 def res(repo):
@@ -64,6 +77,13 @@ def res(repo):
     return _cache[repo]
 
 def get(repo, path):
+    if repo.startswith("file:"):    # one file from a gitiles tree (base64 text)
+        u = "https://android.googlesource.com/platform/%s/+/refs/tags/%s/%s?format=TEXT" % (repo[5:], TAG, path)
+        return base64.b64decode(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "holo-assets"}), timeout=60).read())
+    if repo.startswith("github:"):
+        proj, tag = repo[7:].split("@")
+        u = "https://raw.githubusercontent.com/%s/%s/%s" % (proj, tag, path)
+        return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "holo-assets"}), timeout=60).read()
     return res(repo).extractfile(path).read()
 
 def main():
@@ -79,7 +99,7 @@ def main():
             if not ok: bad += 1; print("DIFFERENT", name)
         else:
             open(f, "wb").write(data)
-        lines += ["[[icon]]", 'name = "%s"' % name, 'source = "%s"' % (("frameworks/base packages/SystemUI/res/" if repo == "SystemUI" else "packages/apps/%s res/" % repo) + path), 'sha256 = "%s"' % sha, 'what = "%s"' % what, ""]
+        lines += ["[[icon]]", 'name = "%s"' % name, 'source = "%s"' % (("frameworks/base packages/SystemUI/res/" if repo == "SystemUI" else ("%s " % repo[5:] if repo.startswith("file:") else "%s " % repo if repo.startswith("github:") else "packages/apps/%s res/" % repo)) + path), 'sha256 = "%s"' % sha, 'what = "%s"' % what, ""]
     lines += ["# vocabulary names with no official icon in the 4.4.4 source (ours are drawn, see plan1.md D20)", "none = [%s]" % ", ".join('"%s"' % n for n in NONE), ""]
     if check:
         print("%d icons checked, %d different" % (len(PICK), bad)); return 1 if bad else 0
