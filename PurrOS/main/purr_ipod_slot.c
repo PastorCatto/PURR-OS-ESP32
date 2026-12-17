@@ -51,9 +51,3 @@ void w10m_save_display_droid(void) { ipod_save_display(); }
 void w10m_set_brightness_droid(int level) { ipod_set_brightness(level); }
 void purr_shell_notified_droid(const char *title, const char *text) { ipod_shell_notified(title, text); }
 
-/* purr_catrt_ui.c asks the Android shell for an app's launcher icon (only when the skin is Android, which this shell never sets): none here. */
-const lv_image_dsc_t *and_app_icon(const char *app)
-{
-    (void)app;
-    return NULL;
-}

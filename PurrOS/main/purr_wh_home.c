@@ -178,12 +178,6 @@ static const char *icon_for(const char *name, int system, char *buf, size_t cap)
     return w10m_img(buf) != NULL ? buf : "fr_app";
 }
 
-const lv_image_dsc_t *and_app_icon(const char *app)
-{
-    char buf[40];
-    const lv_image_dsc_t *d = w10m_img(icon_for(app, 0, buf, sizeof(buf)));
-    return d != NULL ? d : w10m_img("fr_app");
-}
 
 static int find_app(const char *name)
 {

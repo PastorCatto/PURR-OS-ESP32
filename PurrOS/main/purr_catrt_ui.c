@@ -26,7 +26,7 @@
 #include "purr_ui_service.h"
 #include "purr_ui_core.h"
 #include "purr_ui_theme.h"
-#include "purr_android_priv.h"                     /* both official shells are in every image: and_app_icon() */
+#include "purr_ui_icons.h"
 #include "purr_shell.h"
 
 #define TAG "ui-cc"
@@ -171,7 +171,7 @@ static void win_create(int slot, const char *name)
         lv_obj_set_style_bg_color(w->head, lv_color_hex(0x505050), 0);
         lv_obj_set_style_bg_grad_color(w->head, lv_color_hex(0x2A2A2A), 0);
         lv_obj_set_style_bg_grad_dir(w->head, LV_GRAD_DIR_VER, 0);
-        const lv_image_dsc_t *ic = and_app_icon(name);
+        const lv_image_dsc_t *ic = purr_ui_app_icon(name);
         if (ic != NULL) {
             lv_obj_t *im = lv_image_create(w->head);
             lv_image_set_src(im, ic);

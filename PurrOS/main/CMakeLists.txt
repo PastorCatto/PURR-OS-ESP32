@@ -40,7 +40,7 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
     if(NOT CONFIG_PURR_PROFILE_RECOVERY)
         # shared by every official shell: Settings, Developer Portal, task manager, permission prompt, the ui catcall windows
         list(APPEND main_srcs "purr_shell.c" "purr_shell_abi.c" "purr_ui_settings.c" "purr_repo_dev.c" "purr_rd_host.c" "purr_rdview_host.c" "../../Modules/vdisplay/purr_rdview.c" "purr_link.c" "../../Modules/vdisplay/purr_rdisp.c" "../../Modules/vdisplay/purr_rdterm.c"
-                              "purr_ui_devportal.c" "purr_catrt_ui.c" "purr_ui_perm.c" "purr_ui_tasks.c" "purr_systasks.c" "purr_catrt_game.c")
+                              "purr_ui_devportal.c" "purr_ui_icons.c" "purr_catrt_ui.c" "purr_ui_perm.c" "purr_ui_tasks.c" "purr_systasks.c" "purr_catrt_game.c")
         # The Android style shell is built into every image: it is the one that always works. Any other shell (the Windows 10 Mobile one, purr_w10m.c) is a loadable
         # module built by `purrstrap shells build` from its own source and installed under /ui/shells/ (plan7.md); it is not part of the kernel.
         if(CONFIG_PURR_SHELL_IPOD)
