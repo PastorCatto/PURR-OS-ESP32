@@ -1,0 +1,31 @@
+# The generic icon names (plan1.md D19, "Icons"). DRAFT: the owner approves the list before code uses it.
+#
+# A UI pack carries pictures by name. For apps the names are generic and the same in every pack and every shell: the pack entry is "ic_<name>"
+# (at most 23 characters, the pack's directory limit), 48 px, RGB565 plus an 8-bit alpha plane. A pack may leave any name out.
+# An app says which generic name it is in manifest.toml, [display] icon = "<name>", and may also carry a picture of its own (icon_image, see the plan).
+# Apps never name a pack entry directly, and a shell never maps an app NAME to a picture: that is the manifest's job.
+#
+# Lookup, in the core only (purr_ui_icons.c): 1 the app's own picture, 2 the active theme pack's ic_<icon>, 3 the shell's default pack's ic_<icon>,
+# 4 the pack's ic_app, 5 a letter tile the core draws. The first one that exists wins.
+
+[generic]
+app        = "any app without a better match (every pack must have it)"
+settings   = "Settings, system configuration"
+files      = "file browsers"
+messages   = "text, chat, mail"
+contacts   = "people, address books"
+photos     = "gallery, camera roll, pictures"
+camera     = "taking pictures"
+music      = "audio players"
+video      = "video players"
+browser    = "web and reader browsers"
+store      = "app stores, repositories"
+devices    = "paired and nearby devices, nodes"
+network    = "Wi-Fi, mesh, links"
+notes      = "notes and documents"
+clock      = "clocks, timers, alarms"
+calculator = "calculators"
+terminal   = "consoles"
+games      = "games and game launchers"
+maps       = "maps and navigation"
+tools      = "utilities, development tools"
