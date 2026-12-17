@@ -24,4 +24,4 @@ saves_state = false
 
 [display]
 name = "Device Manager"
-icon = ""
+icon = "devices"

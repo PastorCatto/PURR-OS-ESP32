@@ -26,4 +26,4 @@ saves_state = false
 
 [display]
 name = "Files"
-icon = ""
+icon = "files"

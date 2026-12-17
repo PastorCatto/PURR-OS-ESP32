@@ -25,4 +25,4 @@ saves_state = false
 
 [display]
 name = "Photos"
-icon = ""
+icon = "photos"

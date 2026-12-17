@@ -28,4 +28,4 @@ saves_state = false
 
 [display]
 name = "Messages"
-icon = ""
+icon = "messages"

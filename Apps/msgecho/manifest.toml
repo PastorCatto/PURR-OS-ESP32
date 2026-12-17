@@ -25,7 +25,7 @@ saves_state = false
 
 [display]
 name = "Echo service"
-icon = ""
+icon = "messages"
 
 # Draft: the section that will make the OS list this app as a messaging service without it having to register at run time (Messaging/SPEC.md section 2).
 [provides.messaging]

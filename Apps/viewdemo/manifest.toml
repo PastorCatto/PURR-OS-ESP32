@@ -19,4 +19,4 @@ saves_state = false
 
 [display]
 name = "View demo"
-icon = ""
+icon = "tools"

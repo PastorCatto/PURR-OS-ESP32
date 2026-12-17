@@ -27,4 +27,4 @@ saves_state = false
 
 [display]
 name = "Contacts"
-icon = ""
+icon = "contacts"

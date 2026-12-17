@@ -45,7 +45,7 @@ class Contract(unittest.TestCase):
             if n.startswith("purr_android") and n.endswith(".c"):
                 froyo_defs |= set(re.findall(r"^[A-Za-z_][\w\s\*]*?\b((?:and_|purr_android_)\w+)\(", read("PurrOS", "main", n), re.M))
         froyo_defs -= {m for m in froyo_defs if re.search(r"^static\b[^\n]*\b%s\(" % m, "\n".join(read("PurrOS", "main", n) for n in os.listdir(MAIN) if n.startswith("purr_android") and n.endswith(".c")), re.M)}
-        self.assertIn("and_app_icon", froyo_defs)
+        self.assertIn("purr_android_start", froyo_defs)            # (and_app_icon was the first of these; it is gone since the icon lookup moved to the core, plan1.md D19)
         _files, code = tp_sources()
         for n in sorted(os.listdir(MAIN)):
             if not n.endswith(".c") or n.startswith("purr_android") or n.startswith("purr_tp"):

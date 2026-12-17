@@ -125,8 +125,11 @@ saves_state = false
 
 [display]
 name = "My App"
-icon = ""
+icon = "app"
+# icon_image = "icon.png"
 ```
+
+**`[display] icon` and `icon_image` (1.2).** `icon` is a generic name from `spec/icons/vocabulary.toml` (`app`, `settings`, `files`, `messages`, `contacts`, `photos`, `camera`, `music`, `video`, `browser`, `store`, `devices`, `network`, `notes`, `clock`, `calculator`, `terminal`, `games`, `maps`, `tools`); the theme pack supplies the picture for it, in every shell. `icon_image` is an optional PNG of exactly 48 x 48 pixels that the app brings itself; it is carried in the package (`CatFormat/SPEC.md` section 12) and wins over the theme's. Both are optional; an unknown `icon` name stops the build.
 
 **What actually reaches the signed `.cat` today, and what doesn't yet.** `purr_abi.h`'s
 `purr_image_header_t` (`lib/image.py`'s `HEADER_FORMAT`) only has room for `name[32]` and

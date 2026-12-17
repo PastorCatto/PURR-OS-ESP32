@@ -21,4 +21,5 @@ saves_state = false
 
 [display]
 name = "My App"
-icon = ""
+icon = "app"            # what kind of app this is, one of spec/icons/vocabulary.toml (app, settings, files, messages, music, games, tools, ...); the theme draws it
+# icon_image = "icon.png"   # optional: your own picture, exactly 48 x 48 pixels; it is kept in the package and wins over the theme's

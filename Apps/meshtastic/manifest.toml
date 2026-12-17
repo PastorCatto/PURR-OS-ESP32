@@ -29,7 +29,7 @@ saves_state = false
 
 [display]
 name = "Meshtastic"
-icon = ""
+icon = "network"
 
 [provides.messaging]
 version    = "1.0"
