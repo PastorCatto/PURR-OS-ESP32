@@ -87,7 +87,7 @@ DATA = [
   ("notification_panel_solid_background", "#ff000000", "the shade"), ("status_bar_notification_row_background_color", "#ff090909", "a notification row"),
   ("notification_panel_scrim_color", "#B0000000", "dim behind the shade"), ("heads_up_notification_bg_pressed", "#ff33B5E5", ""),
   ("ticker_background_color", "#ff1d1d1d", ""), ("batterymeter_frame_color", "#66FFFFFF", "battery frame"), ("batterymeter_charge_color", "#FFFFFFFF", ""),
-  ("status_bar_clock_color", "#FFFFFFFF", "the clock"),
+  ("status_bar_clock_color", "#FFFFFFFF", "the clock"), ("batterymeter_bolt_color", "#B2000000", "the charging bolt (70% black)"),
  ]),
  ("Launcher3", "res/values/dimens.xml", [
   ("dynamic_grid_edge_margin", "6dp", "home screen edge"), ("dynamic_grid_search_bar_max_width", "500dp", ""), ("dynamic_grid_search_bar_height", "48dp", "search bar"),
@@ -161,6 +161,24 @@ DATA = [
   ("grid: Stubby 255x450 3x4 icon 48 text 13 hotseat 5 icon 48~", r'"Stubby",\s*255, 450,\s*3, 4,\s*48, 13, \(hasAA \? 5 : 5\), 48', "profile"),
   ("grid: Large Phone 406x694 5x5 icon 64 text 14.4 hotseat 5 icon 56~", r'"Large Phone",\s*406, 694,\s*5, 5,\s*64,\s*14\.4f,\s*5,\s*56', "profile"),
   ("grid: Nexus 7 575x904 5x6 icon 72 text 14.4 hotseat 7 icon 60~", r'"Nexus 7",\s*575, 904,\s*5, 6,\s*72,\s*14\.4f,\s*7,\s*60', "profile"),
+ ]),
+ ("frameworks/base", "packages/SystemUI/res/values/arrays.xml", [
+  ("battery colour levels 4, 15, 100~", r'batterymeter_color_levels">\s*<item>4</item>\s*<item>15</item>\s*<item>100</item>', "the battery meter's colour steps"),
+  ("battery colours red, red, white~", r'batterymeter_color_values">\s*<item>#FFFF3300</item>\s*<item>#FFFF3300</item>\s*<item>#FFFFFFFF</item>', "red (#ff3300) at 15% or less, else white"),
+  ("battery bolt points~", r'<item>73</item> <item>0</item>\s*<item>392</item><item>0</item>\s*<item>201</item><item>259</item>\s*<item>442</item><item>259</item>\s*<item>4</item>\s*<item>703</item>\s*<item>157</item><item>334</item>\s*<item>0</item>\s*<item>334</item>', "the charging bolt polygon"),
+ ]),
+ ("frameworks/base", "packages/SystemUI/res/layout/status_bar.xml", [
+  ("status bar battery 10.5 x 16 dp, margin start 4 dip~", r'<com\.android\.systemui\.BatteryMeterView.*?android:layout_height="16dp".*?android:layout_width="10\.5dp".*?android:layout_marginStart="4dip"', "the status bar battery view"),
+ ]),
+ ("frameworks/base", "packages/SystemUI/res/layout/quick_settings_tile_battery.xml", [
+  ("quick settings battery 22 x 32 dp, padding 3 dp~", r'<com\.android\.systemui\.BatteryMeterView.*?android:layout_width="22dp".*?android:layout_height="32dp".*?android:padding="3dp"', "the quick settings tile's battery view"),
+ ]),
+ ("frameworks/base", "packages/SystemUI/src/com/android/systemui/BatteryMeterView.java", [
+  ("battery nub height 12% of the view~", r'mButtonHeight = \(int\) \(height \* 0\.12f\)', "nub"),
+  ("battery nub 25% to 75% of the width~", r'mFrame\.left \+ width \* 0\.25f,.*?mFrame\.right - width \* 0\.25f', "nub"),
+  ("battery full at 96, empty at 4~", r'FULL = 96;.*?EMPTY = 4;', "levels drawn as full or empty"),
+  ("battery bolt frame 1/4.5, 1/6, 1/7, 1/10~", r'mFrame\.width\(\) / 4\.5f.*?mFrame\.height\(\) / 6f.*?mFrame\.width\(\) / 7f.*?mFrame\.height\(\) / 10f', "the bolt's box in the body"),
+  ("battery percent off by default, inside the body~", r'status_bar_show_battery_percent", 0\)', "the percentage is a setting, default off, drawn inside the battery"),
  ]),
 ]
 

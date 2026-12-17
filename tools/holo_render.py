@@ -112,20 +112,43 @@ def text(x, y, s, size, fill="#fff", anchor="start", weight="normal", extra=""):
     return '<text x="%.1f" y="%.1f" font-size="%.1f" fill="%s" text-anchor="%s" font-weight="%s" %s>%s</text>' % (x, y, size, fill, anchor, weight, extra, esc(s))
 
 NAV_SIDE = False
+SHOW_PCT = False
 def set_layout(side):
     """the navigation bar at the bottom (default) or at the side (a Settings > PURR tweaks choice): moves the content rectangle."""
     global CW, CH, B, NAV_SIDE
     NAV_SIDE = side
     CW, CH, B = (W - 42, H - STATUS_H, H) if side else (W, H - STATUS_H - NAV_H, H - NAV_H)
 
-def status_bar(tint=False, clock="12:30"):
+BOLT = [(73, 0), (392, 0), (201, 259), (442, 259), (4, 703), (157, 334), (0, 334)]   # batterymeter_bolt_points (arrays.xml)
+def battery(x, y, w, h, level, plugged=False, show_pct=False):
+    """BatteryMeterView.java (4.4.4) ported: a vertical battery, the whole body a 40% white block (batterymeter_frame_color), a nub on top (25% to 75% of the width, 12% of the height),
+    filled from the bottom with the level in white (red #ff3300 at 15% or less), a bolt in 70% black while charging, 'level' inside only when the setting is on (off by default)."""
+    bh = h * .12; fx, fy, fw, fh = x, y + bh, w, h - bh
+    red = level <= 15 and not plugged
+    col = "#ff3300" if red else "#ffffff"
+    frac = 1.0 if level >= 96 else (0.0 if level <= 4 else level / 100.0)
+    o = '<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s"/>' % (x + w * .25, y, w * .5, bh + .2, col if frac == 1.0 else "#fff")
+    if frac != 1.0: o = o.replace('fill="#fff"', 'fill="#fff" fill-opacity=".4"')
+    o += '<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="#fff" fill-opacity=".4"/>' % (fx, fy, fw, fh)
+    o += '<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s"/>' % (fx, fy + fh * (1 - frac), fw, fh * frac, col)
+    if plugged:
+        bl, bt, br, bb = fx + fw / 4.5, fy + fh / 6, fx + fw - fw / 7, fy + fh - fh / 10
+        pts = " ".join("%.2f,%.2f" % (bl + px / 442.0 * (br - bl), bt + py / 703.0 * (bb - bt)) for px, py in BOLT)
+        o += '<polygon points="%s" fill="#000" fill-opacity=".7"/>' % pts
+    elif level <= 4:
+        o += text(x + w / 2, y + (h + h * .75 * .93) * .48, "!", h * .75, "#ff3300", "middle", "bold")
+    elif show_pct and level != 100:
+        sz = h * .5
+        o += text(x + w / 2, y + (h + sz * .93) * .47, str(level), sz, "#fff", "middle", extra='font-family="Roboto Condensed, Arial Narrow, sans-serif"')
+    return o
+
+def status_bar(tint=False, clock="12:30", batt=(82, False)):
     """25 dp; the signal and Wi-Fi icons are the official ones; the battery is code-drawn in 4.4 too (a 10.5 x 16 dp meter) and sits left of the clock, with room."""
     o = '<rect x="0" y="0" width="%d" height="%d" fill="%s" fill-opacity="%s"/>' % (CW, STATUS_H, BAR_TRANS, ".4" if tint else "1")
     o += text(CW - 8, 18, clock, 16, anchor="end")                       # the clock, 16 dp (TextAppearance.StatusBar.Clock)
-    bx = CW - 8 - 40 - 9 - 10.5                                          # battery: 40 dp of clock, 9 dp gap
-    o += '<rect x="%.1f" y="4" width="4" height="2" fill="#fff" fill-opacity=".4"/><rect x="%.1f" y="6" width="10.5" height="15" rx="1" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.2"/>' % (bx + 3.25, bx)
-    o += '<rect x="%.1f" y="%.1f" width="8.1" height="%.1f" fill="#fff"/>' % (bx + 1.2, 6 + 1.2 + 12.6 * .18, 12.6 * .82)
-    wx = bx - 8 - 19.5
+    bx = CW - 8 - 40 - 4 - 10.5                                          # the clock (40 dp), the battery's 4 dip start margin, the 10.5 x 16 dp meter
+    o += battery(bx, 4.2, 10.5, 16, batt[0], batt[1], SHOW_PCT)
+    wx = bx - 6 - 19.5
     o += img("st_wifi", wx, 4, 19.5, 18) + img("st_signal", wx - 22, 4, 19.5, 18)
     o += '<circle cx="14" cy="12.5" r="4.5" fill="%s"/><circle cx="30" cy="12.5" r="4.5" fill="%s"/>' % (BLUE, GREEN)
     return o
@@ -204,7 +227,7 @@ for i, pos in enumerate((70, 150, 230)):
 
 def lock():
     CX = CW / 2
-    o = wallpaper() + status_bar(True, "12:30")
+    o = wallpaper() + status_bar(True, "12:30", (82, True))     # charging: the bolt
     o += text(CX, 112, "12:30", 75 * .72, "#fff", "middle", extra='font-weight="300"')
     o += text(CX, 134, "Wednesday, 17 December", 12, "#fff", "middle", extra='fill-opacity=".8"')
     cy = B - 52; r = 46
@@ -285,13 +308,14 @@ def quick():
     o = '<rect width="%d" height="%d" fill="#000"/>' % (W, H) + status_bar(False, "12:30")
     gap = 4; cols = 4; tw = (CW - gap * (cols + 1)) / cols; th = 80
     tiles = (("Wi-Fi", "office", True, "qs_wifi"), ("Bluetooth", "Off", False, "qs_bluetooth"), ("Rotation", "Auto", False, "qs_rotate"), ("Airplane", "Off", False, "qs_airplane"),
-             ("Brightness", "Auto", True, "qs_brightness"), ("Location", "Off", False, "qs_location"), ("Settings", "", False, "qs_settings"), ("Battery", "82%", False, None))
+             ("Brightness", "Auto", True, "qs_brightness"), ("Location", "Off", False, "qs_location"), ("Settings", "", False, "qs_settings"), ("", "82%", False, "BATTERY"))
     for i, (n, sub, on, k) in enumerate(tiles):
         r, c = divmod(i, cols); x = gap + c * (tw + gap); y = STATUS_H + 8 + r * (th + gap)
         o += '<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s"/>' % (x, y, tw, th, "#1d1d1d" if not on else "#0b3b4f")
         if on: o += '<rect x="%.1f" y="%.1f" width="%.1f" height="3" fill="%s"/>' % (x, y + th - 3, tw, BLUE)
-        if k: o += img(k, x + tw / 2 - 16, y + 12, 32, 32)
-        o += text(x + tw / 2, y + 58, n.upper(), 12 * .72, "#ccc", "middle") + (text(x + tw / 2, y + 71, sub, 10, "#999", "middle") if sub else "")
+        if k == "BATTERY": o += battery(x + tw / 2 - 8, y + 12 + 3, 16, 26, 82, False, False)   # the tile's meter is 22 x 32 dp with 3 dp padding
+        elif k: o += img(k, x + tw / 2 - 16, y + 12, 32, 32)
+        o += (text(x + tw / 2, y + 58, n.upper(), 12 * .72, "#ccc", "middle") if n else "") + (text(x + tw / 2, y + (71 if n else 58), sub, 10 if n else 12 * .72, "#999" if n else "#ccc", "middle") if sub else "")
     o += '<rect x="%d" y="%d" width="60" height="4" rx="2" fill="%s"/>' % ((CW - 60) // 2, B - 12, BLUE)          # the grab handle (owner request)
     return svg(o + nav_bar(False))
 screen("Quick settings", "Tiles with the official quick-settings icons (32 dp), 12 dp capitals, the blue base line on an active tile, and now the grab handle at the bottom, as on the shade. (Owner: looks good.)", quick())
@@ -350,7 +374,7 @@ def tweaks2():
     o = '<rect width="%d" height="%d" fill="#000"/>' % (W, H) + status_bar(False) + action_bar("PURR tweaks", "app_tools")
     y = STATUS_H + ACTION_H
     o += header(y + 2, "Status bar"); y += 24
-    o += row(y, "st_signal", "Battery percentage", "Next to the battery icon", "off", 46); y += 46
+    o += row(y, "st_signal", "Battery percentage", "Shown inside the battery icon, as on 4.4", "off", 46); y += 46
     o += header(y + 2, "Internal"); y += 24
     o += row(y, "app_tools", "Dev Tools app", "Gears icon in the app list. Not on a locked device", "on", 46); y += 46
     o += row(y, "app_terminal", "Terminal app", "Administrators only; no flashing, no keys", "off", 46); y += 46
@@ -405,7 +429,7 @@ def page():
     cards = "".join('<div class="card"><h2>%d. %s</h2>%s<p>%s</p></div>' % (i + 1, esc(t), b, esc(n)) for i, (t, n, b) in enumerate(SCREENS))
     return """<!doctype html><meta charset="utf-8"><title>4.4-style shell: draft render</title><style>%s</style>
 <header><h1>4.4-style shell: draft render of every screen</h1>
-<div class="sub">Generated by <code>tools/holo_render.py</code> from the numbers in <code>UI/holo-444-spec.md</code> (read from the public 4.4.4 source; 175 values, re-checked by <code>tools/holo_spec.py --check</code>). The icons are the official 4.4.4 pictures (<code>UI/holo-assets</code>, <code>tools/holo_assets.py</code>); everything else is drawn here from plain shapes. Not run on a device or in the emulator. Layout is landscape 320&times;240 px = 427&times;320 dp at 0.75 px/dp (our assumption, ldpi) with the status bar on top (25 dp) and the navigation bar at the bottom (48 dp): content rectangle %d&times;%d dp.</div></header>
+<div class="sub">Generated by <code>tools/holo_render.py</code> from the numbers in <code>UI/holo-444-spec.md</code> (read from the public 4.4.4 source; 186 values, re-checked by <code>tools/holo_spec.py --check</code>). The icons are the official 4.4.4 pictures (<code>UI/holo-assets</code>, <code>tools/holo_assets.py</code>); everything else is drawn here from plain shapes. Not run on a device or in the emulator. Layout is landscape 320&times;240 px = 427&times;320 dp at 0.75 px/dp (our assumption, ldpi) with the status bar on top (25 dp) and the navigation bar at the bottom (48 dp): content rectangle %d&times;%d dp.</div></header>
 <div class="bar"><b>UI scale</b><input id="s" type="range" min="4" max="12" step="1" value="4"><span id="v"></span><span style="color:#889">(quarters, 4 = 1x ... 12 = 3x; the picture is vector, so this is how big a real screen would be shown)</span></div>
 <div class="grid" id="g">%s</div>
 <footer>Known gaps in this draft: fonts are the browser's sans-serif (the shell's font is not chosen: flash); the 1x layout of the lock screen ring, the drawer tab strip and the shade rows is shrunk from the source sizes so they fit 247 dp tall, which the metric table has to decide properly; the lock ring, the drawer and the shade are not at their source sizes; sounds and transitions are not shown (durations are in the spec sheet).</footer>
