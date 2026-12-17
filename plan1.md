@@ -789,4 +789,4 @@ Result: boots to the iPod home. Seen working: all built-in drivers load with the
 5. **Existing packs keep working:** one old-name table (`fr_folder` -> files, `fr_gallery` -> photos, `fr_messaging` -> messages, `fr_settings` -> settings, `fr_app` -> app) lets today's packs be read until they are rebuilt with the generic names; `UI/PACK-NAMES.md` and `sdk/purrsdk/ui.py` (the pack checker, `purr ui check`) get the vocabulary and a test that compares the three lists.
 6. **Costs and checks:** removes four icon tables and one cross-shell call; adds one small source file, one spec file and a manifest field's reader. Needed before step 2 moves the app window host, because the title-bar icon is the first user.
 
-**Not decided (owner):** whether an app's own picture beats a theme pack's (default: own wins, because the app asked for it; a pack could still restyle apps that did not bring one); the vocabulary list itself.
+**Decided (owner, 2026-12-17):** the 19-name vocabulary is correct (`spec/icons/vocabulary.toml`, approved); **an app's own picture wins over a theme pack's** (a pack restyles only apps that bring none).

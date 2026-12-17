@@ -1,4 +1,4 @@
-# The generic icon names (plan1.md D19, "Icons"). DRAFT: the owner approves the list before code uses it.
+# The generic icon names (plan1.md D19, "Icons"). Approved by the owner 2026-12-17; names are only ever added.
 #
 # A UI pack carries pictures by name. For apps the names are generic and the same in every pack and every shell: the pack entry is "ic_<name>"
 # (at most 23 characters, the pack's directory limit), 48 px, RGB565 plus an 8-bit alpha plane. A pack may leave any name out.
