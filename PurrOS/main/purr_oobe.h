@@ -1,7 +1,7 @@
 /*
  * purr_oobe.h - the first-run setup of KittenOS internet recovery (plan10-era design, see plan1.md "OOBE").
  *
- * A wizard sheet made of the Settings app's own widgets (purr_w10m_widgets.h) and the W10M theme, so it looks and behaves
+ * A wizard sheet made of the Settings app's own widgets (purr_ui_widgets.h) and the W10M theme, so it looks and behaves
  * like the rest of the UI. It runs in two parts, because recovery itself has two stages:
  *
  *   part 1, the recovery loader (no filesystem): "something went wrong" with the reasons the bootloader flagged, Wi-Fi (saved

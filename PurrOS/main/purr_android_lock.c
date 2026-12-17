@@ -39,7 +39,7 @@
 #include "purr_settings.h"
 #include "purr_ui_service.h"
 #include "purr_w10m_theme.h"
-#include "purr_w10m_widgets.h"
+#include "purr_ui_widgets.h"
 
 static const char *TAG = "android-lock";
 
@@ -777,15 +777,15 @@ void and_signin_build(void)
     lv_obj_remove_style_all(s_si_pw);
     lv_obj_clear_flag(s_si_pw, LV_OBJ_FLAG_SCROLLABLE);
     s_si_group = lv_group_create();
-    s_si_pass = w10m_input(s_si_pw, s_si_group, "Password", 1);
+    s_si_pass = purr_ui_input(s_si_pw, s_si_group, "Password", 1);
     lv_textarea_set_max_length(s_si_pass, 63);
     lv_obj_add_event_cb(s_si_pass, si_pass_ready, LV_EVENT_READY, NULL);
     s_si_msg = lv_label_create(s_si_pw);
     lv_label_set_text(s_si_msg, "");
     lv_obj_set_style_text_font(s_si_msg, &lv_font_montserrat_12, 0);
     lv_label_set_long_mode(s_si_msg, LV_LABEL_LONG_WRAP);
-    s_si_back = w10m_button(s_si_pw, "Back", si_back_clicked, NULL);
-    s_si_go = w10m_button(s_si_pw, "Sign in", si_go_clicked, NULL);
+    s_si_back = purr_ui_button(s_si_pw, "Back", si_back_clicked, NULL);
+    s_si_go = purr_ui_button(s_si_pw, "Sign in", si_go_clicked, NULL);
 
     lv_indev_t *kb = purr_lvgl_keypad();
     if (kb != NULL) {

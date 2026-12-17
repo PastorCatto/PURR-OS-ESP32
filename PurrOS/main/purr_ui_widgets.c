@@ -1,10 +1,10 @@
-/* purr_w10m_widgets.c - see purr_w10m_widgets.h. These are the Settings app's helpers, moved here unchanged. */
-#include "purr_w10m_widgets.h"
+/* purr_ui_widgets.c - see purr_ui_widgets.h (the UI core toolkit, plan1.md D19; was purr_w10m_widgets.c). */
+#include "purr_ui_widgets.h"
 
 #include "purr_w10m_theme.h"
 #include "purr_ipod_fonts.h"
 
-/* The grouped list (the iPod look inside apps, plan7.md "looks table"): a section heading (w10m_title) is a small capital label, and the rows and switches that follow it on the same
+/* The grouped list (the iPod look inside apps, plan7.md "looks table"): a section heading (purr_ui_title) is a small capital label, and the rows and switches that follow it on the same
  * parent are gathered in one rounded white card with hairlines between them. Nothing in the callers changes: any other widget on that parent closes the card, and so does a
  * parent that has grown another child since. In the other looks none of this exists and every helper builds straight on the parent. */
 static lv_obj_t *s_grp;                 /* the card being filled */
@@ -80,7 +80,7 @@ static void grp_row_look(lv_obj_t *row, int in_card, int first)
     }
 }
 
-lv_obj_t *w10m_text(lv_obj_t *parent, const char *text)
+lv_obj_t *purr_ui_text(lv_obj_t *parent, const char *text)
 {
     grp_close(parent);
     lv_obj_t *l = lv_label_create(parent);
@@ -90,7 +90,7 @@ lv_obj_t *w10m_text(lv_obj_t *parent, const char *text)
     return l;
 }
 
-lv_obj_t *w10m_dim(lv_obj_t *parent, const char *text)
+lv_obj_t *purr_ui_dim(lv_obj_t *parent, const char *text)
 {
     grp_close(parent);
     lv_obj_t *l = lv_label_create(parent);
@@ -102,7 +102,7 @@ lv_obj_t *w10m_dim(lv_obj_t *parent, const char *text)
     return l;
 }
 
-lv_obj_t *w10m_title(lv_obj_t *parent, const char *text)
+lv_obj_t *purr_ui_title(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
@@ -138,7 +138,7 @@ lv_obj_t *w10m_title(lv_obj_t *parent, const char *text)
     return l;
 }
 
-void w10m_space(lv_obj_t *parent, int h)
+void purr_ui_space(lv_obj_t *parent, int h)
 {
     grp_close(parent);
     lv_obj_t *s = lv_obj_create(parent);
@@ -146,7 +146,7 @@ void w10m_space(lv_obj_t *parent, int h)
     lv_obj_set_size(s, 1, h);
 }
 
-lv_obj_t *w10m_switch(lv_obj_t *parent, const char *text, int on, lv_event_cb_t cb)
+lv_obj_t *purr_ui_switch(lv_obj_t *parent, const char *text, int on, lv_event_cb_t cb)
 {
     int wheel = purr_theme_wheel_look(), in_card, first;
     lv_obj_t *cont = grp_for(parent, &in_card, &first);
@@ -159,7 +159,7 @@ lv_obj_t *w10m_switch(lv_obj_t *parent, const char *text, int on, lv_event_cb_t 
     } else {
         purr_theme_row_divider(row);
     }
-    lv_obj_t *l = w10m_text(row, text);
+    lv_obj_t *l = purr_ui_text(row, text);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, wheel ? 10 : 0, 0);
     lv_obj_t *sw = lv_switch_create(row);
     lv_obj_set_size(sw, 44, 22);
@@ -171,7 +171,7 @@ lv_obj_t *w10m_switch(lv_obj_t *parent, const char *text, int on, lv_event_cb_t 
     return sw;
 }
 
-lv_obj_t *w10m_slider(lv_obj_t *parent, int value, int min, int max, lv_event_code_t when, lv_event_cb_t cb)
+lv_obj_t *purr_ui_slider(lv_obj_t *parent, int value, int min, int max, lv_event_code_t when, lv_event_cb_t cb)
 {
     grp_close(parent);
     lv_obj_t *sl = lv_slider_create(parent);
@@ -184,7 +184,7 @@ lv_obj_t *w10m_slider(lv_obj_t *parent, int value, int min, int max, lv_event_co
     return sl;
 }
 
-lv_obj_t *w10m_dropdown(lv_obj_t *parent, const char *options, int selected, int width, lv_event_cb_t cb)
+lv_obj_t *purr_ui_dropdown(lv_obj_t *parent, const char *options, int selected, int width, lv_event_cb_t cb)
 {
     grp_close(parent);
     lv_obj_t *dd = lv_dropdown_create(parent);
@@ -210,12 +210,12 @@ static void last_button_cb(lv_event_t *e)
     }
 }
 
-lv_obj_t *w10m_last_button(void)
+lv_obj_t *purr_ui_last_button(void)
 {
     return s_last_button;
 }
 
-lv_obj_t *w10m_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *ud)
+lv_obj_t *purr_ui_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *ud)
 {
     grp_close(parent);
     lv_obj_t *b = lv_button_create(parent);
@@ -228,13 +228,13 @@ lv_obj_t *w10m_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void
     return b;
 }
 
-void w10m_button_text(lv_obj_t *b, const char *text)
+void purr_ui_button_text(lv_obj_t *b, const char *text)
 {
     lv_label_set_text(lv_obj_get_child(b, 0), text);
 }
 
 /* A one-line text box on the hardware keyboard; every box on a page joins the page's keypad group. */
-lv_obj_t *w10m_input(lv_obj_t *parent, lv_group_t *group, const char *placeholder, int secret)
+lv_obj_t *purr_ui_input(lv_obj_t *parent, lv_group_t *group, const char *placeholder, int secret)
 {
     grp_close(parent);
     lv_obj_t *ta = lv_textarea_create(parent);
@@ -250,7 +250,7 @@ lv_obj_t *w10m_input(lv_obj_t *parent, lv_group_t *group, const char *placeholde
 }
 
 /* A tappable row: title over a dim line, optional right-hand text. */
-lv_obj_t *w10m_row(lv_obj_t *parent, const char *title, const char *sub, int enabled, lv_event_cb_t cb, void *ud)
+lv_obj_t *purr_ui_row(lv_obj_t *parent, const char *title, const char *sub, int enabled, lv_event_cb_t cb, void *ud)
 {
     int wheel = purr_theme_wheel_look(), in_card, first;
     lv_obj_t *cont = grp_for(parent, &in_card, &first);
@@ -274,7 +274,7 @@ lv_obj_t *w10m_row(lv_obj_t *parent, const char *title, const char *sub, int ena
         lv_obj_set_height(row, 46);
         purr_theme_row_divider(row);
     }
-    lv_obj_t *t = w10m_text(row, title);
+    lv_obj_t *t = purr_ui_text(row, title);
     if (type) {
         lv_obj_set_style_text_font(t, &lv_font_montserrat_16, 0);
     }

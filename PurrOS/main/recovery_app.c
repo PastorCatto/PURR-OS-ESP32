@@ -35,7 +35,7 @@ int recovery_gate_open_for(uint16_t reasons)
 #include "purr_trust_os.h"
 #include "purr_users.h"
 #include "purr_w10m_theme.h"
-#include "purr_w10m_widgets.h"
+#include "purr_ui_widgets.h"
 
 static const char *TAG = "recovery";
 
@@ -276,69 +276,69 @@ static void home(void)
     char who[96];
     snprintf(who, sizeof(who), "Recovery mode - signed in as %.32s%s", purr_login_current()->name,
              purr_login_elevated() ? " (administrator)" : "");
-    w10m_dim(s_body, who);
+    purr_ui_dim(s_body, who);
     const char *lines[PURR_RR_COUNT];
     int n = purr_reason_lines(s_reasons, lines, PURR_RR_COUNT);
     if (n == 0) {
-        w10m_dim(s_body, "Nothing looks wrong. Pick what you'd like to do.");
+        purr_ui_dim(s_body, "Nothing looks wrong. Pick what you'd like to do.");
     } else {
-        w10m_dim(s_body, "Here's why you're here:");
+        purr_ui_dim(s_body, "Here's why you're here:");
         for (int i = 0; i < n; i++) {
             char buf[96];
             snprintf(buf, sizeof(buf), "- %s", lines[i]);
-            w10m_dim(s_body, buf);
+            purr_ui_dim(s_body, buf);
         }
     }
-    w10m_space(s_body, 6);
-    w10m_row(s_body, "Restart", "Try starting normally again", 1, restart_cb, NULL);
-    w10m_row(s_body, "Reinstall " PURR_BRAND_PRODUCT, "Keeps your accounts and files", 1, admin_cb, (void *)(intptr_t)SC_KEEP);
-    w10m_row(s_body, "Reinstall and erase everything", "Starts over like a new device", 1, admin_cb,
+    purr_ui_space(s_body, 6);
+    purr_ui_row(s_body, "Restart", "Try starting normally again", 1, restart_cb, NULL);
+    purr_ui_row(s_body, "Reinstall " PURR_BRAND_PRODUCT, "Keeps your accounts and files", 1, admin_cb, (void *)(intptr_t)SC_KEEP);
+    purr_ui_row(s_body, "Reinstall and erase everything", "Starts over like a new device", 1, admin_cb,
              (void *)(intptr_t)SC_ERASE_INFO);
-    w10m_row(s_body, "Security", "The bootloader's protection", 1, admin_strict_cb, (void *)(intptr_t)SC_SECURITY);
+    purr_ui_row(s_body, "Security", "The bootloader's protection", 1, admin_strict_cb, (void *)(intptr_t)SC_SECURITY);
 }
 
 static void keep(void)
 {
     heading("Reinstall " PURR_BRAND_PRODUCT);
-    w10m_dim(s_body, "We'll download a fresh copy of the system. Your accounts, apps and files stay right where they are.");
-    w10m_dim(s_body, "It needs Wi-Fi (or a cable) and takes a few minutes. Keep it charged.");
-    w10m_space(s_body, 6);
-    lv_obj_t *b = w10m_button(s_body, "Reinstall", keep_go_cb, NULL);
+    purr_ui_dim(s_body, "We'll download a fresh copy of the system. Your accounts, apps and files stay right where they are.");
+    purr_ui_dim(s_body, "It needs Wi-Fi (or a cable) and takes a few minutes. Keep it charged.");
+    purr_ui_space(s_body, 6);
+    lv_obj_t *b = purr_ui_button(s_body, "Reinstall", keep_go_cb, NULL);
     purr_theme_apply(b, PURR_TH_ACCENT_BG);
-    w10m_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
+    purr_ui_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
 }
 
 static void erase_info(void)
 {
     heading("Erase everything");
-    w10m_dim(s_body, "This deletes every account, app and file on this device, then installs " PURR_BRAND_PRODUCT " again as if it were new. The saved Wi-Fi network is kept so it can download " PURR_BRAND_PRODUCT " by itself.");
-    w10m_dim(s_body, "It can't be undone.");
-    w10m_space(s_body, 6);
-    lv_obj_t *b = w10m_button(s_body, "Continue", go_cb, (void *)(intptr_t)SC_ERASE_SURE);
+    purr_ui_dim(s_body, "This deletes every account, app and file on this device, then installs " PURR_BRAND_PRODUCT " again as if it were new. The saved Wi-Fi network is kept so it can download " PURR_BRAND_PRODUCT " by itself.");
+    purr_ui_dim(s_body, "It can't be undone.");
+    purr_ui_space(s_body, 6);
+    lv_obj_t *b = purr_ui_button(s_body, "Continue", go_cb, (void *)(intptr_t)SC_ERASE_SURE);
     purr_theme_apply(b, PURR_TH_ACCENT_BG);
-    w10m_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
+    purr_ui_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
 }
 
 static void gate(void)
 {
     heading("Administrator needed");
-    w10m_dim(s_body, "This changes the device, so an administrator has to say it's OK. Type their name and password. They stay signed in until the device restarts.");
-    s_ta_user = w10m_input(s_body, s_group, "Administrator name", 0);
-    s_ta_pass = w10m_input(s_body, s_group, "Password", 1);
+    purr_ui_dim(s_body, "This changes the device, so an administrator has to say it's OK. Type their name and password. They stay signed in until the device restarts.");
+    s_ta_user = purr_ui_input(s_body, s_group, "Administrator name", 0);
+    s_ta_pass = purr_ui_input(s_body, s_group, "Password", 1);
     make_status();
-    lv_obj_t *b = w10m_button(s_body, "Check", verify_cb, NULL);
+    lv_obj_t *b = purr_ui_button(s_body, "Check", verify_cb, NULL);
     purr_theme_apply(b, PURR_TH_ACCENT_BG);
-    w10m_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
+    purr_ui_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
 }
 
 static void erase_sure(void)
 {
     heading("Last chance");
-    w10m_dim(s_body, "Everything on this device will be erased and " PURR_BRAND_PRODUCT " reinstalled.");
-    w10m_space(s_body, 6);
-    lv_obj_t *b = w10m_button(s_body, "Erase everything", erase_go_cb, NULL);
+    purr_ui_dim(s_body, "Everything on this device will be erased and " PURR_BRAND_PRODUCT " reinstalled.");
+    purr_ui_space(s_body, 6);
+    lv_obj_t *b = purr_ui_button(s_body, "Erase everything", erase_go_cb, NULL);
     lv_obj_set_style_bg_color(b, lv_color_hex(0xC42B1C), 0);
-    w10m_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
+    purr_ui_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
 }
 
 static void restore_cb(lv_event_t *e)
@@ -380,42 +380,42 @@ static void security(void)
     char b[96];
     snprintf(b, sizeof(b), "Bootloader now: %s%s", modes[st.mode_now < 3 ? st.mode_now : 1],
              st.dev_now ? " (developer mode)" : "");
-    w10m_text(s_body, b);
-    w10m_dim(s_body, st.signed_now ? "This device has a signed security policy." : "No signed policy: the default rules apply.");
-    w10m_space(s_body, 6);
+    purr_ui_text(s_body, b);
+    purr_ui_dim(s_body, st.signed_now ? "This device has a signed security policy." : "No signed policy: the default rules apply.");
+    purr_ui_space(s_body, 6);
     if (st.dev_now) {
-        w10m_dim(s_body, "Developer mode lets unsigned or failed images start. You can turn the full protection back on.");
-        w10m_row(s_body, "Restore full security", "Takes effect after a restart", 1, restore_cb, NULL);
+        purr_ui_dim(s_body, "Developer mode lets unsigned or failed images start. You can turn the full protection back on.");
+        purr_ui_row(s_body, "Restore full security", "Takes effect after a restart", 1, restore_cb, NULL);
     } else if (purr_secure_dev_locked()) {
-        w10m_dim(s_body, "This device's signed policy doesn't allow weakening the bootloader.");
+        purr_ui_dim(s_body, "This device's signed policy doesn't allow weakening the bootloader.");
     } else {
-        w10m_row(s_body, "Weaken security...", "Lets unsigned system images start", 1, go_cb, (void *)(intptr_t)SC_WEAKEN);
+        purr_ui_row(s_body, "Weaken security...", "Lets unsigned system images start", 1, go_cb, (void *)(intptr_t)SC_WEAKEN);
     }
-    w10m_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
+    purr_ui_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
 }
 
 static void weaken(void)
 {
     s_weaken_ok = 0;
     heading("Weaken security?");
-    w10m_dim(s_body, "The bootloader will start images that aren't signed, or that fail their check. Anyone who gets hold of the device could load their own code onto it.");
-    w10m_dim(s_body, "So by default your data is erased first, and nobody can use this to get at it.");
-    w10m_space(s_body, 6);
-    lv_obj_t *b = w10m_button(s_body, "Erase my data and weaken", weaken_wipe_cb, NULL);
+    purr_ui_dim(s_body, "The bootloader will start images that aren't signed, or that fail their check. Anyone who gets hold of the device could load their own code onto it.");
+    purr_ui_dim(s_body, "So by default your data is erased first, and nobody can use this to get at it.");
+    purr_ui_space(s_body, 6);
+    lv_obj_t *b = purr_ui_button(s_body, "Erase my data and weaken", weaken_wipe_cb, NULL);
     purr_theme_apply(b, PURR_TH_ACCENT_BG);
-    w10m_button(s_body, "Keep my data (risky)", go_cb, (void *)(intptr_t)SC_WEAKEN_KEEP);
-    w10m_button(s_body, "Cancel", go_cb, (void *)(intptr_t)SC_SECURITY);
+    purr_ui_button(s_body, "Keep my data (risky)", go_cb, (void *)(intptr_t)SC_WEAKEN_KEEP);
+    purr_ui_button(s_body, "Cancel", go_cb, (void *)(intptr_t)SC_SECURITY);
 }
 
 static void weaken_keep(void)
 {
     heading("Keep your data?");
-    w10m_dim(s_body, "It's your device and your call. But with security weakened and your data kept, someone with the device could load code that reads your accounts and files.");
-    w10m_switch(s_body, "I understand the risk", s_weaken_ok, understand_cb);
-    w10m_space(s_body, 6);
-    lv_obj_t *b = w10m_button(s_body, "Weaken and keep my data", weaken_keep_cb, NULL);
+    purr_ui_dim(s_body, "It's your device and your call. But with security weakened and your data kept, someone with the device could load code that reads your accounts and files.");
+    purr_ui_switch(s_body, "I understand the risk", s_weaken_ok, understand_cb);
+    purr_ui_space(s_body, 6);
+    lv_obj_t *b = purr_ui_button(s_body, "Weaken and keep my data", weaken_keep_cb, NULL);
     lv_obj_set_style_bg_color(b, lv_color_hex(0xC42B1C), 0);
-    w10m_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_WEAKEN);
+    purr_ui_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_WEAKEN);
 }
 
 /* The strip on (the working screen) or off (every other screen). The body moves down to make room and gives it back. */
@@ -445,7 +445,7 @@ static void working(void)
     s_stage = s_strip_lbl;
     s_bar = s_strip_bar;
     heading(s_erase == 1 ? "Erasing..." : "Hang on...");
-    w10m_dim(s_body, "Don't switch it off.");
+    purr_ui_dim(s_body, "Don't switch it off.");
 }
 
 static void show(screen_t sc)
@@ -514,7 +514,7 @@ static void tick_cb(lv_timer_t *t)
         } else {
             lv_label_set_text(s_stage, msg[0] ? msg : "That didn't work.");
             lv_obj_set_style_text_color(s_stage, lv_color_hex(0xFFB900), 0);
-            w10m_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
+            purr_ui_button(s_body, "Back", go_cb, (void *)(intptr_t)SC_HOME);
         }
         return;
     }

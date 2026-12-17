@@ -66,7 +66,7 @@
 #include "purr_ui_service.h"
 #include "purr_w10m_priv.h"
 #include "purr_w10m_theme.h"
-#include "purr_w10m_widgets.h"
+#include "purr_ui_widgets.h"
 
 static const char *TAG = "settings";
 
@@ -157,20 +157,20 @@ static int acting_admin(void)
 
 /* ---------------------------------------------------------------- the helpers (the reference's cm_*) */
 
-/* The helpers are shared with the OOBE (purr_w10m_widgets.c); the old names stay for this file. */
-#define cm_text w10m_text
-#define cm_dim w10m_dim
-#define cm_title w10m_title
-#define cm_space w10m_space
-#define cm_switch w10m_switch
-#define cm_slider w10m_slider
-#define cm_dropdown w10m_dropdown
-#define cm_button w10m_button
-#define cm_button_text w10m_button_text
-#define cm_row w10m_row
+/* The helpers are shared with the OOBE (purr_ui_widgets.c); the old names stay for this file. */
+#define cm_text purr_ui_text
+#define cm_dim purr_ui_dim
+#define cm_title purr_ui_title
+#define cm_space purr_ui_space
+#define cm_switch purr_ui_switch
+#define cm_slider purr_ui_slider
+#define cm_dropdown purr_ui_dropdown
+#define cm_button purr_ui_button
+#define cm_button_text purr_ui_button_text
+#define cm_row purr_ui_row
 static lv_obj_t *cm_input(lv_obj_t *parent, const char *placeholder, int secret)
 {
-    return w10m_input(parent, s_group, placeholder, secret);
+    return purr_ui_input(parent, s_group, placeholder, secret);
 }
 
 /* The page's result line: good news in the accent colour, bad news in amber. */
@@ -187,7 +187,7 @@ static void say(const char *text, int good)
     }
     lv_label_set_text(s_status, text);
     lv_obj_set_style_text_color(s_status, good ? purr_theme_accent_color() : purr_theme_warn_color(), 0);
-    lv_obj_t *b = w10m_last_button();           /* an error sits right under the button that failed */
+    lv_obj_t *b = purr_ui_last_button();           /* an error sits right under the button that failed */
     if (!good && b != NULL && lv_obj_get_parent(b) != NULL && lv_obj_is_valid(s_status)) {
         lv_obj_t *par = lv_obj_get_parent(b);
         lv_obj_set_parent(s_status, par);

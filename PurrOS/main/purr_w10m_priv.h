@@ -39,9 +39,6 @@ void w10m_banner_post(const char *msg, int bad);
 /* A new notification (the notification shade and the strip) from any task. */
 void w10m_note_post(const char *title, const char *text);
 
-/* The button (from w10m_button) that was pressed last, or NULL if it has since been deleted. UI task only. */
-lv_obj_t *w10m_last_button(void);
-
 /* Puts an app window (a sheet over the start screen) at the right depth: above the other sheets, beneath the lock
  * screen and the status strip. UI task only. */
 void w10m_place_sheet(lv_obj_t *sheet);

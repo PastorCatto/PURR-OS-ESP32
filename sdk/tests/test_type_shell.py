@@ -132,7 +132,7 @@ class TheTheme(unittest.TestCase):
 
     def test_settings_has_a_type_layout_decided_by_the_theme(self):
         """The layout lives in the shared primitives and one branch of the main page, chosen by the theme at run time, so no other build changes."""
-        widgets = read("PurrOS", "main", "purr_w10m_widgets.c")
+        widgets = read("PurrOS", "main", "purr_ui_widgets.c")
         self.assertGreaterEqual(widgets.count("purr_theme_type_look()"), 3)           # title, switch row, tappable row
         settings = read("PurrOS", "main", "purr_w10m_settings.c")
         i = settings.index("static void page_main(void)")

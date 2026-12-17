@@ -11,7 +11,7 @@
 #include "purr_reason.h"
 #include "purr_settings.h"
 #include "purr_w10m_theme.h"
-#include "purr_w10m_widgets.h"
+#include "purr_ui_widgets.h"
 
 #define MAX_AP 8
 #define HEAD_H 24          /* part 2 only: a line for the install that runs in the background */
@@ -422,9 +422,9 @@ static void page_wrong(void)
         lv_obj_set_width(g, LV_PCT(100));
         lv_obj_set_style_text_font(g, head_font(), 0);
         purr_theme_apply(g, PURR_TH_TEXT);
-        w10m_text(s_body, "This is a network install.");
-        w10m_space(s_body, 6);
-        w10m_dim(s_body, "Looks like this is the first time it has been run. We'll hop on Wi-Fi and grab " PURR_BRAND_PRODUCT " for you.");
+        purr_ui_text(s_body, "This is a network install.");
+        purr_ui_space(s_body, 6);
+        purr_ui_dim(s_body, "Looks like this is the first time it has been run. We'll hop on Wi-Fi and grab " PURR_BRAND_PRODUCT " for you.");
         set_next("OK", 1);
         return;
     }
@@ -434,17 +434,17 @@ static void page_wrong(void)
     lv_obj_set_width(h, LV_PCT(100));
     lv_obj_set_style_text_font(h, head_font(), 0);
     purr_theme_apply(h, PURR_TH_TEXT);
-    w10m_text(s_body, "We need to recover this device.");
-    w10m_space(s_body, 6);
+    purr_ui_text(s_body, "We need to recover this device.");
+    purr_ui_space(s_body, 6);
     const char *lines[PURR_RR_COUNT];
     int n = purr_reason_lines(reasons, lines, PURR_RR_COUNT);
     if (n == 0) {
-        w10m_dim(s_body, "The device could not start the way it should.");
+        purr_ui_dim(s_body, "The device could not start the way it should.");
     }
     for (int i = 0; i < n; i++) {
         char buf[96];
         snprintf(buf, sizeof(buf), "- %s", lines[i]);
-        w10m_dim(s_body, buf);
+        purr_ui_dim(s_body, buf);
     }
     set_next("OK", 1);
 }
@@ -474,7 +474,7 @@ static void legal_wifi_cb(lv_event_t *e)
 static void page_legal(void)
 {
     if (!droid()) {
-        w10m_title(s_body, "The legal stuff & cool people");
+        purr_ui_title(s_body, "The legal stuff & cool people");
     }
     s_legal_label = lv_label_create(s_body);
     lv_label_set_text(s_legal_label, "Just a sec...");
@@ -487,9 +487,9 @@ static void page_legal(void)
     lv_obj_set_size(s_legal_btns, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_legal_btns, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_gap(s_legal_btns, 6, 0);
-    lv_obj_t *b1 = w10m_button(s_legal_btns, "Try again", legal_retry_cb, NULL);
+    lv_obj_t *b1 = purr_ui_button(s_legal_btns, "Try again", legal_retry_cb, NULL);
     lv_obj_set_width(b1, LV_PCT(48));
-    lv_obj_t *b2 = w10m_button(s_legal_btns, "Check Wi-Fi", legal_wifi_cb, NULL);
+    lv_obj_t *b2 = purr_ui_button(s_legal_btns, "Check Wi-Fi", legal_wifi_cb, NULL);
     lv_obj_set_width(b2, LV_PCT(48));
     lv_obj_add_flag(s_legal_btns, LV_OBJ_FLAG_HIDDEN);
     set_next("Continue", 1);
@@ -533,7 +533,7 @@ static void wifi_list_build(void)
 {
     lv_obj_clean(s_ap_list);
     if (s_nap <= 0) {
-        w10m_dim(s_ap_list, "No networks found. Move a little closer, then go Back and try again.");
+        purr_ui_dim(s_ap_list, "No networks found. Move a little closer, then go Back and try again.");
         return;
     }
     const char *rem = s_ops->remembered_ssid ? s_ops->remembered_ssid() : NULL;
@@ -541,7 +541,7 @@ static void wifi_list_build(void)
         char sub[48];
         snprintf(sub, sizeof(sub), "%s%s%d dBm", (rem && strcmp(rem, s_ap[i].ssid) == 0) ? "remembered   " : "",
                  s_ap[i].secure ? "secured   " : "open   ", s_ap[i].rssi);
-        w10m_row(s_ap_list, s_ap[i].ssid, sub, 1, ap_clicked, (void *)(intptr_t)i);
+        purr_ui_row(s_ap_list, s_ap[i].ssid, sub, 1, ap_clicked, (void *)(intptr_t)i);
     }
 }
 
@@ -550,22 +550,22 @@ static void page_wifi(void)
     if (droid() && s_part == PURR_OOBE_PART_FIRSTBOOT && s_ops->background != NULL) {
         int q = s_ops->background(NULL, 0);
         if (q >= 0 && q < 1000) {                               /* the install is downloading: a scan for networks would interrupt it */
-            w10m_dim(s_body, "You're online. The install is using the connection, so choosing another network waits until it has finished. You can change it in Settings.");
+            purr_ui_dim(s_body, "You're online. The install is using the connection, so choosing another network waits until it has finished. You can change it in Settings.");
             set_next("Next", 1);
             return;
         }
     }
     if (!droid()) {                                             /* the Froyo title bar already says Wi-Fi: the networks start right under it */
-        w10m_title(s_body, "Let's get you connected");
+        purr_ui_title(s_body, "Let's get you connected");
     }
     int offline = s_detour || (s_ops->need_wifi != NULL && s_ops->need_wifi());
-    w10m_dim(s_body, s_preloaded ? "Everything is already on this device, so you can skip this. Connect to get app updates and the time from the network."
+    purr_ui_dim(s_body, s_preloaded ? "Everything is already on this device, so you can skip this. Connect to get app updates and the time from the network."
                                  : offline ? "The rest of the system couldn't be downloaded. Pick your network and it will carry on."
                                            : "Pick your network and " PURR_BRAND_PRODUCT " will be ready for you.");
     s_connected = 0;
     set_next(s_preloaded ? "Skip" : "Next", s_preloaded);      /* a ready-to-go device works without a network: it can be left for later (Settings) */
     if (s_ops->wired != NULL && s_ops->wired()) {
-        w10m_dim(s_body, "You're on a wired network. Waiting for an address...");
+        purr_ui_dim(s_body, "You're on a wired network. Waiting for an address...");
         make_status();
         job_start(PURR_OOBE_JOB_CONNECT, "", "");
         return;
@@ -575,10 +575,10 @@ static void page_wifi(void)
     lv_obj_set_width(s_ap_list, LV_PCT(100));
     lv_obj_set_height(s_ap_list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_ap_list, LV_FLEX_FLOW_COLUMN);
-    w10m_dim(s_ap_list, "Looking for networks...");
-    s_ta_wifi_pass = w10m_input(s_body, s_group, "Password", 1);
+    purr_ui_dim(s_ap_list, "Looking for networks...");
+    s_ta_wifi_pass = purr_ui_input(s_body, s_group, "Password", 1);
     lv_obj_add_flag(s_ta_wifi_pass, LV_OBJ_FLAG_HIDDEN);
-    s_wifi_connect = w10m_button(s_body, "Connect", wifi_connect_cb, NULL);
+    s_wifi_connect = purr_ui_button(s_body, "Connect", wifi_connect_cb, NULL);
     lv_obj_set_width(s_wifi_connect, LV_PCT(100));
     lv_obj_add_flag(s_wifi_connect, LV_OBJ_FLAG_HIDDEN);
     make_status();
@@ -612,13 +612,13 @@ static void srv_list_build(void)
 {
     lv_obj_clean(s_srv_list);
     if (s_nsrv <= 0) {
-        w10m_dim(s_srv_list, "Nothing found. Is broken-kitten-recovery running on a computer on this network? You can try the internet instead.");
+        purr_ui_dim(s_srv_list, "Nothing found. Is broken-kitten-recovery running on a computer on this network? You can try the internet instead.");
         return;
     }
     for (int i = 0; i < s_nsrv; i++) {
         char sub[120];
         snprintf(sub, sizeof(sub), "%s   %s", s_srv[i].base, strncmp(s_srv[i].id, "relay-", 6) == 0 ? "recovery computer" : "dev server");
-        w10m_row(s_srv_list, s_srv[i].name, sub, 1, srv_clicked, (void *)(intptr_t)i);
+        purr_ui_row(s_srv_list, s_srv[i].name, sub, 1, srv_clicked, (void *)(intptr_t)i);
     }
 }
 
@@ -645,22 +645,22 @@ static void internet_cb(lv_event_t *e)
 static void page_devserver(void)
 {
     if (s_ops->dev_recovery != NULL && s_ops->dev_recovery()) {
-        w10m_title(s_body, "Use your dev server?");
-        w10m_dim(s_body, "Developer mode is on, so we can grab " PURR_BRAND_PRODUCT " from a server on your network instead of the internet.");
+        purr_ui_title(s_body, "Use your dev server?");
+        purr_ui_dim(s_body, "Developer mode is on, so we can grab " PURR_BRAND_PRODUCT " from a server on your network instead of the internet.");
     } else {
-        w10m_title(s_body, "Use a recovery computer?");
-        w10m_dim(s_body, "A computer on this network running broken-kitten-recovery can send " PURR_BRAND_PRODUCT " to this device. Pick it only if it is yours.");
+        purr_ui_title(s_body, "Use a recovery computer?");
+        purr_ui_dim(s_body, "A computer on this network running broken-kitten-recovery can send " PURR_BRAND_PRODUCT " to this device. Pick it only if it is yours.");
     }
     s_srv_list = lv_obj_create(s_body);
     lv_obj_remove_style_all(s_srv_list);
     lv_obj_set_width(s_srv_list, LV_PCT(100));
     lv_obj_set_height(s_srv_list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_srv_list, LV_FLEX_FLOW_COLUMN);
-    w10m_dim(s_srv_list, "Looking for servers...");
+    purr_ui_dim(s_srv_list, "Looking for servers...");
     make_status();
-    lv_obj_t *b = w10m_button(s_body, "Use the internet instead", internet_cb, NULL);
+    lv_obj_t *b = purr_ui_button(s_body, "Use the internet instead", internet_cb, NULL);
     lv_obj_set_width(b, LV_PCT(100));
-    w10m_dim(s_body, "It still has to be signed by the boot key before anything is installed.");
+    purr_ui_dim(s_body, "It still has to be signed by the boot key before anything is installed.");
     s_nsrv = 0;
     s_srv_sel = -1;
     set_next("Use it", 0);
@@ -678,9 +678,9 @@ static void page_restoring(void)
     strip_set(1);
     s_stage = s_strip_lbl;
     s_progress = s_strip_bar;
-    w10m_title(s_body, "Okay, getting this sorted out.");
-    w10m_dim(s_body, "This takes a few minutes. Keep it charged or plugged in.");
-    s_relay_btn = w10m_button(s_body, "Use a recovery computer", relay_cb, NULL);
+    purr_ui_title(s_body, "Okay, getting this sorted out.");
+    purr_ui_dim(s_body, "This takes a few minutes. Keep it charged or plugged in.");
+    s_relay_btn = purr_ui_button(s_body, "Use a recovery computer", relay_cb, NULL);
     lv_obj_set_width(s_relay_btn, LV_PCT(100));
     lv_obj_add_flag(s_relay_btn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_next, LV_OBJ_FLAG_HIDDEN);
@@ -696,8 +696,8 @@ static void page_finishing(void)
     strip_set(1);
     s_stage = s_strip_lbl;
     s_progress = s_strip_bar;
-    w10m_title(s_body, "Just a few more minutes");
-    w10m_dim(s_body, "Your files are safe. " PURR_BRAND_PRODUCT " starts by itself when this is done. Keep it charged or plugged in.");
+    purr_ui_title(s_body, "Just a few more minutes");
+    purr_ui_dim(s_body, "Your files are safe. " PURR_BRAND_PRODUCT " starts by itself when this is done. Keep it charged or plugged in.");
     lv_obj_add_flag(s_next, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     s_restoring_done = 0;
@@ -707,11 +707,11 @@ static void page_finishing(void)
 
 static void page_welcome(void)
 {
-    w10m_title(s_body, "Welcome to " PURR_BRAND_PRODUCT);
-    w10m_dim(s_body, "A few quick steps and this device is ready. You can change all of it later in Settings.");
-    w10m_space(s_body, 4);
-    w10m_row(s_body, "Language", "English (United States)", 1, NULL, NULL);
-    w10m_row(s_body, "Keyboard", "QWERTY, this handset", 1, NULL, NULL);
+    purr_ui_title(s_body, "Welcome to " PURR_BRAND_PRODUCT);
+    purr_ui_dim(s_body, "A few quick steps and this device is ready. You can change all of it later in Settings.");
+    purr_ui_space(s_body, 4);
+    purr_ui_row(s_body, "Language", "English (United States)", 1, NULL, NULL);
+    purr_ui_row(s_body, "Keyboard", "QWERTY, this handset", 1, NULL, NULL);
 }
 
 #define INSTALL_STEPS 5
@@ -744,7 +744,7 @@ static void install_refresh(int p, const char *msg)
     if (p == -2) {                                              /* it failed: say what, and offer to try again, or to carry on without */
         set_status(msg != NULL && msg[0] ? msg : "The install did not finish. You can add the rest later from Settings.", 0);
         if (s_ops->retry != NULL) {
-            w10m_button_text(s_back, "Retry");
+            purr_ui_button_text(s_back, "Retry");
             lv_obj_remove_state(s_back, LV_STATE_DISABLED);
             s_install_failed = 1;
         }
@@ -756,14 +756,14 @@ static void install_refresh(int p, const char *msg)
 
 static void page_install(void)
 {
-    w10m_dim(s_body, "This can take a few minutes. Keep the handset charged.");
+    purr_ui_dim(s_body, "This can take a few minutes. Keep the handset charged.");
     s_progress = lv_bar_create(s_body);
     lv_bar_set_range(s_progress, 0, 1000);
     lv_obj_set_size(s_progress, LV_PCT(100), 12);
     style_bar(s_progress);
-    w10m_space(s_body, 4);
+    purr_ui_space(s_body, 4);
     for (int i = 0; i < INSTALL_STEPS; i++) {
-        s_chk[i] = w10m_text(s_body, "");
+        s_chk[i] = purr_ui_text(s_body, "");
     }
     make_status();
     if (s_ops->start_install != NULL) {
@@ -798,16 +798,16 @@ static void app_switch_cb(lv_event_t *e)
 
 static void page_apps(void)
 {
-    w10m_title(s_body, "Pick your apps");
-    w10m_dim(s_body, "These are already on this device. Choose the ones you want; the others stay out of the way, and you can add them later from Settings.");
+    purr_ui_title(s_body, "Pick your apps");
+    purr_ui_dim(s_body, "These are already on this device. Choose the ones you want; the others stay out of the way, and you can add them later from Settings.");
     s_napps = s_ops->apps_list != NULL ? s_ops->apps_list(s_apps, MAX_APPS_SHOWN) : 0;
     for (int i = 0; i < s_napps; i++) {
         char t[64];
         snprintf(t, sizeof(t), "%.31s  %.11s", s_apps[i].name, s_apps[i].version);
-        s_app_sw[i] = w10m_switch(s_body, t, s_apps[i].selected, app_switch_cb);
+        s_app_sw[i] = purr_ui_switch(s_body, t, s_apps[i].selected, app_switch_cb);
     }
     if (s_napps == 0) {
-        w10m_dim(s_body, "There are no apps to choose from.");
+        purr_ui_dim(s_body, "There are no apps to choose from.");
     }
     set_next("Next", 1);
 }
@@ -846,15 +846,15 @@ static void account_check_cb(lv_event_t *e)
 
 static void page_account(void)
 {
-    w10m_title(s_body, "Let's set up your account");
-    s_ta_name = w10m_input(s_body, s_group, "User name", 0);
-    s_ta_pass = w10m_input(s_body, s_group, "Password", 1);
-    s_ta_confirm = w10m_input(s_body, s_group, "Confirm password", 1);
+    purr_ui_title(s_body, "Let's set up your account");
+    s_ta_name = purr_ui_input(s_body, s_group, "User name", 0);
+    s_ta_pass = purr_ui_input(s_body, s_group, "Password", 1);
+    s_ta_confirm = purr_ui_input(s_body, s_group, "Confirm password", 1);
     lv_obj_add_event_cb(s_ta_name, account_check_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(s_ta_pass, account_check_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(s_ta_confirm, account_check_cb, LV_EVENT_VALUE_CHANGED, NULL);
     make_status();
-    w10m_dim(s_body, "You'll be the administrator, so you can add people and change security settings.");
+    purr_ui_dim(s_body, "You'll be the administrator, so you can add people and change security settings.");
     set_next("Next", 0);
 }
 
@@ -893,13 +893,13 @@ static void mode_cb(lv_event_t *e)
 static void page_time(void)
 {
     if (!droid()) {                                             /* the Froyo title bar already says it */
-        w10m_title(s_body, "Date and time");
+        purr_ui_title(s_body, "Date and time");
     }
     if (droid()) {
-        w10m_switch(s_body, "Set the time from the network", purr_clock_ntp_enabled(), ntp_cb);
-        w10m_space(s_body, 4);
+        purr_ui_switch(s_body, "Set the time from the network", purr_clock_ntp_enabled(), ntp_cb);
+        purr_ui_space(s_body, 4);
     }
-    w10m_text(s_body, "Time zone");
+    purr_ui_text(s_body, "Time zone");
     char names[400] = "";
     for (int i = 0; i < purr_settings_zone_count(); i++) {
         size_t used = strlen(names);
@@ -913,17 +913,17 @@ static void page_time(void)
             sel = i;
         }
     }
-    w10m_dropdown(s_body, names, sel, 200, zone_cb);
-    w10m_space(s_body, 4);
-    w10m_switch(s_body, "24-hour clock", purr_settings_kv_int("time.clock24", 1), clock_cb);
+    purr_ui_dropdown(s_body, names, sel, 200, zone_cb);
+    purr_ui_space(s_body, 4);
+    purr_ui_switch(s_body, "24-hour clock", purr_settings_kv_int("time.clock24", 1), clock_cb);
     if (!droid()) {
-        w10m_dim(s_body, "No stress, you can change these in Settings any time.");
+        purr_ui_dim(s_body, "No stress, you can change these in Settings any time.");
     }
 }
 
 static void page_colour(void)
 {
-    w10m_title(s_body, "Pick a colour you like");
+    purr_ui_title(s_body, "Pick a colour you like");
     lv_obj_t *grid = lv_obj_create(s_body);
     lv_obj_remove_style_all(grid);
     lv_obj_set_width(grid, LV_PCT(100));
@@ -941,34 +941,34 @@ static void page_colour(void)
         lv_obj_clear_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_event_cb(sw, swatch_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    w10m_space(s_body, 2);
-    w10m_text(s_body, "Mode");
-    w10m_dropdown(s_body, "Dark\nLight", purr_theme_dark() ? 0 : 1, 120, mode_cb);
+    purr_ui_space(s_body, 2);
+    purr_ui_text(s_body, "Mode");
+    purr_ui_dropdown(s_body, "Dark\nLight", purr_theme_dark() ? 0 : 1, 120, mode_cb);
 }
 
 static void page_done(void)
 {
-    w10m_title(s_body, "Your " PURR_BRAND_PRODUCT " device is ready");
+    purr_ui_title(s_body, "Your " PURR_BRAND_PRODUCT " device is ready");
     if (droid() && s_part == PURR_OOBE_PART_FIRSTBOOT) {
-        w10m_dim(s_body, "Sign in with the account you just made. Wi-Fi, apps and the rest are in Settings.");
-        w10m_space(s_body, 4);
-        w10m_row(s_body, "Apps from the Store", "Open the Store to add more", 1, NULL, NULL);
+        purr_ui_dim(s_body, "Sign in with the account you just made. Wi-Fi, apps and the rest are in Settings.");
+        purr_ui_space(s_body, 4);
+        purr_ui_row(s_body, "Apps from the Store", "Open the Store to add more", 1, NULL, NULL);
         set_next("Finish", 0);
         bg_update();
         return;
     }
     char line[64];
     snprintf(line, sizeof(line), "Account:  %s", s_account[0] ? s_account : "-");
-    w10m_text(s_body, line);
+    purr_ui_text(s_body, line);
     char zone[48] = "";
     purr_settings_kv_get("time.zone", zone, sizeof(zone));
     snprintf(line, sizeof(line), "Time zone:  %s", zone[0] ? zone : "UTC");
-    w10m_text(s_body, line);
+    purr_ui_text(s_body, line);
     snprintf(line, sizeof(line), "Look:  %s, %s", purr_theme_accent_at(purr_theme_accent())->name,
              purr_theme_dark() ? "dark" : "light");
-    w10m_text(s_body, line);
-    w10m_space(s_body, 4);
-    w10m_dim(s_body, "Finish restarts into " PURR_BRAND_PRODUCT ", and then you can sign in.");
+    purr_ui_text(s_body, line);
+    purr_ui_space(s_body, 4);
+    purr_ui_dim(s_body, "Finish restarts into " PURR_BRAND_PRODUCT ", and then you can sign in.");
     set_next("Finish", 0);
     bg_update();
 }
@@ -993,7 +993,7 @@ static void show_page(int idx)
     lv_obj_remove_flag(s_next, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_state(s_back, LV_STATE_DISABLED);
-    w10m_button_text(s_back, "Back");
+    purr_ui_button_text(s_back, "Back");
     s_install_failed = 0;
     if (idx == 0) {
         lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);            /* the only button on the first page: centred */
@@ -1058,7 +1058,7 @@ static void back_clicked(lv_event_t *e)
         if (s_install_failed && s_ops->retry != NULL) {
             s_install_failed = 0;
             s_ops->retry();
-            w10m_button_text(s_back, "Back");
+            purr_ui_button_text(s_back, "Back");
             lv_obj_add_state(s_back, LV_STATE_DISABLED);
             set_status("", 1);
             set_next("Next", 0);
@@ -1129,10 +1129,10 @@ void purr_oobe_start(int part, const purr_oobe_ops_t *ops, int start_page)
     if (droid()) {
         purr_theme_apply(s_bar, PURR_TH_TITLE_BAR);              /* the same grey as the title bar: Back and Next sit on it like Froyo's setup wizard */
     }
-    s_back = w10m_button(s_bar, "Back", back_clicked, NULL);
+    s_back = purr_ui_button(s_bar, "Back", back_clicked, NULL);
     lv_obj_set_size(s_back, 78, 28);
     lv_obj_align(s_back, LV_ALIGN_LEFT_MID, 10, 0);
-    s_next = w10m_button(s_bar, "Next", next_clicked, NULL);
+    s_next = purr_ui_button(s_bar, "Next", next_clicked, NULL);
     lv_obj_set_size(s_next, 110, 28);
     lv_obj_align(s_next, LV_ALIGN_RIGHT_MID, -10, 0);
     if (!droid()) {
