@@ -59,6 +59,10 @@ repositories, and the battery, signal and Wi-Fi status icons from `frameworks/ba
 (`tools/ui/froyo_pack.py`) and renamed for its asset. Nothing is scaled on the device. The
 resampled PNGs are in `UI/android-assets/`; `purrstrap uiassets build --alpha` packs them.
 
+## Android Open Source Project (Android 4.4.4 icons, the 4.4-style shell)
+
+The 4.4-style shell (plan1.md D20) uses the launcher, navigation-key, status-bar, quick-settings and home-screen icons of the Android 4.4.4 source (tag `android-4.4.4_r2`), copyright (c) The Android Open Source Project, licensed under the **Apache License, Version 2.0**; the notice is `UI/holo-assets/NOTICE` and `UI/holo-assets/MANIFEST.toml` names the source file and sha256 of every picture. `python3 tools/holo_assets.py` fetches them and `--check` compares them with the manifest. They are used unmodified. Only icons that exist in that source are used (no robot, no closed Google apps); the other app icons are ours. "Android" is a trademark of Google LLC; this is not an Android product and implies no endorsement.
+
 **Licence of the shell itself.** The Android style shell's source (`PurrOS/main/purr_android*.c` and `.h`, each marked with an SPDX line) and the original artwork made for it (the `kb_` key legends and the wallpapers) are released under the Apache License, Version 2.0, the same licence as the Android resources above, in respect of the Android Open Source Project. The rest of PURR OS is under the GNU General Public License version 3 (`LICENSE`).
 
 Not used, on purpose: Google application artwork (Gmail, Maps, Market and the like) and any phone
