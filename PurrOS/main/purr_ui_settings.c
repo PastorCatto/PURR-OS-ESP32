@@ -1,10 +1,10 @@
 /*
- * purr_w10m_settings.c - the Settings app of the W10M shell (plan7.md), laid out after the
+ * purr_ui_settings.c - the Settings app of the W10M shell (plan7.md), laid out after the
  * reference project's: a "Find a setting" box over a list of sections, each opening a page of
  * switches, sliders, drop-downs and colour swatches. Written for 320x240; a page is one scrolling
  * column, so it follows the orientation by itself.
  *
- * Everything is styled by the theme (purr_w10m_theme.h): the same helpers an app gets for its own
+ * Everything is styled by the theme (purr_ui_theme.h): the same helpers an app gets for its own
  * windows. Most pages are tied to the real thing behind them:
  *
  *   System          backlight, orientation, which shell starts, restart
@@ -64,8 +64,8 @@
 #include "purr_rd_host.h"
 #include "purr_link.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_priv.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_core.h"
+#include "purr_ui_theme.h"
 #include "purr_ui_widgets.h"
 
 static const char *TAG = "settings";

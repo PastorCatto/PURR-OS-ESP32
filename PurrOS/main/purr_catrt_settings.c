@@ -9,7 +9,7 @@
 #include "purr_catcalls.h"
 #include "purr_catrt.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_priv.h"
+#include "purr_ui_core.h"
 
 static void *open_cb(void *arg)
 {

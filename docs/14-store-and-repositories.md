@@ -29,7 +29,7 @@ CLAUDE.md says apps are sideloaded: only Settings is pre-installed in the shell,
 | [purr_repo_trust.c](../PurrOS/components/coreos/src/purr_repo_trust.c) | Release file, signatures, endorsement, tiers, trusted list |
 | [purr_store.c](../PurrOS/main/purr_store.c) | The store engine: jobs, receipts, settings, seeding |
 | [purr_repo_dev.c](../PurrOS/main/purr_repo_dev.c) | The SDK-server client behind the Developer Portal |
-| [purr_w10m_devportal.c](../PurrOS/main/purr_w10m_devportal.c) | The Developer Portal pages |
+| [purr_ui_devportal.c](../PurrOS/main/purr_ui_devportal.c) | The Developer Portal pages |
 | [purr_builtin_apps.c](../PurrOS/main/purr_builtin_apps.c) | The Store and companion packages, generated into the firmware |
 | [tools/release/gen_builtin_apps.py](../tools/release/gen_builtin_apps.py) | Regenerates that file; run it when the Store apps change |
 | [Apps/store/](../Apps/store/manifest.toml) | The Store app source |

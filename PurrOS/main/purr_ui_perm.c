@@ -1,5 +1,5 @@
 /*
- * purr_w10m_perm.c - the permission prompt (Permissions/SPEC.md section 6, plan10.md).
+ * purr_ui_perm.c - the permission prompt (Permissions/SPEC.md section 6, plan10.md).
  *
  * "<app> wants to <do something>. Allow always / Just once / Don't allow." One card over a dimmed screen; the
  * app that asked is told the answer as PURR_APPEV_PERM. After two refusals the third button offers "Don't ask
@@ -13,8 +13,8 @@
 #include "purr_catrt_power.h"
 #include "purr_perm.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_priv.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_core.h"
+#include "purr_ui_theme.h"
 
 static lv_obj_t *s_scrim, *s_card, *s_text, *s_deny_label;
 static lv_obj_t *s_btn_parent;                  /* where the three buttons go: the card (stacked) or a row of their own (the Android skin) */

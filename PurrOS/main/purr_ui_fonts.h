@@ -1,5 +1,5 @@
 /*
- * purr_ipod_fonts.h - the iPod shell's typefaces (plan7.md, "a more faithful redraft"; UI/fonts/README.md): Liberation Sans (SIL OFL 1.1, metric-compatible with Helvetica and
+ * purr_ui_fonts.h - the iPod shell's typefaces (plan7.md, "a more faithful redraft"; UI/fonts/README.md): Liberation Sans (SIL OFL 1.1, metric-compatible with Helvetica and
  * Arial), bold for rows and titles, regular for values and small print. Bitmap fonts in ipodfonts/, made by tools/ui/gen_lvgl_font.py. Compiled into the built-in shell; the
  * loadable build of the same source (purrstrap shells build) has no font files yet and falls back to Montserrat through the same names.
  */

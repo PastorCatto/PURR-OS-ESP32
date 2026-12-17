@@ -81,27 +81,27 @@
   "help": "accent colour (yours; saved per user)",
   "values": "Lime Green Emerald Teal Cyan Cobalt Indigo Violet Pink Magenta Crimson Red Orange Amber Yellow Brown Olive Steel Mauve Taupe",
   "admin": false,
-  "file": "PurrOS/main/purr_w10m_theme.c"
+  "file": "PurrOS/main/purr_ui_theme.c"
  },
  {
   "key": "theme.base",
   "help": "light or dark background",
   "values": "dark|light",
   "admin": false,
-  "file": "PurrOS/main/purr_w10m_theme.c"
+  "file": "PurrOS/main/purr_ui_theme.c"
  },
  {
   "key": "theme.transparency",
   "help": "see-through status bar and sheets",
   "values": "on|off",
   "admin": false,
-  "file": "PurrOS/main/purr_w10m_theme.c"
+  "file": "PurrOS/main/purr_ui_theme.c"
  },
  {
   "key": "theme.tile_opacity",
   "help": "how solid the start tiles are",
   "values": "40-255",
   "admin": false,
-  "file": "PurrOS/main/purr_w10m_theme.c"
+  "file": "PurrOS/main/purr_ui_theme.c"
  }
 ]

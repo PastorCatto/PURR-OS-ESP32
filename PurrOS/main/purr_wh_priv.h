@@ -25,8 +25,8 @@
 #include "lvgl.h"
 
 #include "purr_driver_class.h"
-#include "purr_w10m_priv.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_core.h"
+#include "purr_ui_theme.h"
 #include "purr_wh_fonts.h"
 
 /* The Click Wheel look (plan7.md, "The Click Wheel shell"): CONFIG_PURR_SHELL_WHEEL builds the Type shell's engine with the iPod-style screens (purr_wh.c) in place of its

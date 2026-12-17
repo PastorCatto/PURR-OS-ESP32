@@ -27,7 +27,7 @@ THEME_KEYS = ("name", "author", "licence", "version", "shell", "accent", "dark")
 THEME_REQUIRED = ("name", "author", "licence", "version", "shell")
 THEME_LIMITS = {"name": 31, "author": 31, "version": 11}      # the sizes of purr_theme_info_t on the device (one less than the buffer)
 THEME_CONF_MAX = 511                    # the device reads theme.conf into a 512 byte buffer
-ACCENTS = 20                            # PurrOS/main/purr_w10m_theme.c has 20 accent colours; an index is 0 to 19
+ACCENTS = 20                            # PurrOS/main/purr_ui_theme.c has 20 accent colours; an index is 0 to 19
 HEX_COLOUR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 _WALL = (320, 569)

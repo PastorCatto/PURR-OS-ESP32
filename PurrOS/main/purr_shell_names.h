@@ -2,7 +2,7 @@
  * purr_shell_names.h - the built-in (Android style) shell's share of the shared shell interface gets its own names.
  *
  * Every shell implements the same 18 functions that the shared code (Settings, the Developer Portal, the task manager, the permission prompt, the ui catcall
- * windows, the notify log) calls: the interface of purr_w10m_priv.h plus purr_shell_notified(). A loaded shell hands them over in its ops table
+ * windows, the notify log) calls: the interface of purr_ui_core.h plus purr_shell_notified(). A loaded shell hands them over in its ops table
  * (purr_shell_abi.h); the built-in shell's files define PURR_SHELL_IMPL_ANDROID and include this header before anything else, so inside them the names become
  * `<name>_droid` (calls from them to the interface stay direct), and purr_shell.c defines the real names as wrappers that call the shell that is running.
  * A new function in the interface needs a line below, a field in purr_shell_ops_t and a wrapper in purr_shell.c.

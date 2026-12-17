@@ -16,7 +16,7 @@
 
 #include "lvgl.h"
 
-#include "purr_w10m_priv.h"
+#include "purr_ui_core.h"
 
 #define AND_STATUS_H W10M_STATUS_H
 #define AND_KEYS_H   W10M_NAV_H

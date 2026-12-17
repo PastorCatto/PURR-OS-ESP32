@@ -37,7 +37,7 @@ Apps are how PURR OS grows without growing the kernel. The runtime rules (stack,
 
 ### Settings (built into the shell)
 
-The device settings: Network, Personalization, Apps and permissions, Accounts, About, plus a Display page with "Screen off after". The Windows layout has System, Devices, Network, Personalization, Apps, Accounts, About. The Android layout regroups the same pages: Applications with Development inside, Hardware, About phone. Files: [purr_w10m_settings.c](../PurrOS/main/purr_w10m_settings.c), [purr_settings.c](../PurrOS/main/purr_settings.c). Status: Windows layout bench-tested in the VM (owner, 2026-10-26: "looks good"); Android layout compiled.
+The device settings: Network, Personalization, Apps and permissions, Accounts, About, plus a Display page with "Screen off after". The Windows layout has System, Devices, Network, Personalization, Apps, Accounts, About. The Android layout regroups the same pages: Applications with Development inside, Hardware, About phone. Files: [purr_ui_settings.c](../PurrOS/main/purr_ui_settings.c), [purr_settings.c](../PurrOS/main/purr_settings.c). Status: Windows layout bench-tested in the VM (owner, 2026-10-26: "looks good"); Android layout compiled.
 
 ### Notes (`Apps/notes/`, 1.1.0)
 
@@ -93,7 +93,7 @@ A bouncing square, button lights and a frame-time bar; tests the `game` catcall.
 
 ### Developer Portal (built into the shell, developer mode only)
 
-Finds SDK servers on the local network, trusts one, installs its apps into `/home/<user>/devapps`. Files: [purr_w10m_devportal.c](../PurrOS/main/purr_w10m_devportal.c). See [chapter 13](13-networking.md).
+Finds SDK servers on the local network, trusts one, installs its apps into `/home/<user>/devapps`. Files: [purr_ui_devportal.c](../PurrOS/main/purr_ui_devportal.c). See [chapter 13](13-networking.md).
 
 ## Planned apps (owner list, 2026-11-05)
 

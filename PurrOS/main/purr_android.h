@@ -8,7 +8,7 @@
  * The same job as purr_w10m.h, with the same five entry points: home pages and a dock, an app drawer, a
  * notification shade, a key strip (Menu, Home, Back) and a lock and sign-in screen. It is a client of the app
  * runtime (purr_catrt.h) exactly as the Windows style shell is, and provides the same contract to the shared
- * Settings, Developer Portal, task manager and permission prompt (purr_w10m_priv.h). Callers outside the
+ * Settings, Developer Portal, task manager and permission prompt (purr_ui_core.h). Callers outside the
  * shell use purr_shell.h; this file is for purr_shell.c.
  */
 #ifndef PURR_ANDROID_H

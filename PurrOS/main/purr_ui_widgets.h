@@ -1,6 +1,6 @@
 /*
  * purr_ui_widgets.h - the Settings app's widget helpers, shared (plan7.md; the OOBE uses them too). Each builds one themed
- * LVGL widget on a parent: the look comes from purr_w10m_theme.h, so everything made with them follows the accent, the
+ * LVGL widget on a parent: the look comes from purr_ui_theme.h, so everything made with them follows the accent, the
  * light or dark base and the transparency setting. UI service task only.
  */
 #ifndef PURR_UI_WIDGETS_H

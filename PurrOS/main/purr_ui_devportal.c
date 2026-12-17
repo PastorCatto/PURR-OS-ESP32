@@ -1,5 +1,5 @@
 /*
- * purr_w10m_devportal.c - the Developer Portal (plan8.md): a separate app on the Home screen, there only
+ * purr_ui_devportal.c - the Developer Portal (plan8.md): a separate app on the Home screen, there only
  * while developer mode is active, that works like a small app store for testing. It finds an SDK server
  * on the local network (`purrstrap dev serve` on the developer's computer), lists the apps that server
  * offers, and installs them into the user's devapps folder. It never leaves the local network.
@@ -28,8 +28,8 @@
 #include "purr_lvgl.h"
 #include "purr_repo_dev.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_priv.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_core.h"
+#include "purr_ui_theme.h"
 
 #define HEAD_H 30
 #define MAX_FOUND 4

@@ -1,6 +1,6 @@
 /*
  * purr_tp.c - the Type shell's core (plan7.md, "The Type shell"): shell state, the status strip, banners and busy messages, the shared shell contract
- * (purr_w10m_priv.h plus purr_shell_notified), orientation, brightness, the key routing and start-up. See purr_tp_priv.h for the pieces and the idea.
+ * (purr_ui_core.h plus purr_shell_notified), orientation, brightness, the key routing and start-up. See purr_tp_priv.h for the pieces and the idea.
  *
  * It is the built-in shell when the image is built with CONFIG_PURR_SHELL_TYPE. The shell dispatcher (purr_shell.c) calls the built-in shell by fixed names, so
  * this shell's share of the shared interface is named `<name>_droid` the way the Android shell's is (purr_shell_names.h), and purr_tp_slot.c gives the five

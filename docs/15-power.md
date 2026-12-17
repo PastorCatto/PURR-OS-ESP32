@@ -25,7 +25,7 @@ Two jobs that are really one ([plan10.md](../plan10.md)). First, the device used
 | [purr_power_plat.c](../PurrOS/main/purr_power_plat.c), [purr_power_plat.h](../PurrOS/main/purr_power_plat.h) | The real platform: backlight, panel sleep, tick task, `power` settings |
 | [purr_catrt_power.c](../PurrOS/main/purr_catrt_power.c) | The `power` catcall, permission prompt queue, `perms`, `grant`, `revoke` |
 | [purr_perm.h](../PurrOS/components/coreos/include/purr_perm.h), [purr_perm.c](../PurrOS/components/coreos/src/purr_perm.c) | The grant table and `permissions.conf` format |
-| [purr_w10m_perm.c](../PurrOS/main/purr_w10m_perm.c) | The permission prompt card (UI task) |
+| [purr_ui_perm.c](../PurrOS/main/purr_ui_perm.c) | The permission prompt card (UI task) |
 | [purr_battery.h](../PurrOS/main/purr_battery.h), [purr_battery.c](../PurrOS/main/purr_battery.c) | Smoothed battery reading and charging flag |
 | [Modules/drivers/st7789_module.c](../Modules/drivers/st7789_module.c) | The panel driver with `set_power` |
 | [Apps/beacon/](../Apps/beacon/manifest.toml) | Sample app: a 30 s aligned alarm, counts wakes, calls `done()` |

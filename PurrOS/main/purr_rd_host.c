@@ -31,7 +31,7 @@
 #include "purr_settings.h"
 #include "purr_vm.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_priv.h"
+#include "purr_ui_core.h"
 
 static const char *TAG = "rd-host";
 

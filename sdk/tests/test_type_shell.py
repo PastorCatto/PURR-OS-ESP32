@@ -60,7 +60,7 @@ class Contract(unittest.TestCase):
 class SharedScreens(unittest.TestCase):
     def test_the_permission_prompt_can_be_answered_without_touch(self):
         """On a board with a gamepad the permission prompt (modal) was impossible to answer, which locked the whole UI behind it (found in the first emulator run)."""
-        perm = read("PurrOS", "main", "purr_w10m_perm.c")
+        perm = read("PurrOS", "main", "purr_ui_perm.c")
         self.assertIn("int w10m_perm_key(uint32_t key)", perm)
         self.assertIn("perm_focus(2);", perm)                                   # it starts on "Don't allow": a stray Enter never grants anything
         self.assertIn("LV_KEY_ESC", perm)
@@ -68,7 +68,7 @@ class SharedScreens(unittest.TestCase):
         self.assertRegex(hook, r"static int key_hook\(uint32_t key\)\s*\{\s*if \(w10m_perm_key\(key\)\)")   # first, before the lock screen and everything else
 
     def test_the_settings_search_bar_is_removed_in_the_type_build_only(self):
-        text = read("PurrOS", "main", "purr_w10m_settings.c")
+        text = read("PurrOS", "main", "purr_ui_settings.c")
         self.assertIn("#if !CONFIG_PURR_SHELL_TYPE", text)
         i = text.index("static void page_main(void)")
         self.assertRegex(text[i:i + 400], r"#if !CONFIG_PURR_SHELL_TYPE\s+s_search = cm_input\(s_body, \"Find a setting\", 0\);")      # still there for every other build
@@ -88,9 +88,9 @@ class TheTheme(unittest.TestCase):
         self.assertIn("tp_nav_layout();", hook)
 
     def test_every_sheet_names_its_root(self):
-        priv = read("PurrOS", "main", "purr_w10m_priv.h")
+        priv = read("PurrOS", "main", "purr_ui_core.h")
         nav = read("PurrOS", "main", "purr_tp_nav.c")
-        for fn, src in (("w10m_settings_root", "purr_w10m_settings.c"), ("w10m_devportal_root", "purr_w10m_devportal.c"), ("w10m_tasks_root", "purr_w10m_tasks.c")):
+        for fn, src in (("w10m_settings_root", "purr_ui_settings.c"), ("w10m_devportal_root", "purr_ui_devportal.c"), ("w10m_tasks_root", "purr_ui_tasks.c")):
             self.assertIn("lv_obj_t *%s(void);" % fn, priv)
             self.assertRegex(read("PurrOS", "main", src), r"lv_obj_t \*%s\(void\)" % fn)
             self.assertIn(fn + "()", nav)
@@ -107,10 +107,10 @@ class TheTheme(unittest.TestCase):
         self.assertEqual(body.count("!= LV_RESULT_OK"), 2)
 
     def test_the_type_look_is_switched_on_by_the_shell_only(self):
-        theme = read("PurrOS", "main", "purr_w10m_theme.c")
+        theme = read("PurrOS", "main", "purr_ui_theme.c")
         self.assertIn("void purr_theme_set_type_look(int on)", theme)
-        self.assertIn("void purr_theme_set_type_look(int on);", read("PurrOS", "main", "purr_w10m_theme.h"))
-        users = [n for n in os.listdir(MAIN) if n.endswith(".c") and "purr_theme_set_type_look(" in read("PurrOS", "main", n) and n != "purr_w10m_theme.c"]
+        self.assertIn("void purr_theme_set_type_look(int on);", read("PurrOS", "main", "purr_ui_theme.h"))
+        users = [n for n in os.listdir(MAIN) if n.endswith(".c") and "purr_theme_set_type_look(" in read("PurrOS", "main", n) and n != "purr_ui_theme.c"]
         self.assertEqual(users, ["purr_tp.c"])
         tp = read("PurrOS", "main", "purr_tp.c")
         self.assertLess(tp.index("purr_theme_set_skin(PURR_SKIN_W10M);"), tp.index("purr_theme_set_type_look(1);"))
@@ -119,7 +119,7 @@ class TheTheme(unittest.TestCase):
         self.assertNotIn("PURR_SKIN_TYPE", theme)
 
     def test_the_theme_and_the_shell_agree_on_what_reads_on_the_accent(self):
-        theme = read("PurrOS", "main", "purr_w10m_theme.c")
+        theme = read("PurrOS", "main", "purr_ui_theme.c")
         shell = read("PurrOS", "main", "purr_tp_kbd.c")                # tp_on_accent() lives with the key grid and the focus manager, which the shell-less images use too
         for text in (theme, shell):
             self.assertIn("0.2126f", text)
@@ -134,13 +134,13 @@ class TheTheme(unittest.TestCase):
         """The layout lives in the shared primitives and one branch of the main page, chosen by the theme at run time, so no other build changes."""
         widgets = read("PurrOS", "main", "purr_ui_widgets.c")
         self.assertGreaterEqual(widgets.count("purr_theme_type_look()"), 3)           # title, switch row, tappable row
-        settings = read("PurrOS", "main", "purr_w10m_settings.c")
+        settings = read("PurrOS", "main", "purr_ui_settings.c")
         i = settings.index("static void page_main(void)")
         main = settings[i:i + 4200]
         branch = main[main.index("if (purr_theme_type_look())"):]
         self.assertLess(branch.index("continue;"), branch.index("w10m_img(sec->icon)"))     # no Windows-style pictures in the Type layout
         self.assertIn("purr_theme_type_look() && !purr_theme_wheel_look() ? \"SETTINGS\"", settings)
-        theme = read("PurrOS", "main", "purr_w10m_theme.c")
+        theme = read("PurrOS", "main", "purr_ui_theme.c")
         self.assertRegex(theme, r"void purr_theme_row_divider\(lv_obj_t \*obj\)\s*\{\s*if \(s_type\)")   # no effect in any other look
         nav = read("PurrOS", "main", "purr_tp_nav.c")
         self.assertEqual(int(re.search(r"#define HEAD_H\s+(\d+)", nav).group(1)), int(re.search(r"#define HEAD_H (\d+)", settings).group(1)))   # a control whose centre is in the title bar is skipped, so the first row (centre 23 px under it) is the start
@@ -198,9 +198,9 @@ class TheTheme(unittest.TestCase):
 
     def test_warnings_use_the_theme_colour(self):
         """Amber on paper does not read; the screens ask the theme."""
-        for n in ("purr_w10m_settings.c", "purr_w10m_devportal.c"):
+        for n in ("purr_ui_settings.c", "purr_ui_devportal.c"):
             self.assertNotIn("0xFFB900", read("PurrOS", "main", n), n)
-        self.assertIn("0xFFB900", read("PurrOS", "main", "purr_w10m_theme.c"))      # the dark sheets keep their amber
+        self.assertIn("0xFFB900", read("PurrOS", "main", "purr_ui_theme.c"))      # the dark sheets keep their amber
 
 
 class Audit(unittest.TestCase):
@@ -308,7 +308,7 @@ class Build(unittest.TestCase):
 
     def test_the_default_accent_reads_on_every_colour(self):
         """tp_on_accent() picks ink or paper by luminance; every colour in the picker must have an answer that reads (contrast at least 3:1)."""
-        theme = read("PurrOS", "main", "purr_w10m_theme.c")
+        theme = read("PurrOS", "main", "purr_ui_theme.c")
         colours = re.findall(r'\{"(\w[\w ]*)",\s*0x([0-9A-Fa-f]{6})', theme)
         self.assertGreaterEqual(len(colours), 20)
 

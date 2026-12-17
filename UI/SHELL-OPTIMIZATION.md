@@ -109,7 +109,7 @@ Each rule says what to do, why it matters here, where the W10M shell does it, an
 
 **Why.** LVGL resolves each object's style by walking its style list; a handful of shared styles is cheap and one change updates everything. Local styles allocate per object, in internal RAM.
 
-**Where.** `purr_w10m_theme.c` keeps `s_st[PURR_TH_COUNT]` and `purr_theme_apply(obj, role)`. Changing the accent or the light/dark setting rewrites the shared styles in place and calls a change callback, which refreshes the few things that cached a colour (`theme_changed()` in `purr_w10m.c`).
+**Where.** `purr_ui_theme.c` keeps `s_st[PURR_TH_COUNT]` and `purr_theme_apply(obj, role)`. Changing the accent or the light/dark setting rewrites the shared styles in place and calls a change callback, which refreshes the few things that cached a colour (`theme_changed()` in `purr_w10m.c`).
 
 **Carry over.** A new shell should define its own role table (the roles are the design language) in its own theme file and keep the *same shape*: an enum, an array of styles, `apply()`, `changed()`. Do not copy the W10M colours or accent names; they belong to that look.
 
@@ -131,7 +131,7 @@ Each rule says what to do, why it matters here, where the W10M shell does it, an
 
 **Where.** The control center is built at start-up, parked above the screen, and hidden when closed (`cc_move()`, `cc_anim_done()`). The app list slides in from the right (`list_move()`) and hides at the end. App windows are created on first use and hidden on pause (`purr_catrt_ui.c`). The task manager is built on first open and its refresh timer is paused when it closes.
 
-**Carry over.** Decide the set of layers up front and put each in one of three places: the screen (the home and the app windows), the top layer (`lv_layer_top()`: lock, sign-in, control center, status strip, task manager), or nowhere (hidden). The order matters; keep it with `lv_obj_move_to_index()` and document it in a comment, as `purr_w10m_tasks.c` does ("above the app windows, beneath the status strip, the control center and the lock screen").
+**Carry over.** Decide the set of layers up front and put each in one of three places: the screen (the home and the app windows), the top layer (`lv_layer_top()`: lock, sign-in, control center, status strip, task manager), or nowhere (hidden). The order matters; keep it with `lv_obj_move_to_index()` and document it in a comment, as `purr_ui_tasks.c` does ("above the app windows, beneath the status strip, the control center and the lock screen").
 
 ### Rule 7: Place big grids by hand; use flex only where it is small
 
@@ -356,11 +356,11 @@ Before a shell is merged:
 | LVGL port: draw buffer, flush, rotation, touch, keyboard, trackball, edge swipe | `PurrOS/main/purr_lvgl.c` |
 | The UI task, request queue, pause and repaint | `PurrOS/main/purr_ui_service.c` |
 | The shell: start screen, tile packer, control center, app list, lock, sign-in, status strip | `PurrOS/main/purr_w10m.c` |
-| The theme roles and styles | `PurrOS/main/purr_w10m_theme.c` |
+| The theme roles and styles | `PurrOS/main/purr_ui_theme.c` |
 | Shared widgets (rows, switches) | `PurrOS/main/purr_w10m_widgets.c` |
 | App windows and the `ui` catcall | `PurrOS/main/purr_catrt_ui.c` |
-| Settings pages | `PurrOS/main/purr_w10m_settings.c` |
-| The task manager | `PurrOS/main/purr_w10m_tasks.c` |
+| Settings pages | `PurrOS/main/purr_ui_settings.c` |
+| The task manager | `PurrOS/main/purr_ui_tasks.c` |
 | Art (mapped from flash up to 1.0.28, a LittleFS file from 1.0.29) | `PurrOS/main/purr_ui_assets.c`; packed by `purrstrap` |
 | Wallpaper (device-wide) | `PurrOS/main/purr_wallpaper.c` |
 | Panel driver | `Modules/drivers/st7789_module.c` (embedded in the kernel in `commands.c`) |

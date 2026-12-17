@@ -11,7 +11,7 @@
  *   - the layout fingerprint (purr_shell_layout.def): a shell is loaded only if every fact it carries matches the kernel's.
  *   - the module's entry point, purr_shell_module_main(): the loader calls it once, the module returns its ops table;
  *   - the ops table: the five entry points purr_shell.h forwards and the 18 functions the shared code (Settings, the Developer Portal, the task manager,
- *     the permission prompt, the ui catcall windows, the notify log) calls on whichever shell runs (the interface of purr_w10m_priv.h plus
+ *     the permission prompt, the ui catcall windows, the notify log) calls on whichever shell runs (the interface of purr_ui_core.h plus
  *     purr_shell_notified()).
  *
  * The kernel side, purr_shell_abi.c, owns the table of real addresses and the names; the loader (commands.c) owns verifying and loading, purr_shell.c the choice and the way out.
@@ -51,7 +51,7 @@ typedef struct {
     esp_err_t (*notify)(const char *title, const char *text);
     esp_err_t (*refresh_apps)(void);
 
-    /* the shared interface (purr_w10m_priv.h, purr_notify.h) */
+    /* the shared interface (purr_ui_core.h, purr_notify.h) */
     void (*apply_orientation)(int degrees);
     void (*apps_changed)(void);
     void (*apps_changed_post)(void);

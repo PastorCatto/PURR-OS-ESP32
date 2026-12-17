@@ -1,6 +1,6 @@
 #include "esp_attr.h"
 #include "purr_ui_assets.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 
 #include <stdbool.h>
 #include <stdio.h>

@@ -23,7 +23,7 @@ The runtime lets several small apps share a device with very little RAM, switch 
 | [PurrOS/components/coreos/src/purr_appmgr.c](../PurrOS/components/coreos/src/purr_appmgr.c), [include/purr_appmgr.h](../PurrOS/components/coreos/include/purr_appmgr.h) | App storage and the registry (a rebuildable cache) |
 | [PurrOS/components/coreos/src/purr_perm.c](../PurrOS/components/coreos/src/purr_perm.c), [include/purr_perm.h](../PurrOS/components/coreos/include/purr_perm.h) | The permission table and its text format |
 | [PurrOS/main/purr_catrt_power.c](../PurrOS/main/purr_catrt_power.c) | The permission gate and prompt queue; the `power` catcall |
-| [PurrOS/main/purr_w10m_perm.c](../PurrOS/main/purr_w10m_perm.c) | The permission prompt on the screen |
+| [PurrOS/main/purr_ui_perm.c](../PurrOS/main/purr_ui_perm.c) | The permission prompt on the screen |
 | [PurrOS/main/commands.c](../PurrOS/main/commands.c) | Loading apps (`catrt_platform_load`), the `purrctl` and app commands |
 | [PurrOS/components/kernel/src/purr_io.c](../PurrOS/components/kernel/src/purr_io.c) | The flash task that serves apps with PSRAM stacks |
 | [AppRuntime/SPEC.md](../AppRuntime/SPEC.md), [AppManager/SPEC.md](../AppManager/SPEC.md), [Permissions/SPEC.md](../Permissions/SPEC.md) | The specs (drafts) |

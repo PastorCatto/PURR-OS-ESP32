@@ -1,5 +1,5 @@
 /*
- * purr_w10m_theme.h - the Windows 10 Mobile look as data (plan7.md, "Theme and Settings").
+ * purr_ui_theme.h - the Windows 10 Mobile look as data (plan7.md, "Theme and Settings").
  *
  * One place says what the UI looks like: light or dark, the accent colour, whether the sheets are
  * see-through, how opaque the tiles are. The shell and every widget an app makes draw from it:
@@ -16,8 +16,8 @@
  * with a divider, orange when pressed or selected, a gradient title bar). Callers name the role (a button, a list row, a
  * title bar) and the skin decides how it looks, so shared code, apps' windows included, runs in either.
  */
-#ifndef PURR_W10M_THEME_H
-#define PURR_W10M_THEME_H
+#ifndef PURR_UI_THEME_H
+#define PURR_UI_THEME_H
 
 #include "lvgl.h"
 
@@ -139,4 +139,4 @@ lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32
 }
 #endif
 
-#endif /* PURR_W10M_THEME_H */
+#endif /* PURR_UI_THEME_H */

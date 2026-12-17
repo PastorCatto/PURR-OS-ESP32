@@ -1,6 +1,6 @@
 # Picture names each shell asks for
 
-A UI pack (`pack.bin`, the format `purrstrap uiassets build` writes) is a set of pictures looked up **by name**. This is the list of names the two official shells ask for, read from the firmware sources (`PurrOS/main/purr_w10m*.c`, `purr_android*.c`, `purr_wallpaper.c`, `purr_catrt_ui.c`, `purr_w10m_settings.c`, `purr_w10m_perm.c` and `PurrOS/components/coreos/src/purr_statusicons.c`). It is also the criterion `purr ui check --shell w10m|android` checks a pack against (`sdk/purrsdk/ui.py` carries the same list; a test compares the two).
+A UI pack (`pack.bin`, the format `purrstrap uiassets build` writes) is a set of pictures looked up **by name**. This is the list of names the two official shells ask for, read from the firmware sources (`PurrOS/main/purr_w10m*.c`, `purr_android*.c`, `purr_wallpaper.c`, `purr_catrt_ui.c`, `purr_ui_settings.c`, `purr_ui_perm.c` and `PurrOS/components/coreos/src/purr_statusicons.c`). It is also the criterion `purr ui check --shell w10m|android` checks a pack against (`sdk/purrsdk/ui.py` carries the same list; a test compares the two).
 
 How to read it:
 
@@ -14,7 +14,7 @@ Read from the code, not run on a device.
 
 ## Windows 10 Mobile shell (`w10m`): 21 required, 10 fallback
 
-The shell asks through `img()` in `purr_w10m.c` and `w10m_img()` in `purr_w10m_settings.c`. It does not use the `st_*` status icons (it draws its battery from shapes) or any `kb_*` or `fr_*` name.
+The shell asks through `img()` in `purr_w10m.c` and `w10m_img()` in `purr_ui_settings.c`. It does not use the `st_*` status icons (it draws its battery from shapes) or any `kb_*` or `fr_*` name.
 
 | Name | Size | | Where it is drawn |
 |---|---|---|---|
@@ -72,7 +72,7 @@ Counted: 6 `fr_*` required + 25 `st_*` = 31 required; fallback: `fr_dock_apps`, 
 
 Names in today's Froyo pack that the code does **not** ask for yet: `fr_dock_phone`, `fr_dock_browser`, `fr_dock_contacts`, `fr_dock_messaging`, `fr_s_messaging`, `fr_s_settings`.
 
-**Do not put `wp_*` names in the Android pack.** The Android build also compiles the Settings code of the other shell (`purr_w10m_settings.c`), which asks for `wp_system` and the other eight `wp_*` section names; the Android layout has no row icons only because the pack has none of them. A `wp_*` picture in an Android pack makes Settings draw it.
+**Do not put `wp_*` names in the Android pack.** The Android build also compiles the Settings code of the other shell (`purr_ui_settings.c`), which asks for `wp_system` and the other eight `wp_*` section names; the Android layout has no row icons only because the pack has none of them. A `wp_*` picture in an Android pack makes Settings draw it.
 
 ## Shared by both shells
 

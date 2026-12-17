@@ -34,7 +34,7 @@ int recovery_gate_open_for(uint16_t reasons)
 #include "purr_ui_service.h"
 #include "purr_trust_os.h"
 #include "purr_users.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 #include "purr_ui_widgets.h"
 
 static const char *TAG = "recovery";

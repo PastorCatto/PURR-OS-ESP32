@@ -7,7 +7,7 @@
  * can also be changed from the shell, over serial, or from a script, the same way.
  *
  * Settings that belong to the whole device are kept in /etc/system.conf (key=value lines). The theme
- * keeps its own per-user file (purr_w10m_theme.c) and just registers its keys here.
+ * keeps its own per-user file (purr_ui_theme.c) and just registers its keys here.
  */
 #ifndef PURR_SETTINGS_H
 #define PURR_SETTINGS_H

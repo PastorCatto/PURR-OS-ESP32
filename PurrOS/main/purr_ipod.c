@@ -12,7 +12,7 @@
 #include "purr_shell_headers.h"
 
 #include "purr_ipod.h"
-#include "purr_ipod_fonts.h"
+#include "purr_ui_fonts.h"
 #include "purr_link.h"
 #include "purr_net.h"
 #include "purr_px_pair.h"

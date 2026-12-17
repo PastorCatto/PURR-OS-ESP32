@@ -27,7 +27,7 @@
 #include "purr_android_priv.h"
 #include "purr_brand.h"
 #include "purr_catrt.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 
 #define MAX_NOTES 8
 #define HEAD_H    18

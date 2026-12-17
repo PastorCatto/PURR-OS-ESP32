@@ -1,5 +1,5 @@
 /*
- * purr_w10m_tasks.c - the task manager: every running app in a list, with what it holds and an End button (plan7.md, "Multitasking").
+ * purr_ui_tasks.c - the task manager: every running app in a list, with what it holds and an End button (plan7.md, "Multitasking").
  *
  * Opened by the Tasks tile in the control center. A row shows the app's name, whether it is in front, paused or a background service, and the main
  * memory it holds; End closes it (the runtime saves its state first). Tapping a row brings that app to the front. The top shows how much fast (internal)
@@ -15,8 +15,8 @@
 #include "purr_catrt.h"
 #include "purr_runtime.h"
 #include "purr_systasks.h"
-#include "purr_w10m_priv.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_core.h"
+#include "purr_ui_theme.h"
 
 #define ROW_H 40
 #define ROW_GAP 5

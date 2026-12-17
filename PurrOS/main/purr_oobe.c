@@ -10,7 +10,7 @@
 #include "purr_clock.h"
 #include "purr_reason.h"
 #include "purr_settings.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 #include "purr_ui_widgets.h"
 
 #define MAX_AP 8

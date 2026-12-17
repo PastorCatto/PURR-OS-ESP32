@@ -27,12 +27,12 @@ The way that works: an app asks for a widget by **role** ("a button", "a list ro
 | UI task | [purr_ui_service.c](../PurrOS/main/purr_ui_service.c) | The service task that owns LVGL; `purr_ui_service_run` hops work onto it |
 | Seam | [purr_shell.h](../PurrOS/main/purr_shell.h) | Neutral entry points: start, orientation, lock, notify, refresh apps |
 | `ui` catcall | [purr_catrt_ui.c](../PurrOS/main/purr_catrt_ui.c) | Window host and the widget table apps call |
-| Theme | [purr_w10m_theme.c](../PurrOS/main/purr_w10m_theme.c) | One theme, two skins (Windows, Froyo), roles, accent, base |
+| Theme | [purr_ui_theme.c](../PurrOS/main/purr_ui_theme.c) | One theme, two skins (Windows, Froyo), roles, accent, base |
 | W10M shell | [purr_w10m.c](../PurrOS/main/purr_w10m.c) | Start screen, control center, lock, sign-in, orientation |
-| W10M shell | [purr_w10m_settings.c](../PurrOS/main/purr_w10m_settings.c) | Settings pages (shared by both shells, laid out per skin) |
-| W10M shell | [purr_w10m_tasks.c](../PurrOS/main/purr_w10m_tasks.c) | Task manager |
-| W10M shell | [purr_w10m_devportal.c](../PurrOS/main/purr_w10m_devportal.c) | Developer Portal |
-| W10M shell | [purr_w10m_perm.c](../PurrOS/main/purr_w10m_perm.c) | Permission prompt |
+| W10M shell | [purr_ui_settings.c](../PurrOS/main/purr_ui_settings.c) | Settings pages (shared by both shells, laid out per skin) |
+| W10M shell | [purr_ui_tasks.c](../PurrOS/main/purr_ui_tasks.c) | Task manager |
+| W10M shell | [purr_ui_devportal.c](../PurrOS/main/purr_ui_devportal.c) | Developer Portal |
+| W10M shell | [purr_ui_perm.c](../PurrOS/main/purr_ui_perm.c) | Permission prompt |
 | Android shell | [purr_android.c](../PurrOS/main/purr_android.c) | Status strip, key strip, banner, orientation, brightness |
 | Android shell | [purr_android_home.c](../PurrOS/main/purr_android_home.c) | Home pages, dock, app drawer, options menu |
 | Android shell | [purr_android_shade.c](../PurrOS/main/purr_android_shade.c) | Notification shade |
@@ -70,7 +70,7 @@ The full walk-through is section 3 of [SHELL-OPTIMIZATION.md](../UI/SHELL-OPTIMI
 
 ### Apps never see the shell
 
-Apps call these catcalls: `ui`, `system`, `settings`, the permission prompt. `purr_w10m_priv.h` is the real contract a shell must provide (banner, busy, notifications, sheets, brightness, orientation, apps changed, and entry points for Settings, Portal and the task manager). The Android shell implements the same functions in its own files. The shared pages (Settings, Portal, task manager, permission prompt, `ui` windows, Store) are not copied.
+Apps call these catcalls: `ui`, `system`, `settings`, the permission prompt. `purr_ui_core.h` is the real contract a shell must provide (banner, busy, notifications, sheets, brightness, orientation, apps changed, and entry points for Settings, Portal and the task manager). The Android shell implements the same functions in its own files. The shared pages (Settings, Portal, task manager, permission prompt, `ui` windows, Store) are not copied.
 
 ### The `ui` catcall versions
 
@@ -86,11 +86,11 @@ Limits: 48 widgets per app, 2048 bytes in one text area. Widgets are **handles**
 
 ### Two skins, one theme file
 
-`purr_w10m_theme.c` holds both skins and the roles (`PURR_TH_BUTTON`, `PURR_TH_LIST_ROW`, `PURR_TH_TITLE_BAR` and the older ones). The accent defaults to Amber under Android (Froyo orange). `settings set theme.accent` works in both. Apps can draw on their own canvas but cannot restyle standard widgets (owner design, 2026-10-26).
+`purr_ui_theme.c` holds both skins and the roles (`PURR_TH_BUTTON`, `PURR_TH_LIST_ROW`, `PURR_TH_TITLE_BAR` and the older ones). The accent defaults to Amber under Android (Froyo orange). `settings set theme.accent` works in both. Apps can draw on their own canvas but cannot restyle standard widgets (owner design, 2026-10-26).
 
 ### The looks, grouped lists and bubbles (1.2)
 
-`purr_w10m_theme.c` now holds a **table of looks** (`purr_look_t`: Windows 10 Mobile, Android 2.2, Type, iPod), each a function that fills the styles of the roles. The shell that runs picks its look (`purr_theme_set_skin`, `purr_theme_set_type_look`, `purr_theme_set_wheel_look`); the user can choose another with `settings set theme.look auto|w10m|type|ipod` (Android is the skin of its own shell and cannot be chosen from another). Apps never name a look: they ask for roles and the look paints them.
+`purr_ui_theme.c` now holds a **table of looks** (`purr_look_t`: Windows 10 Mobile, Android 2.2, Type, iPod), each a function that fills the styles of the roles. The shell that runs picks its look (`purr_theme_set_skin`, `purr_theme_set_type_look`, `purr_theme_set_wheel_look`); the user can choose another with `settings set theme.look auto|w10m|type|ipod` (Android is the skin of its own shell and cannot be chosen from another). Apps never name a look: they ask for roles and the look paints them.
 
 In the **iPod look** the shared widget helpers (`purr_ui_widgets.c`) draw a section heading as a small capital label above a **grouped list**: the rows and switches that follow on the same parent are gathered into one rounded white card with hairlines between them and a grey chevron on rows that open something (any other widget on that parent, or another child, closes the card; no caller changed). The iPod shell's own menus stay plain full-width lists. Rows and titles are set in **Liberation Sans** (bold, bitmap renderings in `PurrOS/main/ipodfonts/`; a loadable shell falls back to Montserrat).
 

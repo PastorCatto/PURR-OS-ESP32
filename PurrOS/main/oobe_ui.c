@@ -17,7 +17,7 @@
 #if CONFIG_PURR_BOARD_PLAYTIME
 #include "purr_tp_priv.h"
 #endif
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 
 static const char *TAG = "oobe";
 

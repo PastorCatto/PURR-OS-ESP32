@@ -4,7 +4,7 @@
 /*
  * purr_android.c - an Android 2.2 (Froyo) style shell, the core (purr_android.h, plan7.md "Android shell build-out").
  *
- * The same job as purr_w10m.c and the same contract (purr_w10m_priv.h): the shared Settings, Developer Portal, task manager, permission
+ * The same job as purr_w10m.c and the same contract (purr_ui_core.h): the shared Settings, Developer Portal, task manager, permission
  * prompt and the windows of the `ui` catcall call the w10m_* functions below and draw themselves with the theme roles, so they run in this
  * shell with no change of their own. This file builds the shell, the status strip with its Froyo icons, the key strip (Menu, Home, Back),
  * and keeps the banner and busy states, brightness and orientation. The rest of the shell is in purr_android_home.c (home, dock, drawer,
@@ -54,7 +54,7 @@
 #include "purr_ui_assets.h"
 #include "purr_ui_config.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 #include "purr_wallpaper.h"
 
 static void lock_on_sleep(int on);

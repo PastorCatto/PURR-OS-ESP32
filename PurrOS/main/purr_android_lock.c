@@ -38,7 +38,7 @@
 #include "purr_radio_bars.h"
 #include "purr_settings.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 #include "purr_ui_widgets.h"
 
 static const char *TAG = "android-lock";

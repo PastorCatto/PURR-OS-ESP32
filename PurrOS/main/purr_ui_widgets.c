@@ -1,8 +1,8 @@
 /* purr_ui_widgets.c - see purr_ui_widgets.h (the UI core toolkit, plan1.md D19; was purr_w10m_widgets.c). */
 #include "purr_ui_widgets.h"
 
-#include "purr_w10m_theme.h"
-#include "purr_ipod_fonts.h"
+#include "purr_ui_theme.h"
+#include "purr_ui_fonts.h"
 
 /* The grouped list (the iPod look inside apps, plan7.md "looks table"): a section heading (purr_ui_title) is a small capital label, and the rows and switches that follow it on the same
  * parent are gathered in one rounded white card with hairlines between them. Nothing in the callers changes: any other widget on that parent closes the card, and so does a

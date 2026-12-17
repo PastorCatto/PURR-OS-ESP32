@@ -42,11 +42,11 @@
 #include "purr_ui_service.h"
 #include "purr_notify.h"
 #include "purr_shell.h"
-#include "purr_w10m_priv.h"
+#include "purr_ui_core.h"
 #include "purr_wallpaper.h"
 #include "purr_resetnote_os.h"
 #include "purr_sysupdate.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 
 static void lock_on_sleep(int on);
 
@@ -62,7 +62,7 @@ static const char *TAG = "w10m";
 #define SHORT_CELLS  3                  /* cells across the short side */
 #define MAX_TILES    40
 
-/* The palette and the look live in purr_w10m_theme.c. */
+/* The palette and the look live in purr_ui_theme.c. */
 
 /* ---------------------------------------------------------------- assets as LVGL images */
 

@@ -1,12 +1,15 @@
 /*
- * purr_w10m_priv.h - what the shell (purr_w10m.c) shares with its Settings app
- * (purr_w10m_settings.c). Not for anything else; UI service task only.
+ * purr_ui_core.h - the UI core's interface (plan1.md D19; was purr_w10m_priv.h). What the running shell and the shared screens (Settings, Developer
+ * Portal, task manager, permission prompt, app windows) call on each other. UI service task only.
+ *
+ * The w10m_* names below are the shell ABI's exported names (purr_shell_exports.def): a loadable shell built for 1.1 links to them by name, so they keep
+ * these names until the ABI level moves (step 2 renames them together with the ops table growing). Nothing new is named w10m_ here.
  */
-#ifndef PURR_W10M_PRIV_H
-#define PURR_W10M_PRIV_H
+#ifndef PURR_UI_CORE_H
+#define PURR_UI_CORE_H
 
 #include "lvgl.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 #include "sdkconfig.h"
 
 /* What the shell reserves at the top (the status strip) and the bottom (the Android shell's key strip: Menu, Home, Back). Every sheet and
@@ -43,7 +46,7 @@ void w10m_note_post(const char *title, const char *text);
  * screen and the status strip. UI task only. */
 void w10m_place_sheet(lv_obj_t *sheet);
 
-/* The permission prompt (purr_w10m_perm.c): registers how the runtime asks the user. */
+/* The permission prompt (purr_ui_perm.c): registers how the runtime asks the user. */
 void w10m_perm_init(void);
 int w10m_perm_is_open(void);                        /* a question is on screen: it has to be answered first */
 int w10m_perm_key(uint32_t key);                    /* its keys for a board with no touch (d-pad moves, Enter answers, Esc denies); 1 while it is open */
@@ -61,7 +64,7 @@ int w10m_devportal_is_open(void);
 lv_obj_t *w10m_devportal_root(void);
 void w10m_devportal_back(void);                     /* up one page, or closes it (the Back key) */
 
-/* The task manager (purr_w10m_tasks.c): a list of every running app with its memory and an End button, opened from the control center's Tasks tile. UI task only. */
+/* The task manager (purr_ui_tasks.c): a list of every running app with its memory and an End button, opened from the control center's Tasks tile. UI task only. */
 void w10m_tasks_open(void);                         /* a second call goes back */
 void w10m_tasks_close(void);
 int w10m_tasks_is_open(void);
@@ -78,4 +81,4 @@ int w10m_settings_is_open(void);
 lv_obj_t *w10m_settings_root(void);
 void w10m_settings_back(void);                      /* up one page, or closes it from the first page (the Back key) */
 
-#endif /* PURR_W10M_PRIV_H */
+#endif /* PURR_UI_CORE_H */

@@ -49,7 +49,7 @@
 #include "purr_settings.h"
 #include "purr_users.h"
 #include "purr_util.h"
-#include "purr_w10m_priv.h"
+#include "purr_ui_core.h"
 
 #define TAG "store"
 #define REPOS_PATH "/etc/repos.conf"

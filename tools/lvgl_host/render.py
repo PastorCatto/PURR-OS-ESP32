@@ -37,7 +37,7 @@ SRCCOPY = os.path.join(OUT, "src")
 os.makedirs(SRCCOPY, exist_ok=True)
 mine = [os.path.join(HERE, "host_render.c"), os.path.join(HERE, "stubs.c"),
         os.path.join(ROOT, "PurrOS", "components", "coreos", "src", "purr_reason.c")]
-for n in ("purr_oobe.c", "purr_w10m_theme.c", "purr_ui_widgets.c"):
+for n in ("purr_oobe.c", "purr_ui_theme.c", "purr_ui_widgets.c"):
     shutil.copyfile(os.path.join(MAIN, n), os.path.join(SRCCOPY, n))
     mine.append(os.path.join(SRCCOPY, n))
 

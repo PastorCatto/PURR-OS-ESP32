@@ -24,8 +24,8 @@
 #include "purr_lvgl.h"
 #include "purr_runtime.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_priv.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_core.h"
+#include "purr_ui_theme.h"
 #include "purr_android_priv.h"                     /* both official shells are in every image: and_app_icon() */
 #include "purr_shell.h"
 

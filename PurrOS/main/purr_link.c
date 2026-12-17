@@ -17,8 +17,8 @@
 #if CONFIG_PURR_BOARD_COLOR_LCD
 #include "purr_shell.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_priv.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_core.h"
+#include "purr_ui_theme.h"
 #else
 #include "driver/gpio.h"
 #include "esp_wifi.h"

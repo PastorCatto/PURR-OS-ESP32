@@ -34,13 +34,13 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
     list(APPEND main_srcs "purr_node_views.c" "purr_node_views_ui.c" "purr_catrt_msg.c" "purr_catrt_link.c" "purr_catrt_settings.c" "purr_notify.c" "purr_lvgl.c" "purr_ui_config.c" "purr_ui_assets.c" "purr_ui_service.c" "purr_ui_keys.c"
                           # the setup wizard (recovery loader and KittenOS first boot) and what it is made of: the theme and
                           # the Settings widgets, in every profile
-                          "purr_w10m_theme.c" "purr_ui_widgets.c" "purr_oobe.c" "purr_wallpaper.c")
+                          "purr_ui_theme.c" "purr_ui_widgets.c" "purr_oobe.c" "purr_wallpaper.c")
     # The Windows 10 Mobile style shell (and the larger fonts it uses) is left out of the recovery
     # profile: KittenOS's slot is 1.5 MB and the recovery build had no room for it.
     if(NOT CONFIG_PURR_PROFILE_RECOVERY)
         # shared by every official shell: Settings, Developer Portal, task manager, permission prompt, the ui catcall windows
-        list(APPEND main_srcs "purr_shell.c" "purr_shell_abi.c" "purr_w10m_settings.c" "purr_repo_dev.c" "purr_rd_host.c" "purr_rdview_host.c" "../../Modules/vdisplay/purr_rdview.c" "purr_link.c" "../../Modules/vdisplay/purr_rdisp.c" "../../Modules/vdisplay/purr_rdterm.c"
-                              "purr_w10m_devportal.c" "purr_catrt_ui.c" "purr_w10m_perm.c" "purr_w10m_tasks.c" "purr_systasks.c" "purr_catrt_game.c")
+        list(APPEND main_srcs "purr_shell.c" "purr_shell_abi.c" "purr_ui_settings.c" "purr_repo_dev.c" "purr_rd_host.c" "purr_rdview_host.c" "../../Modules/vdisplay/purr_rdview.c" "purr_link.c" "../../Modules/vdisplay/purr_rdisp.c" "../../Modules/vdisplay/purr_rdterm.c"
+                              "purr_ui_devportal.c" "purr_catrt_ui.c" "purr_ui_perm.c" "purr_ui_tasks.c" "purr_systasks.c" "purr_catrt_game.c")
         # The Android style shell is built into every image: it is the one that always works. Any other shell (the Windows 10 Mobile one, purr_w10m.c) is a loadable
         # module built by `purrstrap shells build` from its own source and installed under /ui/shells/ (plan7.md); it is not part of the kernel.
         if(CONFIG_PURR_SHELL_IPOD)

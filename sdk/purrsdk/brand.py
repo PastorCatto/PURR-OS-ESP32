@@ -13,7 +13,7 @@ import re
 
 from . import minitoml
 
-# The shell's palette, in the order the theme lists it (PurrOS/main/purr_w10m_theme.c).
+# The shell's palette, in the order the theme lists it (PurrOS/main/purr_ui_theme.c).
 ACCENTS = [("Lime", 0xA4C400), ("Green", 0x60A917), ("Emerald", 0x00BA00), ("Teal", 0x00ABA9),
            ("Cyan", 0x1BA1E2), ("Cobalt", 0x0050EF), ("Indigo", 0x6A00FF), ("Violet", 0xAA00FF),
            ("Pink", 0xF472D0), ("Magenta", 0xD80073), ("Crimson", 0xA20025), ("Red", 0xE51400),

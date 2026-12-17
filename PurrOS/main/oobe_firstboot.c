@@ -23,7 +23,7 @@
 #include "purr_oobe.h"
 #include "purr_preload.h"
 #include "purr_recovery_src.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 
 #if CONFIG_PURR_PROFILE_RECOVERY && (CONFIG_PURR_BOARD_COLOR_LCD)
 

@@ -21,7 +21,7 @@
 #include "purr_android.h"
 #include "purr_fs.h"
 #include "purr_shell_abi.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 
 #define TAG "shell"
 #define ACTIVE_PATH "/ui/active-shell.conf"
@@ -322,7 +322,7 @@ int purr_shell_compat_mode(void) { return purr_shell_abi_level() < PURR_SHELL_AB
 #endif
 const char *purr_shell_name(void) { return s_mod != NULL ? s_mod->id : PURR_BUILTIN_SHELL; }
 
-/* ---------------------------------------------------------------- the shared interface (purr_w10m_priv.h, purr_notify.h) */
+/* ---------------------------------------------------------------- the shared interface (purr_ui_core.h, purr_notify.h) */
 
 void w10m_apply_orientation_droid(int degrees);
 void w10m_apps_changed_droid(void);

@@ -41,7 +41,7 @@
 #include "purr_catrt.h"
 #include "purr_fs.h"
 #include "purr_ui_service.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 #include "purr_wallpaper.h"
 
 static const char *TAG = "android-home";

@@ -1,4 +1,4 @@
-/* Renders the real OOBE pages (purr_oobe.c) with the real theme (purr_w10m_theme.c) and widgets (purr_ui_widgets.c) on the
+/* Renders the real OOBE pages (purr_oobe.c) with the real theme (purr_ui_theme.c) and widgets (purr_ui_widgets.c) on the
  * real LVGL, into PPM files. Fake platform operations stand in for Wi-Fi, the filesystem and the installer.
  *     host_render <out-prefix>      writes <prefix>NAME.ppm for every page */
 #include <stdio.h>
@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include "purr_abi.h"
 #include "purr_oobe.h"
-#include "purr_w10m_theme.h"
+#include "purr_ui_theme.h"
 
 #define W 320
 #define H 240

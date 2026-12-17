@@ -1,9 +1,9 @@
 /*
- * purr_w10m_theme.c - the theme (purr_w10m_theme.h, plan7.md).
+ * purr_ui_theme.c - the theme (purr_ui_theme.h, plan7.md).
  */
 #include "purr_brand.h"
-#include "purr_w10m_theme.h"
-#include "purr_ipod_fonts.h"
+#include "purr_ui_theme.h"
+#include "purr_ui_fonts.h"
 
 #include "sdkconfig.h"
 
@@ -804,7 +804,7 @@ int purr_theme_set_link_color(int i, uint32_t rgb)
     return 0;
 }
 
-/* A message bubble: see purr_w10m_theme.h. The iPod look draws the glossy rounded one with a tail; every other look a flat rounded one. */
+/* A message bubble: see purr_ui_theme.h. The iPod look draws the glossy rounded one with a tail; every other look a flat rounded one. */
 lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32_t rgb, int max_w)
 {
     int ipod = purr_theme_look() == PURR_LOOK_IPOD;
