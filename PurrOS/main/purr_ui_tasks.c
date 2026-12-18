@@ -154,7 +154,7 @@ static void make_row_holo(const purr_catrt_task_t *t, int w)
     lv_obj_align(label, LV_ALIGN_TOP_LEFT, tx, purr_ui_dp(10));
     char mem[16], detail[64];
     fmt_bytes(mem, sizeof(mem), t->memory);
-    snprintf(detail, sizeof(detail), "%s  -  %s", t->foreground ? "In front" : t->service ? "Service" : t->frozen ? "Paused" : "In the background", mem);
+    snprintf(detail, sizeof(detail), "%s  -  %s", t->foreground ? "In front" : (t->service && !has_screen(t)) ? "Service" : t->frozen ? "Paused" : "In the background", mem);
     lv_obj_t *sub = lv_label_create(row);
     lv_label_set_text(sub, detail);
     lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
