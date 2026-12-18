@@ -184,6 +184,34 @@ lv_obj_t *purr_ui_slider(lv_obj_t *parent, int value, int min, int max, lv_event
     return sl;
 }
 
+/* An open list is on the screen layer, so LVGL does not know the navigation bar covers the bottom of it: when it would run under the bar,
+ * put it above the box if that fits, otherwise slide it up until its last row is visible. */
+static void dropdown_fit_cb(lv_event_t *e)
+{
+    lv_obj_t *dd = lv_event_get_target(e);
+    lv_obj_t *list = lv_dropdown_get_list(dd);
+    if (!list) {
+        return;
+    }
+    lv_obj_update_layout(list);
+    lv_area_t a, b;
+    lv_obj_get_coords(list, &a);
+    lv_obj_get_coords(dd, &b);
+    int32_t limit = lv_display_get_vertical_resolution(NULL) - (int32_t)purr_theme_nav_h();
+    int32_t h = a.y2 - a.y1 + 1;
+    if (a.y2 <= limit) {
+        return;
+    }
+    int32_t top = b.y1 - h;
+    if (top < (int32_t)purr_theme_status_h()) {
+        top = limit - h;
+        if (top < (int32_t)purr_theme_status_h()) {
+            top = purr_theme_status_h();
+        }
+    }
+    lv_obj_set_y(list, top);
+}
+
 lv_obj_t *purr_ui_dropdown(lv_obj_t *parent, const char *options, int selected, int width, lv_event_cb_t cb)
 {
     grp_close(parent);
@@ -193,6 +221,7 @@ lv_obj_t *purr_ui_dropdown(lv_obj_t *parent, const char *options, int selected, 
     lv_obj_set_width(dd, width);
     lv_obj_set_style_text_font(dd, purr_theme_wheel_look() ? IPOD_F_BODY : &lv_font_montserrat_14, 0);
     lv_obj_add_event_cb(dd, cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(dd, dropdown_fit_cb, LV_EVENT_READY, NULL);
     return dd;
 }
 
