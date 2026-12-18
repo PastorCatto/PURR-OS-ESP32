@@ -86,6 +86,7 @@ typedef enum {
     PAGE_SECURITY,
     PAGE_DEVELOPER,
     PAGE_ABOUT,
+    PAGE_PURR,                          /* the 4.4-style shell's own page: PURR tweaks (navigation bar, scale, status bar) */
     PAGE_GROUP_DISPLAY,                 /* the Android layout: Sound & display, over Display and Appearance */
     PAGE_GROUP_APPS,                    /* the Android layout: Applications, over Manage applications and Development */
 } page_t;
@@ -124,8 +125,25 @@ static const section_t s_sections_android[] = {
     {"About phone",         "Version, security, storage",              NULL, PAGE_ABOUT,         1},
 };
 
+/* The 4.4-style shell's list: the Android one with PURR tweaks before About (custom ROMs keep their own settings the same way). */
+static const section_t s_sections_holo[] = {
+    {"Wireless & networks", "Wi-Fi and wired",                         NULL, PAGE_NETWORK,       1},
+    {"Sound & display",     "Brightness, screen timeout, appearance", NULL, PAGE_GROUP_DISPLAY, 1},
+    {"Applications",        "Manage applications, development",       NULL, PAGE_GROUP_APPS,    1},
+    {"Accounts & sync",     "Users and passwords",                     NULL, PAGE_ACCOUNTS,      1},
+    {"Location & security", "Boot policy, security status",            NULL, PAGE_SECURITY,      1},
+    {"Date & time",         "Time zone and clock",                     NULL, PAGE_TIME,          1},
+    {"Hardware",            "Screen, input, battery",                  NULL, PAGE_DEVICES,       1},
+    {"PURR tweaks",         "Navigation bar, scale, status bar",       NULL, PAGE_PURR,          1},
+    {"About phone",         "Version, security, storage",              NULL, PAGE_ABOUT,         1},
+};
+
 static const section_t *sections(int *n)
 {
+    if (purr_theme_holo()) {
+        *n = (int)(sizeof(s_sections_holo) / sizeof(s_sections_holo[0]));
+        return s_sections_holo;
+    }
     if (purr_theme_skin() == PURR_SKIN_ANDROID) {
         *n = (int)(sizeof(s_sections_android) / sizeof(s_sections_android[0]));
         return s_sections_android;
@@ -2262,6 +2280,79 @@ static void page_about(void)
     cm_space(s_body, 8);
 }
 
+/* ---------------------------------------------------------------- PURR tweaks (the 4.4-style shell) */
+
+/* A tweak is a setting key the shell registered (purr_holo.c: ui.nav, ui.scale, ui.battery_percent, ui.cols): the page, the console and the shell all go through the same
+ * setter, so a value the page cannot accept is refused the same way everywhere. */
+static void tweak_set(const char *key, const char *value)
+{
+    const purr_setting_t *st = purr_settings_find(key);
+    char err[80] = "";
+    if (st == NULL || st->set == NULL) {
+        w10m_banner("That tweak is not in this shell", 1);
+    } else if (st->set(value, err, sizeof(err)) != 0) {
+        w10m_banner(err[0] ? err : "Not accepted", 1);
+    }
+}
+
+static int tweak_int(const char *key, int fallback)
+{
+    const purr_setting_t *st = purr_settings_find(key);
+    char v[16] = "";
+    return st != NULL && st->get != NULL && st->get(v, sizeof(v)) == 0 ? atoi(v) : fallback;
+}
+
+static lv_obj_t *s_tweak_scale_label;
+
+static void tweak_nav_cb(lv_event_t *e) { tweak_set("ui.nav", lv_dropdown_get_selected(lv_event_get_target(e)) == 1 ? "side" : "bottom"); }
+
+static void tweak_scale_cb(lv_event_t *e)
+{
+    int q = (int)lv_slider_get_value(lv_event_get_target(e));
+    char v[8], t[24];
+    snprintf(v, sizeof(v), "%d", q);
+    tweak_set("ui.scale", v);
+    snprintf(t, sizeof(t), "%d.%02dx", q / 4, (q % 4) * 25);
+    if (s_tweak_scale_label != NULL) {
+        lv_label_set_text(s_tweak_scale_label, t);
+    }
+}
+
+static void tweak_cols_cb(lv_event_t *e)
+{
+    char v[16];
+    snprintf(v, sizeof(v), "%d", 3 + (int)lv_dropdown_get_selected(lv_event_get_target(e)));
+    tweak_set("ui.cols", v);
+}
+
+static void tweak_pct_cb(lv_event_t *e) { tweak_set("ui.battery_percent", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? "on" : "off"); }
+
+static void page_purr(void)
+{
+    cm_title(s_body, "Navigation bar");
+    cm_dim(s_body, "Back, Home and Recents. At the side it is 42 dp wide and the screen keeps its full height; at the bottom it is 48 dp tall.");
+    cm_dropdown(s_body, "Bottom\nSide", tweak_int("ui.nav", 0) == 1 ? 1 : 0, 140, tweak_nav_cb);
+
+    cm_space(s_body, 6);
+    cm_title(s_body, "Scale");
+    char t[24];
+    int q = tweak_int("ui.scale", 4);
+    snprintf(t, sizeof(t), "%d.%02dx", q / 4, (q % 4) * 25);
+    s_tweak_scale_label = cm_text(s_body, t);
+    cm_slider(s_body, q, 4, 12, LV_EVENT_RELEASED, tweak_scale_cb);
+    cm_dim(s_body, "1x to 3x in quarter steps. The whole shell follows, and so do Settings and the app windows.");
+
+    cm_space(s_body, 6);
+    cm_title(s_body, "Home screen");
+    cm_text(s_body, "Icons across");
+    cm_dropdown(s_body, "3\n4\n5\n6", tweak_int("ui.cols", 5) - 3 < 0 ? 2 : tweak_int("ui.cols", 5) - 3, 100, tweak_cols_cb);
+
+    cm_space(s_body, 6);
+    cm_title(s_body, "Status bar");
+    cm_switch(s_body, "Battery percentage", tweak_int("ui.battery_percent", 0), tweak_pct_cb);
+    cm_dim(s_body, "The number beside the battery icon.");
+}
+
 /* ---------------------------------------------------------------- pages */
 
 static void group_row_cb(lv_event_t *e)
@@ -2295,6 +2386,7 @@ static const char *page_title(page_t p)
         case PAGE_SECURITY:      return "Location & security";
         case PAGE_DEVELOPER:     return "Development";
         case PAGE_ABOUT:         return "About phone";
+        case PAGE_PURR:          return "PURR tweaks";
         case PAGE_GROUP_DISPLAY: return "Sound & display";
         case PAGE_GROUP_APPS:    return "Applications";
         default:                 break;
@@ -2313,6 +2405,7 @@ static const char *page_title(page_t p)
     case PAGE_SECURITY:  return "Privacy & security";
     case PAGE_DEVELOPER: return "Developer options";
     case PAGE_ABOUT:     return "About";
+    case PAGE_PURR:      return "PURR tweaks";
     default:             return "Settings";
     }
 }
@@ -2376,6 +2469,7 @@ static void show_page(page_t page)
     case PAGE_SECURITY:  page_security(); break;
     case PAGE_DEVELOPER: page_developer(); break;
     case PAGE_ABOUT:     page_about(); break;
+    case PAGE_PURR:      page_purr(); break;
     case PAGE_GROUP_DISPLAY:
     case PAGE_GROUP_APPS: page_group(page); break;
     default:             page_main(); break;
@@ -2440,7 +2534,7 @@ static int page_of(const char *id, page_t *out)
     static const struct { const char *id; page_t page; } k[] = {
         {"wifi", PAGE_NETWORK}, {"network", PAGE_NETWORK}, {"display", PAGE_SYSTEM}, {"system", PAGE_SYSTEM}, {"devices", PAGE_DEVICES}, {"hardware", PAGE_DEVICES},
         {"battery", PAGE_DEVICES}, {"colours", PAGE_PERSONAL}, {"colors", PAGE_PERSONAL}, {"personalization", PAGE_PERSONAL}, {"apps", PAGE_APPS}, {"accounts", PAGE_ACCOUNTS},
-        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT},
+        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
     };
     for (size_t i = 0; id != NULL && i < sizeof(k) / sizeof(k[0]); i++) {
         if (strcmp(k[i].id, id) == 0) {
@@ -2507,10 +2601,11 @@ void w10m_settings_layout(void)
         return;
     }
     int w = w10m_disp_w(), h = w10m_disp_h();
-    lv_obj_set_size(s_set, w, h - W10M_STATUS_H - W10M_NAV_H);
+    int cw = w - W10M_NAV_W;
+    lv_obj_set_size(s_set, cw, h - W10M_STATUS_H - W10M_NAV_H);
     lv_obj_set_pos(s_set, s_open ? 0 : w, W10M_STATUS_H);
-    lv_obj_set_size(s_head, w, HEAD_H);
-    lv_obj_set_size(s_body, w, h - W10M_STATUS_H - W10M_NAV_H - HEAD_H);
+    lv_obj_set_size(s_head, cw, HEAD_H);
+    lv_obj_set_size(s_body, cw, h - W10M_STATUS_H - W10M_NAV_H - HEAD_H);
     lv_obj_align(s_body, LV_ALIGN_TOP_LEFT, 0, HEAD_H);
     if (!s_open) {
         lv_obj_add_flag(s_set, LV_OBJ_FLAG_HIDDEN);

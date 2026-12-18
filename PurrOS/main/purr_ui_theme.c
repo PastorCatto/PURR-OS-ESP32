@@ -38,6 +38,7 @@ static purr_accent_t s_accents[] = {
 #define ACCENT_AMBER 13                                 /* index in s_accents; the Froyo orange highlight is closest to it */
 static int s_android = 1;                               /* the skin: the built-in shell is the Android style one; purr_shell_select() changes it when a loaded shell says otherwise */
 #define SKIN_ANDROID (s_android)
+static int s_holo;                                      /* the 4.4 (Holo) look over the Android skin (the built-in 4.4-style shell, purr_holo*.c): blue accent, flat controls, no bevels */
 static int s_wheel;                                     /* the Click Wheel look (the iPod-style shell), layered on the Type look: the same layout, a white, silver and accent palette (purr_theme_set_wheel_look)  */
 static int s_type;                                      /* the Type look (the Playtime shell): paper, ink and the accent, square, outlined. A look over the W10M roles, not a third skin: every layout test in the shared screens keeps seeing W10M */
 
@@ -50,11 +51,11 @@ static void (*s_on_change)(void);
 /* ---------------------------------------------------------------- colours */
 
 static lv_color_t c_accent(void) { return lv_color_hex(s_accents[s_accent].color); }
-static lv_color_t c_sheet(void)   { if (s_wheel) return lv_color_hex(s_dark ? 0x1A1D22 : 0xE4E7ED); if (s_type) return lv_color_hex(s_dark ? 0x14120F : 0xF4F1EA); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x000000 : 0xFFFFFF) : (s_dark ? 0x1A1A1A : 0xF2F2F2)); }
-static lv_color_t c_surface(void) { if (s_wheel) return lv_color_hex(s_dark ? 0x2B2F36 : 0xE9EDF3); if (s_type) return lv_color_hex(s_dark ? 0x26231E : 0xE7E2D5); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x1E1E1E : 0xE6E6E6) : (s_dark ? 0x2B2B2B : 0xDDDDDD)); }
-static lv_color_t c_hi(void)      { if (s_wheel) return lv_color_hex(s_dark ? 0x3C4048 : 0xD9DFE9); if (s_type) return lv_color_hex(s_dark ? 0x3F3B33 : 0xCFC9BA); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x3A3A3A : 0xBDBDBD) : (s_dark ? 0x404040 : 0xC4C4C4)); }
+static lv_color_t c_sheet(void)   { if (s_wheel) return lv_color_hex(s_dark ? 0x1A1D22 : 0xE4E7ED); if (s_type) return lv_color_hex(s_dark ? 0x14120F : 0xF4F1EA); if (s_holo) return lv_color_hex(s_dark ? 0x000000 : 0xF3F3F3); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x000000 : 0xFFFFFF) : (s_dark ? 0x1A1A1A : 0xF2F2F2)); }
+static lv_color_t c_surface(void) { if (s_wheel) return lv_color_hex(s_dark ? 0x2B2F36 : 0xE9EDF3); if (s_type) return lv_color_hex(s_dark ? 0x26231E : 0xE7E2D5); if (s_holo) return lv_color_hex(s_dark ? 0x1A1A1A : 0xFFFFFF); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x1E1E1E : 0xE6E6E6) : (s_dark ? 0x2B2B2B : 0xDDDDDD)); }
+static lv_color_t c_hi(void)      { if (s_wheel) return lv_color_hex(s_dark ? 0x3C4048 : 0xD9DFE9); if (s_type) return lv_color_hex(s_dark ? 0x3F3B33 : 0xCFC9BA); if (s_holo) return lv_color_hex(s_dark ? 0x333333 : 0xCCCCCC); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0x3A3A3A : 0xBDBDBD) : (s_dark ? 0x404040 : 0xC4C4C4)); }
 static lv_color_t c_text(void)    { if (s_wheel) return lv_color_hex(s_dark ? 0xF2F4F7 : 0x15171C); if (s_type) return lv_color_hex(s_dark ? 0xF4F1EA : 0x14120F); return lv_color_hex(s_dark ? 0xFFFFFF : 0x000000); }
-static lv_color_t c_dim(void)     { if (s_wheel) return lv_color_hex(s_dark ? 0xB0B6C0 : 0x5B616C); if (s_type) return lv_color_hex(s_dark ? 0xB5B0A3 : 0x6B675C); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0xAAAAAA : 0x555555) : (s_dark ? 0xB0B0B0 : 0x606060)); }
+static lv_color_t c_dim(void)     { if (s_wheel) return lv_color_hex(s_dark ? 0xB0B6C0 : 0x5B616C); if (s_type) return lv_color_hex(s_dark ? 0xB5B0A3 : 0x6B675C); if (s_holo) return lv_color_hex(s_dark ? 0xBEBEBE : 0x5A5A5A); return lv_color_hex(SKIN_ANDROID ? (s_dark ? 0xAAAAAA : 0x555555) : (s_dark ? 0xB0B0B0 : 0x606060)); }
 static lv_color_t c_row_pr(void)  { if (s_type) return lv_color_hex(s_accents[s_accent].color); return lv_color_hex(s_dark ? 0x333333 : 0xD0D0D0); }
 
 /* Black or white, whichever reads on the accent (Lime and Yellow are light). In the Type look: ink or paper, the one with the higher contrast ratio (the same rule as
@@ -365,6 +366,64 @@ static void fill_styles_android(void)
     lv_style_set_border_color(&s_ta_focus, acc);
 }
 
+/* The 4.4 (Holo) look: the Android roles with the flat Holo painting (UI/holo-444-spec.md): the action bar is black with a 2 dp blue rule, buttons are flat
+ * dark (#404040-ish) squares with a 2 dp radius, a pressed or selected row is the Holo blue at low alpha, the switch is a blue track, a slider a thin blue line
+ * with a round handle. Numbers are in pixels at 0.75 px per dp (the T-Deck Plus at 1x); the shell scales nothing here, the roles are small enough for every scale. */
+static void fill_styles_holo(void)
+{
+    fill_styles_android();
+    lv_color_t acc = c_accent();
+    lv_color_t btn = lv_color_hex(s_dark ? 0x404040 : 0xDADADA);
+    lv_color_t edge = lv_color_hex(s_dark ? 0x4D4D4D : 0xB0B0B0);
+
+    lv_style_set_bg_color(&s_st[PURR_TH_STRIP], lv_color_black());
+    lv_style_set_bg_grad_dir(&s_st[PURR_TH_STRIP], LV_GRAD_DIR_NONE);
+
+    lv_style_set_bg_color(&s_st[PURR_TH_TITLE_BAR], lv_color_hex(s_dark ? 0x101010 : 0xF3F3F3));
+    lv_style_set_bg_grad_dir(&s_st[PURR_TH_TITLE_BAR], LV_GRAD_DIR_NONE);
+    lv_style_set_border_width(&s_st[PURR_TH_TITLE_BAR], 2);
+    lv_style_set_border_color(&s_st[PURR_TH_TITLE_BAR], acc);
+
+    lv_style_set_bg_color(&s_st[PURR_TH_ROW_PRESSED], lv_color_mix(acc, lv_color_black(), 90));
+    lv_style_set_radius(&s_st[PURR_TH_SURFACE], 2);
+
+    lv_style_set_bg_grad_dir(&s_btn, LV_GRAD_DIR_NONE);
+    lv_style_set_bg_color(&s_btn, btn);
+    lv_style_set_text_color(&s_btn, c_text());
+    lv_style_set_radius(&s_btn, 2);
+    lv_style_set_border_width(&s_btn, 1);
+    lv_style_set_border_color(&s_btn, edge);
+    lv_style_set_bg_grad_dir(&s_btn_pr, LV_GRAD_DIR_NONE);
+    lv_style_set_bg_color(&s_btn_pr, acc);
+    lv_style_set_border_color(&s_btn_pr, acc);
+
+    lv_style_set_bg_color(&s_sw, lv_color_hex(s_dark ? 0x4D4D4D : 0xB8B8B8));
+    lv_style_set_radius(&s_sw, 2);
+    lv_style_set_border_width(&s_sw, 0);
+    lv_style_set_radius(&s_sw_ind, 2);
+    lv_style_set_bg_grad_dir(&s_sw_knob, LV_GRAD_DIR_NONE);
+    lv_style_set_bg_color(&s_sw_knob, lv_color_hex(s_dark ? 0xCCCCCC : 0xFFFFFF));
+    lv_style_set_radius(&s_sw_knob, 2);
+
+    lv_style_set_bg_grad_dir(&s_sl_knob, LV_GRAD_DIR_NONE);
+    lv_style_set_bg_color(&s_sl_knob, acc);
+    lv_style_set_radius(&s_sl_knob, LV_RADIUS_CIRCLE);
+    lv_style_set_border_width(&s_sl_knob, 0);
+    lv_style_set_radius(&s_sl, 1);
+    lv_style_set_radius(&s_sl_ind, 1);
+
+    lv_style_set_bg_grad_dir(&s_dd, LV_GRAD_DIR_NONE);
+    lv_style_set_bg_color(&s_dd, btn);
+    lv_style_set_text_color(&s_dd, c_text());
+    lv_style_set_radius(&s_dd, 2);
+    lv_style_set_border_color(&s_dd, edge);
+    lv_style_set_bg_color(&s_ta, lv_color_hex(s_dark ? 0x1A1A1A : 0xFFFFFF));
+    lv_style_set_text_color(&s_ta, c_text());
+    lv_style_set_radius(&s_ta, 0);
+    lv_style_set_border_width(&s_ta, 1);
+    lv_style_set_border_color(&s_ta, edge);
+}
+
 /* The Type look: the flat, square W10M roles in paper, ink and the accent (the colour functions above), with the outlines the Type shell draws everywhere: an ink
  * border on every control, the accent when pressed, an ink title bar with an accent rule. The highlight a d-pad moves is the shell's own ring (purr_tp_nav.c), so
  * no widget needs a focus style here. */
@@ -466,9 +525,10 @@ static const look_t s_looks[PURR_LOOK_COUNT] = {
     {"android", "Android 2.2", fill_styles_android},
     {"type", "Type", fill_styles_type},
     {"ipod", "iPod", fill_styles_ipod},
+    {"holo", "Holo (4.4)", fill_styles_holo},
 };
 
-purr_look_t purr_theme_look(void) { return SKIN_ANDROID ? PURR_LOOK_ANDROID : (s_wheel ? PURR_LOOK_IPOD : (s_type ? PURR_LOOK_TYPE : PURR_LOOK_W10M)); }
+purr_look_t purr_theme_look(void) { return SKIN_ANDROID ? (s_holo ? PURR_LOOK_HOLO : PURR_LOOK_ANDROID) : (s_wheel ? PURR_LOOK_IPOD : (s_type ? PURR_LOOK_TYPE : PURR_LOOK_W10M)); }
 const char *purr_theme_look_name(purr_look_t look) { return look >= 0 && look < PURR_LOOK_COUNT ? s_looks[look].name : ""; }
 
 static void fill_styles(void)
@@ -512,11 +572,19 @@ static int s_status_h;                                  /* 0: the skin's own (18
 int purr_theme_status_h(void) { return s_status_h > 0 ? s_status_h : (s_android ? 19 : 18); }
 void purr_theme_set_status_h(int px) { s_status_h = px; }
 
+static int s_nav_h = -1, s_nav_w;                       /* the key bar: -1 = the skin's own (28 in the Android skin, 0 otherwise); the 4.4-style shell sets the bar's height at the bottom or its width at the side */
+int purr_theme_nav_h(void) { return s_nav_h >= 0 ? s_nav_h : (s_android ? 28 : 0); }
+int purr_theme_nav_w(void) { return s_nav_w; }
+void purr_theme_set_nav(int bottom_h, int side_w) { s_nav_h = bottom_h; s_nav_w = side_w; }
+
 purr_skin_t purr_theme_skin(void) { return SKIN_ANDROID ? PURR_SKIN_ANDROID : PURR_SKIN_W10M; }
 
 void purr_theme_set_skin(purr_skin_t skin)
 {
     s_android = skin == PURR_SKIN_ANDROID;
+    s_holo = 0;
+    s_nav_h = -1;
+    s_nav_w = 0;
     s_accent = s_android ? ACCENT_AMBER : PURR_BRAND_ACCENT_INDEX;             /* the default accent of the skin; a saved choice (load_file in purr_theme_init) overrides it */
 }
 
@@ -534,11 +602,21 @@ void purr_theme_title_bar(lv_obj_t *head, lv_obj_t *arrow, lv_obj_t *title)
     if (SKIN_ANDROID) {
         lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);     /* Back is a key; tapping the bar still goes back */
         lv_obj_align(title, LV_ALIGN_LEFT_MID, 8, 0);
-        lv_obj_set_style_text_color(title, lv_color_white(), 0);    /* the bar is dark grey in both the dark and the light base */
+        lv_obj_set_style_text_color(title, s_holo ? c_text() : lv_color_white(), 0);    /* the bar is dark grey in both the dark and the light base (Holo: black or light, with the text to match) */
     }
 }
 
-lv_color_t purr_theme_button_text_color(void) { return SKIN_ANDROID ? lv_color_black() : (s_type ? c_on_accent() : lv_color_white()); }
+int purr_theme_holo(void) { return s_holo; }
+void purr_theme_set_holo_look(int on)
+{
+    s_holo = on != 0;
+    if (s_holo) {
+        s_accents[N_ACCENTS - 1].color = 0x33B5E5;       /* the Holo blue, as the default accent (the user's own colour or a saved choice still wins: load_file in purr_theme_init) */
+        s_accent = N_ACCENTS - 1;
+    }
+}
+
+lv_color_t purr_theme_button_text_color(void) { return SKIN_ANDROID ? (s_holo ? c_text() : lv_color_black()) : (s_type ? c_on_accent() : lv_color_white()); }
 
 void purr_theme_apply(lv_obj_t *obj, purr_th_style_t which)
 {
@@ -673,7 +751,7 @@ static void parse(char *text)
             }
         } else if (strcmp(k, "look") == 0) {
             for (int i = 0; i < PURR_LOOK_COUNT; i++) {
-                if (i != PURR_LOOK_ANDROID && strcmp(v, s_looks[i].id) == 0 && !SKIN_ANDROID) {
+                if (i != PURR_LOOK_ANDROID && i != PURR_LOOK_HOLO && strcmp(v, s_looks[i].id) == 0 && !SKIN_ANDROID) {
                     s_look_user = i + 1;
                     look_flags((purr_look_t)i);
                 }
@@ -775,7 +853,7 @@ void purr_theme_set_accent(int i)
 
 int purr_theme_set_look(purr_look_t look)
 {
-    if (SKIN_ANDROID || look == PURR_LOOK_ANDROID || look < 0 || look >= PURR_LOOK_COUNT) {
+    if (SKIN_ANDROID || look == PURR_LOOK_ANDROID || look == PURR_LOOK_HOLO || look < 0 || look >= PURR_LOOK_COUNT) {
         return -1;
     }
     s_look_user = (int)look + 1;

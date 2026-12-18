@@ -69,10 +69,11 @@ typedef struct {
 static void win_layout_one(win_t *w)
 {
     int dw = w10m_disp_w(), dh = w10m_disp_h();
-    lv_obj_set_size(w->sheet, dw, dh - W10M_STATUS_H - W10M_NAV_H);
+    int cw = dw - W10M_NAV_W;                        /* the content rectangle: the key bar may be at the side */
+    lv_obj_set_size(w->sheet, cw, dh - W10M_STATUS_H - W10M_NAV_H);
     lv_obj_set_pos(w->sheet, w->open ? 0 : dw, W10M_STATUS_H);
-    lv_obj_set_size(w->head, dw, HEAD_H);
-    lv_obj_set_size(w->body, dw, dh - W10M_STATUS_H - W10M_NAV_H - HEAD_H);
+    lv_obj_set_size(w->head, cw, HEAD_H);
+    lv_obj_set_size(w->body, cw, dh - W10M_STATUS_H - W10M_NAV_H - HEAD_H);
     lv_obj_align(w->body, LV_ALIGN_TOP_LEFT, 0, HEAD_H);
     for (int i = 0; i < PURR_CC_UI_MAX_WIDGETS; i++) {
         if (w->w[i] != NULL && lv_obj_has_flag(w->w[i], LV_OBJ_FLAG_USER_1)) {      /* a text area that fills */

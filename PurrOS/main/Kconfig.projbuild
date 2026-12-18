@@ -121,9 +121,19 @@ menu "PURR OS user interface"
     # 10 Mobile style one (purr_w10m.c) for instance, is a loadable module installed from the Store or the hub under /ui/shells/ and chosen in Settings
     # (plan7.md, "Shells as installable items"). There is nothing to configure: it used to be a choice between the two (PURR_OFFICIAL_SHELL).
 
+    config PURR_SHELL_HOLO
+        bool "Build the 4.4-style (Holo) shell as the built-in shell instead of Android 2.2 (Froyo)"
+        depends on !PURR_SHELL_TYPE && !PURR_SHELL_WHEEL
+        default n
+        help
+            The 4.4-style shell (purr_holo*.c, plan1.md D20): the built-in shell of the T-Deck Plus and every larger board. Status bar and navigation bar (Back, Home, Recents, at the
+            bottom or at the side), a home screen with a search bar, five icons across and a hotseat, the app drawer, the notification shade with quick settings, the lock screen,
+            Recents, in the Holo look and Roboto, scaled 1x to 3x in quarter steps. The art is the official Android 4.4.4 pictures (UI/holo-assets, Apache 2.0: THIRD_PARTY.md). It
+            takes the place of the other built-in shells in the image through purr_holo_slot.c; Froyo, the iPod shells and Type are installable shells. Set by sdkconfig.board.tdeck_plus.
+
     config PURR_SHELL_IPOD
         bool "Build the iPod Video shell as the built-in shell instead of Android 2.2 (Froyo)"
-        depends on !PURR_SHELL_TYPE && !PURR_SHELL_WHEEL
+        depends on !PURR_SHELL_TYPE && !PURR_SHELL_WHEEL && !PURR_SHELL_HOLO
         default n
         help
             The iPod Video shell (purr_ipod.c, plan7.md "iPod Video build"): sign-in with Sign in, Connect to a server and Remote setup, a home list with a preview pane, the app

@@ -748,10 +748,11 @@ void w10m_devportal_layout(void)
         return;
     }
     int w = w10m_disp_w(), h = w10m_disp_h();
-    lv_obj_set_size(s_sheet, w, h - W10M_STATUS_H - W10M_NAV_H);
+    int cw = w - W10M_NAV_W;
+    lv_obj_set_size(s_sheet, cw, h - W10M_STATUS_H - W10M_NAV_H);
     lv_obj_set_pos(s_sheet, s_open ? 0 : w, W10M_STATUS_H);
-    lv_obj_set_size(s_head, w, HEAD_H);
-    lv_obj_set_size(s_body, w, h - W10M_STATUS_H - W10M_NAV_H - HEAD_H);
+    lv_obj_set_size(s_head, cw, HEAD_H);
+    lv_obj_set_size(s_body, cw, h - W10M_STATUS_H - W10M_NAV_H - HEAD_H);
     lv_obj_align(s_body, LV_ALIGN_TOP_LEFT, 0, HEAD_H);
     if (!s_open) {
         lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);

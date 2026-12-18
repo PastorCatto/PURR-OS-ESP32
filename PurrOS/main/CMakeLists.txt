@@ -26,6 +26,11 @@ if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
 endif()
 # the iPod typefaces (UI/fonts/README.md): generated bitmap fonts, one file per size. Every profile with the iPod look has them (the shared screens of the setup wizard and
 # Settings, purr_ui_widgets.c, name them), KittenOS and the loader included.
+if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_SHELL_HOLO)
+    # the 4.4-style shell's typeface: Roboto Regular in four sizes (purr_ui_metrics.c); a profile with the Holo look has them, the loader and KittenOS included
+    file(GLOB holo_font_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/holofonts/*.c")
+    list(APPEND main_srcs ${holo_font_srcs})
+endif()
 if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_SHELL_IPOD)
     file(GLOB ipod_font_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/ipodfonts/*.c")
     list(APPEND main_srcs ${ipod_font_srcs})
@@ -34,7 +39,7 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
     list(APPEND main_srcs "purr_node_views.c" "purr_node_views_ui.c" "purr_catrt_msg.c" "purr_catrt_link.c" "purr_catrt_settings.c" "purr_notify.c" "purr_lvgl.c" "purr_ui_config.c" "purr_ui_assets.c" "purr_ui_service.c" "purr_ui_keys.c"
                           # the setup wizard (recovery loader and KittenOS first boot) and what it is made of: the theme and
                           # the Settings widgets, in every profile
-                          "purr_ui_theme.c" "purr_ui_widgets.c" "purr_oobe.c" "purr_wallpaper.c")
+                          "purr_ui_theme.c" "purr_ui_widgets.c" "purr_ui_metrics.c" "purr_oobe.c" "purr_wallpaper.c")
     # The Windows 10 Mobile style shell (and the larger fonts it uses) is left out of the recovery
     # profile: KittenOS's slot is 1.5 MB and the recovery build had no room for it.
     if(NOT CONFIG_PURR_PROFILE_RECOVERY)
@@ -43,7 +48,11 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
                               "purr_ui_devportal.c" "purr_ui_icons.c" "purr_catrt_ui.c" "purr_ui_perm.c" "purr_ui_tasks.c" "purr_systasks.c" "purr_catrt_game.c")
         # The Android style shell is built into every image: it is the one that always works. Any other shell (the Windows 10 Mobile one, purr_w10m.c) is a loadable
         # module built by `purrstrap shells build` from its own source and installed under /ui/shells/ (plan7.md); it is not part of the kernel.
-        if(CONFIG_PURR_SHELL_IPOD)
+        if(CONFIG_PURR_SHELL_HOLO)
+            # The 4.4-style shell (plan1.md D20): the built-in shell of the T-Deck Plus and the larger boards. Its files are purr_holo*.c; purr_holo_slot.c gives the dispatcher the five
+            # entry points under the built-in shell's names. The remote setup wizard the sign-in screen offers lives with the proximity code (Modules/proximity).
+            list(APPEND main_srcs "purr_holo.c" "purr_holo_home.c" "purr_holo_shade.c" "purr_holo_lock.c" "purr_holo_slot.c" "purr_demo_node.c")
+        elseif(CONFIG_PURR_SHELL_IPOD)
             # The iPod Video shell (plan7.md "iPod Video build"): the built-in shell of the bigger boards, in place of Froyo. The remote setup wizard and the message builders it uses
             # live with the proximity code (Modules/proximity).
             list(APPEND main_srcs "purr_ipod.c" "purr_demo_node.c" "purr_ipod_slot.c" "purr_wh_kbd.c" "purr_wh_nav.c" "purr_wh_shim.c" "../../Modules/proximity/purr_rsetup.c" "../../Modules/proximity/purr_px_setup.c" "../../Modules/vdisplay/purr_rdclient.c")
@@ -102,6 +111,12 @@ endforeach()
 # the project's -Og). Nothing else changes; the other boards keep their flags.
 if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/commands.c" "${CMAKE_CURRENT_LIST_DIR}/purr_ipod.c" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
+    # the 4.4-style shell and the shared screens it brings in are compiled for size too (the kernel slot has about 2% to spare; the iPod shell was in this list for the same reason)
+    foreach(holo_f purr_holo.c purr_holo_home.c purr_holo_shade.c purr_holo_lock.c purr_ui_settings.c purr_ui_theme.c purr_catrt_ui.c)
+        if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/${holo_f}")
+            set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/${holo_f}" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
+        endif()
+    endforeach()
 endif()
 # the loader image (minimal profile) builds the same files: the same warning is not an error there either
 if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_MINIMAL)
@@ -119,7 +134,20 @@ endif()
 # The Android shell's own picture pack (UI/android-assets, the Froyo art) is built here and embedded in the full OS image, next to the code that asks for the names, so a
 # kernel always carries the pictures it needs: no separate file to go missing after an update or a reset (plan7.md "The Froyo pictures travel with the kernel").
 # It sits in flash and is read in place (no internal RAM, no copy). A theme's pack still goes first (purr_ui_assets.c).
-if(CONFIG_PURR_PROFILE_FULL AND (CONFIG_PURR_BOARD_COLOR_LCD) AND NOT CONFIG_PURR_SHELL_IPOD)     # the iPod Video image has no Froyo, so no Froyo pictures (155 KB)
+if(CONFIG_PURR_PROFILE_FULL AND (CONFIG_PURR_BOARD_COLOR_LCD) AND CONFIG_PURR_SHELL_HOLO)
+    # The 4.4-style shell's pictures (UI/holo-pack, made from the official 4.4.4 art by tools/holo_pack.py) travel with the kernel the same way: read in place from flash.
+    set(holo_assets_dir "${CMAKE_CURRENT_LIST_DIR}/../../UI/holo-pack")
+    set(holo_pack "${CMAKE_CURRENT_BINARY_DIR}/holo_pack.bin")
+    file(GLOB holo_pngs CONFIGURE_DEPENDS "${holo_assets_dir}/*.png")
+    add_custom_command(OUTPUT "${holo_pack}"
+        COMMAND ${PYTHON} "${CMAKE_CURRENT_LIST_DIR}/../../purrstrap/purrstrap.py" uiassets build --board tdeck_plus --assets-dir "${holo_assets_dir}" --out "${holo_pack}" --alpha
+        DEPENDS ${holo_pngs} "${CMAKE_CURRENT_LIST_DIR}/../../purrstrap/scripts/uiassets.py"
+        COMMENT "Packing the 4.4-style shell's pictures"
+        VERBATIM)
+    add_custom_target(holo_pack_target DEPENDS "${holo_pack}")
+    add_dependencies(${COMPONENT_LIB} holo_pack_target)
+    target_add_binary_data(${COMPONENT_LIB} "${holo_pack}" BINARY)
+elseif(CONFIG_PURR_PROFILE_FULL AND (CONFIG_PURR_BOARD_COLOR_LCD) AND NOT CONFIG_PURR_SHELL_IPOD)     # the iPod Video image has no Froyo, so no Froyo pictures (155 KB)
     set(android_assets_dir "${CMAKE_CURRENT_LIST_DIR}/../../UI/android-assets")
     set(android_pack "${CMAKE_CURRENT_BINARY_DIR}/android_pack.bin")
     file(GLOB android_pngs CONFIGURE_DEPENDS "${android_assets_dir}/*.png")

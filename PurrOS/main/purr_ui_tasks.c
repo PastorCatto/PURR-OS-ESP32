@@ -16,6 +16,8 @@
 #include "purr_runtime.h"
 #include "purr_systasks.h"
 #include "purr_ui_core.h"
+#include "purr_ui_icons.h"
+#include "purr_ui_metrics.h"
 #include "purr_ui_theme.h"
 
 #define ROW_H 40
@@ -98,8 +100,80 @@ static void fmt_bytes(char *out, size_t cap, uint32_t bytes)
     }
 }
 
+/* The 4.4-style Recents: a card per running app, the app's picture and name at the left (a 2 dp blue rule on the top edge for the one in front), what it holds under the
+ * name, and a dismiss cross at the right (4.4 swipes a card away; a cross is the touch and keyboard way here). A tap on the card brings the app forward. */
+static void make_row_holo(const purr_catrt_task_t *t, int w)
+{
+    lv_obj_t *row = lv_obj_create(s_list);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, w, purr_ui_dp(64));
+    lv_obj_set_style_bg_color(row, lv_color_hex(0x1A1A1A), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(row, purr_theme_accent_color(), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(row, LV_OPA_40, LV_STATE_PRESSED);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(row, t->foreground ? purr_ui_dp(2) : 1, 0);
+    lv_obj_set_style_border_color(row, t->foreground ? purr_theme_accent_color() : lv_color_hex(0x333333), 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    if (!t->service) {
+        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)t->slot);
+    }
+    int ic = purr_ui_dp(40), pad = purr_ui_dp(12);
+    const lv_image_dsc_t *d = purr_ui_app_icon(t->name);
+    if (d != NULL) {
+        lv_obj_t *im = lv_image_create(row);
+        lv_image_set_src(im, d);
+        if (d->header.w > 0) {
+            lv_image_set_scale(im, (uint32_t)(256 * ic / d->header.w));
+        }
+        lv_obj_align(im, LV_ALIGN_LEFT_MID, pad, 0);
+        lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
+    }
+    char name[32];
+    snprintf(name, sizeof(name), "%s", t->name);
+    if (name[0] >= 'a' && name[0] <= 'z') {
+        name[0] = (char)(name[0] - 32);
+    }
+    int tx = pad + ic + purr_ui_dp(10), tw = w - tx - purr_ui_dp(56);
+    lv_obj_t *label = lv_label_create(row);
+    lv_label_set_text(label, name);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(label, tw);
+    lv_obj_set_style_text_font(label, purr_ui_font(16), 0);
+    lv_obj_set_style_text_color(label, lv_color_white(), 0);
+    lv_obj_align(label, LV_ALIGN_TOP_LEFT, tx, purr_ui_dp(10));
+    char mem[16], detail[64];
+    fmt_bytes(mem, sizeof(mem), t->memory);
+    snprintf(detail, sizeof(detail), "%s  -  %s", t->foreground ? "In front" : t->service ? "Service" : t->frozen ? "Paused" : "In the background", mem);
+    lv_obj_t *sub = lv_label_create(row);
+    lv_label_set_text(sub, detail);
+    lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(sub, tw);
+    lv_obj_set_style_text_font(sub, purr_ui_font(14), 0);
+    lv_obj_set_style_text_color(sub, lv_color_hex(0xBEBEBE), 0);
+    lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, tx, -purr_ui_dp(10));
+    lv_obj_t *end = lv_obj_create(row);                             /* the dismiss cross: a wide tap area on the right edge */
+    lv_obj_remove_style_all(end);
+    lv_obj_set_size(end, purr_ui_dp(52), purr_ui_dp(52));
+    lv_obj_set_style_bg_color(end, purr_theme_accent_color(), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(end, LV_OPA_40, LV_STATE_PRESSED);
+    lv_obj_clear_flag(end, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(end, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(end, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_add_event_cb(end, end_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)t->slot);
+    lv_obj_t *x = lv_label_create(end);
+    lv_label_set_text(x, LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_color(x, lv_color_hex(0xBEBEBE), 0);
+    lv_obj_center(x);
+}
+
 static void make_row(const purr_catrt_task_t *t, int w)
 {
+    if (purr_theme_holo()) {
+        make_row_holo(t, w);
+        return;
+    }
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, w, ROW_H);
@@ -197,7 +271,7 @@ static void make_sys_row(const purr_systask_t *t, int w)
 
 static void layout(void)
 {
-    int w = w10m_disp_w(), h = w10m_disp_h();
+    int w = w10m_disp_w() - W10M_NAV_W, h = w10m_disp_h();
     int vh = h - W10M_STATUS_H - W10M_NAV_H;
     lv_obj_set_size(s_view, w, vh);
     lv_obj_set_pos(s_view, 0, W10M_STATUS_H);

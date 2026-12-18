@@ -63,6 +63,7 @@ PICK = [
  ("app_games",      "file:development",                        "samples/Snake/res/drawable-hdpi/ic_launcher.png",  "the Snake sample game's icon (72 px)"),
  ("app_network",    "file:packages/apps/Settings",             "res/drawable-xhdpi/ic_settings_wifi.png",          "Settings' Wi-Fi power-control picture (96 px)"),
  ("app_devices",    "file:packages/apps/Settings",             "res/drawable-xhdpi/ic_settings_bluetooth.png",     "Settings' Bluetooth power-control picture (96 px)"),
+ ("app_generic",   "file:frameworks/base",                    "core/res/res/drawable-hdpi/sym_def_app_icon.png",  "the default application icon of the framework (72 px): the generic picture for an app that names no icon; it is the Android robot (CC BY 3.0)"),
  ("app_terminal",   "github:jackpal/Android-Terminal-Emulator@v1.0.60", "res/drawable-xhdpi/ic_launcher.png",       "launcher icon of Android Terminal Emulator 1.0.60 (Apache 2.0, 2013; 96 px); it contains the Android robot (CC BY 3.0)"),
 ]
 # vocabulary names (spec/icons/vocabulary.toml) with no official 4.4.4 launcher icon: ours are drawn

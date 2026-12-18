@@ -89,6 +89,11 @@ int purr_theme_tile_opacity(void);              /* 0..255 */
 lv_color_t purr_theme_accent_color(void);
 int purr_theme_status_h(void);                  /* the height the shell reserves at the top (the status strip): 18, 19 in the Android skin, or what the shell set */
 void purr_theme_set_status_h(int px);
+int purr_theme_nav_h(void);                     /* the key bar at the bottom (px; 28 in the Froyo skin, 0 in the W10M one, or what the shell set) */
+int purr_theme_nav_w(void);                     /* the key bar at the side (px; 0 unless the 4.4-style shell put it there) */
+void purr_theme_set_nav(int bottom_h, int side_w);
+int purr_theme_holo(void);                      /* 1 in the 4.4-style (Holo) shell */
+void purr_theme_set_holo_look(int on);          /* the 4.4 look over the Android skin: call right after purr_theme_set_skin(PURR_SKIN_ANDROID), before purr_theme_init() */
 int purr_theme_wheel_look(void);               /* 1 in the Click Wheel shell (type_look is 1 there too) */
 int purr_theme_type_look(void);                 /* 1 in the Type shell: the shared primitives lay themselves out the Type way */
 void purr_theme_row_divider(lv_obj_t *obj);     /* the hairline under a list row (Type look only; no effect in the other looks) */
@@ -118,6 +123,7 @@ typedef enum {
     PURR_LOOK_ANDROID,
     PURR_LOOK_TYPE,
     PURR_LOOK_IPOD,
+    PURR_LOOK_HOLO,
     PURR_LOOK_COUNT
 } purr_look_t;
 purr_look_t purr_theme_look(void);
