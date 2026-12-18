@@ -2325,6 +2325,24 @@ static void tweak_cols_cb(lv_event_t *e)
     tweak_set("ui.cols", v);
 }
 
+static int tweak_clock_index(void)
+{
+    const purr_setting_t *st = purr_settings_find("ui.clock");
+    char v[16] = "";
+    if (st != NULL && st->get != NULL) {
+        st->get(v, sizeof(v));
+    }
+    return strcmp(v, "left") == 0 ? 1 : (strcmp(v, "center") == 0 ? 2 : 0);
+}
+
+static void tweak_clock_cb(lv_event_t *e)
+{
+    uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    tweak_set("ui.clock", i == 1 ? "left" : (i == 2 ? "center" : "right"));
+}
+
+static void tweak_transp_cb(lv_event_t *e) { tweak_set("ui.transparency", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? "on" : "off"); }
+
 static void tweak_pct_cb(lv_event_t *e) { tweak_set("ui.battery_percent", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? "on" : "off"); }
 
 static void page_purr(void)
@@ -2349,8 +2367,16 @@ static void page_purr(void)
 
     cm_space(s_body, 6);
     cm_title(s_body, "Status bar");
+    cm_text(s_body, "Clock");
+    cm_dropdown(s_body, "Right\nLeft\nCenter", tweak_clock_index(), 120, tweak_clock_cb);
+    cm_space(s_body, 4);
     cm_switch(s_body, "Battery percentage", tweak_int("ui.battery_percent", 0), tweak_pct_cb);
     cm_dim(s_body, "The number beside the battery icon.");
+
+    cm_space(s_body, 6);
+    cm_title(s_body, "Transparency");
+    cm_switch(s_body, "See-through bars, shade and app drawer", tweak_int("ui.transparency", 0), tweak_transp_cb);
+    cm_dim(s_body, "Warning: transparency is a little buggy at the moment. The drawer can lag behind and some screens may flicker. It is off by default.");
 }
 
 /* ---------------------------------------------------------------- pages */

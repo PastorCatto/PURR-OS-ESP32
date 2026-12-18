@@ -1,0 +1,556 @@
+/*
+ * purr_ui_appscreen.c - the screens of an app that serves views (ABI v3), painted from its description (purr_uidesc.h, plan6.md), for a shell that has no painter of its own.
+ *
+ * A v3 app such as Messages draws nothing: it answers for its views (rows of records) and actions, and carries a description of its screens (list, detail, chat, compose, with
+ * links and a tap that opens a screen or runs an action). The iPod shell paints those in its own rows; this file does the same with the shared toolkit (purr_ui_widgets.h) and the
+ * shared sheet metrics, so every other shell gets the app's screens without code of its own. It knows no shell: the shell calls purr_appscreen_open() when such an app is opened,
+ * purr_appscreen_back() from its Back key and purr_appscreen_layout() after a relayout.
+ *
+ * Not painted yet (plan1.md D20): form screens, pictures named by a record, and apps of another device (Server Tools). A form screen says so instead of staying blank.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+
+#include "purr_appmgr.h"
+#include "purr_catrt.h"
+#include "purr_lvgl.h"
+#include "purr_ui_appscreen.h"
+#include "purr_ui_core.h"
+#include "purr_ui_icons.h"
+#include "purr_ui_metrics.h"
+#include "purr_ui_service.h"
+#include "purr_ui_theme.h"
+#include "purr_ui_widgets.h"
+#include "purr_uidesc.h"
+
+#define TAG "appscreen"
+#define HEAD_H 30
+#define AP_MAX 16
+#define AP_REC 200
+#define AP_DEPTH 8
+#define AP_PROFILE "android"                     /* the description profile of this shell family; an app without it gives its "default" */
+
+static lv_obj_t *s_sheet, *s_head, *s_title, *s_body, *s_ta;
+static lv_group_t *s_group;
+static lv_timer_t *s_poll;
+static int s_open;
+static char s_app[PURR_APP_NAME_LEN];
+static char s_screen[24], s_args[96];
+static char s_stk_screen[AP_DEPTH][24], s_stk_args[AP_DEPTH][96];
+static int s_depth;
+static char s_rec[AP_MAX][AP_REC];
+static int s_n, s_gen;
+static volatile int s_dirty;                       /* the app said a view changed: the screen asks again at the next tick */
+static volatile int s_busy;
+static char s_link[8][100];
+
+/* ---------------------------------------------------------------- fields of a record */
+
+static int line_get(const char *text, char sep, const char *name, char *out, size_t cap)
+{
+    size_t nl = strlen(name);
+    for (const char *p = text; *p;) {
+        if (strncmp(p, name, nl) == 0 && p[nl] == '=') {
+            size_t k = strcspn(p + nl + 1, sep == '\n' ? "\n" : "&");
+            snprintf(out, cap, "%.*s", (int)(k < cap - 1 ? k : cap - 1), p + nl + 1);
+            return 0;
+        }
+        const char *nx = strchr(p, sep);
+        if (nx == NULL) {
+            break;
+        }
+        p = nx + 1;
+    }
+    return -1;
+}
+
+typedef struct {
+    const char *rec;
+} ctx_t;
+
+static int field(void *ctx, const char *name, char *out, size_t cap)
+{
+    const ctx_t *c = ctx;
+    if (c->rec != NULL && line_get(c->rec, '\n', name, out, cap) == 0) {
+        return 0;
+    }
+    return line_get(s_args, '&', name, out, cap);   /* then what the screen was opened with: {thread} in a title */
+}
+
+static int screen_of(purr_uid_t *d, purr_uid_screen_t *s)
+{
+    uint32_t len = 0;
+    const uint8_t *blob = purr_catrt_ui_desc(s_app, AP_PROFILE, &len);
+    int o = blob != NULL ? (int)purr_uid_open(d, blob, len) : -99;
+    int f = o == PURR_UID_OK ? (int)purr_uid_find(d, s_screen, s) : -99;
+    if (f < 0) {
+        ESP_LOGW(TAG, "screen '%s' of %s: description %p len %u open %d find %d", s_screen, s_app, (const void *)blob, (unsigned)len, o, f);
+    }
+    return f >= 0 ? 0 : -1;
+}
+
+/* ---------------------------------------------------------------- the sheet */
+
+static void head_clicked(lv_event_t *e)
+{
+    (void)e;
+    purr_appscreen_back();
+}
+
+void purr_appscreen_layout(void)
+{
+    if (s_sheet == NULL) {
+        return;
+    }
+    int dw = w10m_disp_w(), dh = w10m_disp_h(), cw = dw - W10M_NAV_W, vh = dh - W10M_STATUS_H - W10M_NAV_H;
+    lv_obj_set_size(s_sheet, cw, vh);
+    lv_obj_set_pos(s_sheet, 0, W10M_STATUS_H);
+    lv_obj_set_size(s_head, cw, HEAD_H);
+    lv_obj_set_size(s_body, cw, vh - HEAD_H);
+    lv_obj_align(s_body, LV_ALIGN_TOP_LEFT, 0, HEAD_H);
+}
+
+static void build_sheet(void)
+{
+    s_sheet = lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(s_sheet);
+    purr_theme_apply(s_sheet, PURR_TH_SHEET);
+    lv_obj_clear_flag(s_sheet, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
+
+    s_head = lv_obj_create(s_sheet);
+    lv_obj_remove_style_all(s_head);
+    lv_obj_clear_flag(s_head, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_head, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_head, head_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *arrow = lv_label_create(s_head);
+    lv_label_set_text(arrow, LV_SYMBOL_LEFT);
+    purr_theme_apply(arrow, PURR_TH_TEXT);
+    lv_obj_align(arrow, LV_ALIGN_LEFT_MID, 8, 0);
+    s_title = lv_label_create(s_head);
+    lv_label_set_text(s_title, "");
+    lv_obj_set_style_text_font(s_title, &lv_font_montserrat_16, 0);
+    purr_theme_apply(s_title, PURR_TH_TEXT);
+    lv_obj_align(s_title, LV_ALIGN_LEFT_MID, 34, 0);
+    purr_theme_title_bar(s_head, arrow, s_title);
+
+    s_body = lv_obj_create(s_sheet);
+    lv_obj_remove_style_all(s_body);
+    lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_body, 4, 0);
+    lv_obj_set_style_pad_hor(s_body, 10, 0);
+    lv_obj_set_scrollbar_mode(s_body, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
+    s_group = lv_group_create();
+    purr_appscreen_layout();
+}
+
+int purr_appscreen_is_open(void) { return s_open; }
+
+const char *purr_appscreen_app(void) { return s_open ? s_app : NULL; }
+
+/* ---------------------------------------------------------------- actions (the app answers on its own task and may take a moment) */
+
+typedef struct {
+    char action[24];
+    char args[128];
+    int back_after;
+    char out[48];
+} act_t;
+
+static void *act_done(void *arg)
+{
+    act_t *a = arg;
+    w10m_banner(a->out[0] ? a->out : "done", 0);
+    s_busy = 0;
+    if (a->back_after) {
+        purr_appscreen_back();
+    }
+    free(a);
+    return NULL;
+}
+
+static void act_task(void *arg)
+{
+    act_t *a = arg;
+    char out[48] = "";
+    int rc = purr_catrt_view_action(s_app, a->action, a->args, out, sizeof(out));
+    ESP_LOGI(TAG, "action %s -> %d '%s'", a->action, rc, out);
+    snprintf(a->out, sizeof(a->out), "%s", out[0] ? out : (rc == 0 ? "done" : "the app did not do it"));
+    purr_ui_service_run(act_done, a, NULL);
+    vTaskDelete(NULL);
+}
+
+static void run_action(const char *action, const char *args, int back_after)
+{
+    if (s_busy) {
+        return;
+    }
+    act_t *a = calloc(1, sizeof(*a));
+    if (a == NULL) {
+        return;
+    }
+    snprintf(a->action, sizeof(a->action), "%s", action);
+    snprintf(a->args, sizeof(a->args), "%s", args);
+    a->back_after = back_after;
+    s_busy = 1;
+    if (xTaskCreate(act_task, "appscr-act", 4096, a, 4, NULL) != pdPASS) {
+        s_busy = 0;
+        free(a);
+    }
+}
+
+/* ---------------------------------------------------------------- screens */
+
+static void show_screen(void);
+
+static void open_screen(const char *screen, const char *args, int push)
+{
+    if (push && s_screen[0] != '\0' && s_depth < AP_DEPTH) {
+        snprintf(s_stk_screen[s_depth], sizeof(s_stk_screen[0]), "%s", s_screen);
+        snprintf(s_stk_args[s_depth], sizeof(s_stk_args[0]), "%s", s_args);
+        s_depth++;
+    }
+    snprintf(s_screen, sizeof(s_screen), "%s", screen);
+    snprintf(s_args, sizeof(s_args), "%s", args != NULL ? args : "");
+    show_screen();
+}
+
+static void follow_tap(const char *tpl, const ctx_t *c)
+{
+    char tap[160], target[24], args[96];
+    purr_uid_expand(tpl, field, (void *)c, tap, sizeof(tap));
+    int k = purr_uid_tap(tap, target, sizeof(target), args, sizeof(args));
+    if (k == PURR_UID_TAP_OPEN) {
+        open_screen(target, args, 1);
+    } else if (k == PURR_UID_TAP_ACTION) {
+        run_action(target, args, 0);
+    }
+}
+
+static void row_clicked(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    if (i < 0 || i >= s_n || screen_of(&d, &s) != 0 || s.tap == NULL) {
+        return;
+    }
+    ctx_t c = {s_rec[i]};
+    follow_tap(s.tap, &c);
+}
+
+static void link_clicked(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= 8) {
+        return;
+    }
+    ctx_t c = {s_n > 0 ? s_rec[0] : NULL};          /* a detail screen's links may use the fields of its one record */
+    follow_tap(s_link[i], &c);
+}
+
+static void send_clicked(lv_event_t *e)
+{
+    (void)e;
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    if (s_ta == NULL || screen_of(&d, &s) != 0 || s.send == NULL) {
+        return;
+    }
+    char text[96], args[224];
+    snprintf(text, sizeof(text), "%s", lv_textarea_get_text(s_ta));
+    for (char *p = text; *p; p++) {
+        if (*p == '&' || *p == '=') {
+            *p = ' ';                               /* the args are "name=value&name=value": a typed & or = must not change them */
+        }
+    }
+    if (text[0] == '\0') {
+        return;
+    }
+    snprintf(args, sizeof(args), "%s%stext=%s", s_args, s_args[0] ? "&" : "", text);
+    run_action(s.send, args, 1);
+}
+
+static void cancel_clicked(lv_event_t *e)
+{
+    (void)e;
+    purr_appscreen_back();
+}
+
+static void paint_chat(const purr_uid_screen_t *s)
+{
+    int w = lv_obj_get_width(s_body) - 20, last_mine = -1;
+    for (int i = 0; i < s_n; i++) {
+        ctx_t c = {s_rec[i]};
+        char mine[8];
+        purr_uid_expand(s->row_badge, field, &c, mine, sizeof(mine));
+        if (mine[0] == '1') {
+            last_mine = i;
+        }
+    }
+    char prev_when[16] = "";
+    for (int i = 0; i < s_n; i++) {
+        ctx_t c = {s_rec[i]};
+        char text[96], mine[8], link[24], when[16], state[20] = "";
+        purr_uid_expand(s->row_title, field, &c, text, sizeof(text));
+        purr_uid_expand(s->row_badge, field, &c, mine, sizeof(mine));
+        purr_uid_expand(s->row_sub, field, &c, link, sizeof(link));
+        purr_uid_expand(s->row_value, field, &c, when, sizeof(when));
+        line_get(s_rec[i], '\n', "state", state, sizeof(state));
+        int out = mine[0] == '1';
+        if (when[0] != '\0' && strcmp(when, prev_when) != 0) {
+            lv_obj_t *t = purr_ui_dim(s_body, when);
+            lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_width(t, LV_PCT(100));
+            snprintf(prev_when, sizeof(prev_when), "%s", when);
+        }
+        lv_obj_t *wrap = lv_obj_create(s_body);                   /* a full-width strip: the bubble sits at its right (sent) or left (received) */
+        lv_obj_remove_style_all(wrap);
+        lv_obj_set_size(wrap, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_clear_flag(wrap, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(wrap, out ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        purr_theme_bubble(wrap, text, out, purr_theme_link_color(link), w * 76 / 100);
+        if (i == last_mine && state[0] != '\0') {
+            lv_obj_t *t = purr_ui_dim(s_body, state);
+            lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
+            lv_obj_set_width(t, LV_PCT(100));
+        }
+    }
+    lv_obj_t *pad = lv_obj_create(s_body);                        /* room under the last bubble so it can scroll clear of the edge */
+    lv_obj_remove_style_all(pad);
+    lv_obj_set_size(pad, 1, 6);
+    lv_obj_scroll_to_y(s_body, LV_COORD_MAX, LV_ANIM_OFF);
+}
+
+static void *render_cb(void *arg)
+{
+    int gen = (int)(intptr_t)arg;
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    if (!s_open || gen != s_gen || screen_of(&d, &s) != 0) {
+        return NULL;
+    }
+    lv_obj_clean(s_body);
+    int rows = 0;
+    if (s.links != NULL) {                                        /* "Label|tap;Label|tap": rows above the list (New message, Write) */
+        const char *p = s.links;
+        for (int k = 0; k < 8 && *p; k++) {
+            const char *semi = strchr(p, ';');
+            size_t ll = semi != NULL ? (size_t)(semi - p) : strlen(p);
+            const char *bar = memchr(p, '|', ll);
+            if (bar != NULL) {
+                char label[32];
+                size_t ln = (size_t)(bar - p);
+                snprintf(label, sizeof(label), "%.*s", (int)(ln < sizeof(label) - 1 ? ln : sizeof(label) - 1), p);
+                size_t tn = ll - ln - 1;
+                snprintf(s_link[k], sizeof(s_link[k]), "%.*s", (int)(tn < sizeof(s_link[k]) - 1 ? tn : sizeof(s_link[k]) - 1), bar + 1);
+                purr_ui_row(s_body, label, NULL, 1, link_clicked, (void *)(intptr_t)k);
+                rows++;
+            }
+            if (semi == NULL) {
+                break;
+            }
+            p = semi + 1;
+        }
+    }
+    if (s.kind == PURR_UID_CHAT && s_n > 0) {
+        paint_chat(&s);
+        return NULL;
+    }
+    for (int i = 0; i < s_n; i++) {
+        ctx_t c = {s_rec[i]};
+        if (s.kind == PURR_UID_DETAIL) {                          /* a record, field by field */
+            for (const char *p = s_rec[i]; *p;) {
+                const char *nl = strchr(p, '\n');
+                size_t ll = nl != NULL ? (size_t)(nl - p) : strlen(p);
+                const char *eq = memchr(p, '=', ll);
+                if (eq != NULL && !(eq - p == 2 && strncmp(p, "id", 2) == 0)) {
+                    char title[32], value[64];
+                    size_t tn = (size_t)(eq - p), vn = ll - tn - 1;
+                    snprintf(title, sizeof(title), "%.*s", (int)(tn < sizeof(title) - 1 ? tn : sizeof(title) - 1), p);
+                    snprintf(value, sizeof(value), "%.*s", (int)(vn < sizeof(value) - 1 ? vn : sizeof(value) - 1), eq + 1);
+                    if (title[0] >= 'a' && title[0] <= 'z') {
+                        title[0] = (char)(title[0] - 32);
+                    }
+                    purr_ui_row(s_body, title, value, 0, NULL, NULL);
+                    rows++;
+                }
+                if (nl == NULL) {
+                    break;
+                }
+                p = nl + 1;
+            }
+            continue;
+        }
+        char title[64], sub[64], value[40], badge[12];
+        purr_uid_expand(s.row_title, field, &c, title, sizeof(title));
+        purr_uid_expand(s.row_sub, field, &c, sub, sizeof(sub));
+        purr_uid_expand(s.row_value, field, &c, value, sizeof(value));
+        purr_uid_expand(s.row_badge, field, &c, badge, sizeof(badge));
+        int unread = badge[0] != '\0' && strcmp(badge, "0") != 0;
+        char head[80], line[112];
+        snprintf(head, sizeof(head), "%s%s", unread ? "\xE2\x97\x8F " : "", title);      /* a dot before an unread row */
+        snprintf(line, sizeof(line), "%s%s%s", sub, sub[0] && value[0] ? "  -  " : "", value);
+        purr_ui_row(s_body, head, line, s.tap != NULL, row_clicked, (void *)(intptr_t)i);
+        rows++;
+    }
+    if (rows == 0) {
+        purr_ui_dim(s_body, s.hint != NULL && s.hint[0] != '\0' ? s.hint : "Nothing here yet");   /* a screen may say what an empty list means (hint) */
+    }
+    return NULL;
+}
+
+typedef struct {
+    int gen;
+    char view[24];
+    char args[96];
+} fetch_t;
+
+static void fetch_task(void *arg)
+{
+    fetch_t *f = arg;
+    int n = purr_catrt_view_count(s_app, f->view, f->args);
+    s_n = 0;
+    for (int i = 0; i < n && i < AP_MAX; i++) {
+        if (purr_catrt_view_row(s_app, f->view, f->args, i, s_rec[s_n], AP_REC) > 0) {
+            s_n++;
+        }
+    }
+    purr_ui_service_run(render_cb, (void *)(intptr_t)f->gen, NULL);
+    free(f);
+    vTaskDelete(NULL);
+}
+
+static void fetch(const purr_uid_screen_t *s)
+{
+    fetch_t *f = calloc(1, sizeof(*f));
+    if (f == NULL) {
+        return;
+    }
+    f->gen = ++s_gen;
+    snprintf(f->view, sizeof(f->view), "%.*s", (int)strcspn(s->source, "?"), s->source);
+    snprintf(f->args, sizeof(f->args), "%s", s_args);
+    if (xTaskCreate(fetch_task, "appscr-view", 5120, f, 4, NULL) != pdPASS) {
+        free(f);
+    }
+}
+
+static void poll_cb(lv_timer_t *t)
+{
+    (void)t;
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    if (s_open && s_dirty && screen_of(&d, &s) == 0 && s.kind != PURR_UID_COMPOSE && s.kind != PURR_UID_FORM) {
+        s_dirty = 0;
+        fetch(&s);
+    }
+}
+
+void purr_appscreen_view_changed(const char *app)
+{
+    if (s_open && strcmp(app, s_app) == 0) {
+        s_dirty = 1;                                 /* only a flag: this is the app's task, and the UI task may be waiting for it */
+    }
+}
+
+static void show_screen(void)
+{
+    purr_uid_t d;
+    purr_uid_screen_t s;
+    s_ta = NULL;
+    s_dirty = 0;
+    lv_group_remove_all_objs(s_group);
+    lv_obj_clean(s_body);
+    if (screen_of(&d, &s) != 0) {
+        lv_label_set_text(s_title, s_app);
+        purr_ui_dim(s_body, "This app has no screen to show");
+        return;
+    }
+    ctx_t none = {NULL};
+    char title[48];
+    purr_uid_expand(s.title, field, &none, title, sizeof(title));
+    lv_label_set_text(s_title, title);
+    if (s.kind == PURR_UID_FORM) {
+        purr_ui_dim(s_body, "This screen is a form, which this shell does not paint yet.");
+        return;
+    }
+    if (s.kind == PURR_UID_COMPOSE) {
+        purr_ui_space(s_body, 8);
+        s_ta = purr_ui_input(s_body, s_group, s.hint != NULL ? s.hint : "", 0);
+        lv_obj_add_event_cb(s_ta, send_clicked, LV_EVENT_READY, NULL);
+        lv_group_focus_obj(s_ta);
+        purr_ui_space(s_body, 6);
+        purr_ui_button(s_body, "Send", send_clicked, NULL);
+        purr_ui_button(s_body, "Cancel", cancel_clicked, NULL);
+        return;
+    }
+    purr_ui_dim(s_body, "Loading...");
+    fetch(&s);
+}
+
+/* ---------------------------------------------------------------- open, back, close */
+
+void purr_appscreen_open(const char *app)
+{
+    if (s_sheet == NULL) {
+        build_sheet();
+        s_poll = lv_timer_create(poll_cb, 1000, NULL);
+    }
+    int same = s_open && strcmp(app, s_app) == 0;
+    snprintf(s_app, sizeof(s_app), "%s", app);
+    s_open = 1;
+    lv_obj_remove_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
+    w10m_place_sheet(s_sheet);
+    lv_indev_t *kb = purr_lvgl_keypad();
+    if (kb != NULL) {
+        lv_indev_set_group(kb, s_group);
+    }
+    purr_appscreen_layout();
+    if (!same) {
+        s_depth = 0;
+        s_screen[0] = '\0';
+        open_screen("home", "", 0);
+    } else {
+        show_screen();
+    }
+}
+
+void purr_appscreen_close(void)
+{
+    if (!s_open) {
+        return;
+    }
+    s_open = 0;
+    s_gen++;                                         /* a fetch in flight is dropped */
+    lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
+    lv_indev_t *kb = purr_lvgl_keypad();
+    if (kb != NULL && lv_indev_get_group(kb) == s_group) {
+        lv_indev_set_group(kb, NULL);
+    }
+}
+
+int purr_appscreen_back(void)
+{
+    if (!s_open) {
+        return 0;
+    }
+    if (s_depth > 0) {
+        s_depth--;
+        snprintf(s_screen, sizeof(s_screen), "%s", s_stk_screen[s_depth]);
+        snprintf(s_args, sizeof(s_args), "%s", s_stk_args[s_depth]);
+        show_screen();
+        return 1;
+    }
+    purr_appscreen_close();
+    purr_catrt_home();                               /* the app steps back to the start screen; it is not closed */
+    return 1;
+}

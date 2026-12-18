@@ -303,7 +303,7 @@ static void tasks_clicked(lv_event_t *e)
 {
     (void)e;
     hl_shade_close();
-    w10m_tasks_open();
+    w10m_tasks_open_full();
 }
 
 static void dev_clicked(lv_event_t *e)
@@ -473,7 +473,7 @@ void hl_shade_build(void)
     s_shade = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_shade);
     lv_obj_set_style_bg_color(s_shade, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s_shade, LV_OPA_60, 0);
+    lv_obj_set_style_bg_opa(s_shade, hl_transparent() ? LV_OPA_60 : LV_OPA_COVER, 0);
     lv_obj_clear_flag(s_shade, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_shade, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_shade, LV_OBJ_FLAG_HIDDEN);
@@ -553,6 +553,7 @@ void hl_shade_layout(void)
         return;
     }
     lv_obj_set_size(s_shade, cw(), area_h());
+    lv_obj_set_style_bg_opa(s_shade, hl_transparent() ? LV_OPA_60 : LV_OPA_COVER, 0);
     lv_obj_set_pos(s_shade, 0, HL_STATUS_H);
     lv_obj_set_width(s_panel, cw());
     lv_obj_set_style_max_height(s_notes, area_h() - purr_ui_dp(56 + 64 + 22 + 64 + 6), 0);

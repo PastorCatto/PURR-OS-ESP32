@@ -43,6 +43,7 @@
 #include "purr_fs.h"
 #include "purr_settings.h"
 #include "purr_ui_assets.h"
+#include "purr_ui_appscreen.h"
 #include "purr_ui_icons.h"
 #include "purr_ui_metrics.h"
 #include "purr_ui_service.h"
@@ -296,6 +297,13 @@ typedef struct {
     char name[PURR_APP_NAME_LEN];
 } open_job_t;
 
+static void *appscreen_open_cb(void *arg)
+{
+    purr_appscreen_open((const char *)arg);
+    hl_chrome_update();
+    return NULL;
+}
+
 static void open_task(void *arg)
 {
     open_job_t *j = arg;
@@ -307,6 +315,15 @@ static void open_task(void *arg)
         char msg[200];
         snprintf(msg, sizeof(msg), "%s", out[0] ? out : "could not start");
         purr_holo_notify(j->name, msg);
+    } else {
+        for (int i = 0; i < 20 && !purr_catrt_serves_views(j->name); i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));             /* a v3 app is up a moment after the open */
+        }
+        if (purr_catrt_serves_views(j->name)) {         /* it draws nothing (Messages): the shell paints its description, with the app in front so that it can ask for a permission */
+            snprintf(line, sizeof(line), "focus %s", j->name);
+            purr_catrt_dispatch(line, out, sizeof(out));
+            purr_ui_service_run(appscreen_open_cb, j->name, NULL);
+        }
     }
     free(j);
     vTaskDelete(NULL);
@@ -550,7 +567,7 @@ static void drawer_open(void)
     s_drawer = lv_obj_create(lv_screen_active());
     lv_obj_remove_style_all(s_drawer);
     lv_obj_set_style_bg_color(s_drawer, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s_drawer, LV_OPA_90, 0);
+    lv_obj_set_style_bg_opa(s_drawer, hl_transparent() ? LV_OPA_90 : LV_OPA_COVER, 0);
     lv_obj_set_size(s_drawer, w, area_h());
     lv_obj_set_pos(s_drawer, 0, HL_STATUS_H);
     lv_obj_clear_flag(s_drawer, LV_OBJ_FLAG_SCROLLABLE);
@@ -788,7 +805,10 @@ void hl_home_build(lv_obj_t *screen)
     s_search = lv_obj_create(s_home);                   /* the search bar: a dark translucent box with the magnifier and the hint; a tap opens the app drawer */
     lv_obj_remove_style_all(s_search);
     lv_obj_set_style_bg_color(s_search, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s_search, LV_OPA_50, 0);
+    lv_obj_set_style_bg_opa(s_search, hl_transparent() ? LV_OPA_50 : LV_OPA_COVER, 0);
+    if (!hl_transparent()) {
+        lv_obj_set_style_bg_color(s_search, lv_color_hex(0x0A1E2C), 0);             /* solid: a dark blue-grey instead of black at 50% */
+    }
     lv_obj_set_style_radius(s_search, purr_ui_dp(2), 0);
     lv_obj_set_style_bg_color(s_search, purr_theme_accent_color(), LV_STATE_PRESSED);
     lv_obj_clear_flag(s_search, LV_OBJ_FLAG_SCROLLABLE);

@@ -66,7 +66,8 @@ lv_obj_t *w10m_devportal_root(void);
 void w10m_devportal_back(void);                     /* up one page, or closes it (the Back key) */
 
 /* The task manager (purr_ui_tasks.c): a list of every running app with its memory and an End button, opened from the control center's Tasks tile. UI task only. */
-void w10m_tasks_open(void);                         /* a second call goes back */
+void w10m_tasks_open(void);                         /* a second call goes back; the 4.4-style shell shows Recents (the cards of the apps) */
+void w10m_tasks_open_full(void);                    /* the full Task manager: memory numbers and the system services */
 void w10m_tasks_close(void);
 int w10m_tasks_is_open(void);
 lv_obj_t *w10m_tasks_root(void);

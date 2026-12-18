@@ -168,10 +168,12 @@ static void win_create(int slot, const char *name)
     lv_obj_align(w->title, LV_ALIGN_LEFT_MID, 34, 0);
     purr_theme_title_bar(w->head, arrow, w->title);
     if (purr_shell_is_android()) {
-        lv_obj_set_style_bg_opa(w->head, LV_OPA_COVER, 0);                       /* the Android 2.2 title bar: a dark grey gradient, the app's own icon, white text */
-        lv_obj_set_style_bg_color(w->head, lv_color_hex(0x505050), 0);
-        lv_obj_set_style_bg_grad_color(w->head, lv_color_hex(0x2A2A2A), 0);
-        lv_obj_set_style_bg_grad_dir(w->head, LV_GRAD_DIR_VER, 0);
+        if (!purr_theme_holo()) {                                                /* the Android 2.2 title bar: a dark grey gradient, the app's own icon, white text; the 4.4-style bar is the theme's */
+            lv_obj_set_style_bg_opa(w->head, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(w->head, lv_color_hex(0x505050), 0);
+            lv_obj_set_style_bg_grad_color(w->head, lv_color_hex(0x2A2A2A), 0);
+            lv_obj_set_style_bg_grad_dir(w->head, LV_GRAD_DIR_VER, 0);
+        }
         const lv_image_dsc_t *ic = purr_ui_app_icon(name);
         if (ic != NULL) {
             lv_obj_t *im = lv_image_create(w->head);
@@ -215,6 +217,8 @@ static void anim_done(lv_anim_t *a)
 
 static void win_show(win_t *w, int open)
 {
+    ESP_LOGI("catrt-ui", "window %s: %s (x %d, %dx%d, %s)", w->name, open ? "show" : "hide", (int)lv_obj_get_x(w->sheet), (int)lv_obj_get_width(w->sheet),
+             (int)lv_obj_get_height(w->sheet), lv_obj_has_flag(w->sheet, LV_OBJ_FLAG_HIDDEN) ? "hidden" : "shown");
     w->open = open;
     lv_indev_t *kb = purr_lvgl_keypad();
     if (open) {

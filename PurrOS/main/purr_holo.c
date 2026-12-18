@@ -54,6 +54,7 @@
 #include "purr_settings.h"
 #include "purr_statusicons.h"
 #include "purr_ui_assets.h"
+#include "purr_ui_appscreen.h"
 #include "purr_ui_metrics.h"
 #include "purr_ui_config.h"
 #include "purr_ui_service.h"
@@ -66,7 +67,7 @@ static const char *TAG = "holo";
 
 static int s_nav_side;                  /* ui.nav: 0 the bar is at the bottom, 1 at the side */
 static int s_bat_pct_on;                /* ui.battery_percent: the number beside the battery meter */
-static int s_translucent;               /* the bars are 40% black over the wallpaper (home, lock) and solid elsewhere */
+static int s_translucent = -1;               /* the bars are 40% black over the wallpaper (home, lock) and solid elsewhere */
 
 #define HOLD_HOME_MS 600                /* a trackball hold that means Home */
 #define BANNER_MS    5000
@@ -271,44 +272,83 @@ int hl_battery_level(int *plugged)
     return s_bat_level;
 }
 
-/* The right side, from the far right leftwards: the clock, the battery meter (4 dip of margin between them), its number, Wi-Fi, service. Each hides when it has nothing to say. */
-static void status_layout(void)
+/* The status strip. The clock is at the right (4.4), the left or the centre (ui.clock). The battery meter, its number, Wi-Fi and the service icon always sit from the right edge leftwards
+ * (after the clock when the clock is at the right, 4 dip between them). The notification dots and the ticker use the left, after the clock when the clock is at the left. Every item
+ * is centred in the strip by its own height, so nothing rides high or low. */
+static int s_clock_pos;                 /* ui.clock: 0 right, 1 left, 2 centre */
+
+static void put_mid(lv_obj_t *o, int x_from_left)
 {
     int sh = HL_STATUS_H;
-    int right = disp_w() - purr_ui_dp(6);
-    lv_obj_set_size(s_strip, disp_w(), sh);
+    lv_obj_update_layout(o);
+    lv_obj_set_align(o, LV_ALIGN_TOP_LEFT);         /* an earlier lv_obj_align left an alignment on it: x and y would be offsets from that */
+    lv_obj_set_pos(o, x_from_left, (sh - lv_obj_get_height(o)) / 2);
+}
+
+static void put_mid_r(lv_obj_t *o, int x_from_right)
+{
+    lv_obj_update_layout(o);                        /* the width is only right after a layout pass */
+    put_mid(o, disp_w() - x_from_right - lv_obj_get_width(o));
+}
+
+static void status_layout(void)
+{
+    if (s_strip == NULL || s_clock == NULL || s_ticker == NULL || s_dev == NULL) {
+        return;                                     /* the strip is still being built (the DEV badge asks for a layout as soon as it exists) */
+    }
+    int sh = HL_STATUS_H, dw = disp_w(), pad = purr_ui_dp(6), gap = purr_ui_dp(4), cw = purr_ui_dp(46);
+    lv_obj_set_size(s_strip, dw, sh);
     lv_obj_set_pos(s_strip, 0, 0);
     lv_obj_set_style_text_font(s_clock, purr_ui_font(14), 0);
-    lv_obj_set_width(s_clock, purr_ui_dp(46));
-    lv_obj_align(s_clock, LV_ALIGN_RIGHT_MID, -purr_ui_dp(6), 0);
-    int x = purr_ui_dp(6) + purr_ui_dp(46) + purr_ui_dp(4);
+    lv_obj_set_width(s_clock, cw);
+    int xr = pad;                                   /* distance from the right edge of the next item on the right */
+    int left_free = purr_ui_dp(8);                  /* where the notification dots and the ticker may start */
+    if (s_clock_pos == 1) {
+        lv_obj_set_style_text_align(s_clock, LV_TEXT_ALIGN_LEFT, 0);
+        put_mid(s_clock, pad);
+        left_free = pad + cw + gap;
+    } else if (s_clock_pos == 2) {
+        lv_obj_set_style_text_align(s_clock, LV_TEXT_ALIGN_CENTER, 0);
+        put_mid(s_clock, (dw - cw) / 2);
+    } else {
+        lv_obj_set_style_text_align(s_clock, LV_TEXT_ALIGN_RIGHT, 0);
+        put_mid_r(s_clock, pad);
+        xr = pad + cw + gap;
+    }
     if (s_m.box != NULL && !lv_obj_has_flag(s_m.box, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_align(s_m.box, LV_ALIGN_RIGHT_MID, -x, 0);
-        x += lv_obj_get_width(s_m.box) + purr_ui_dp(4);
+        put_mid_r(s_m.box, xr);
+        xr += lv_obj_get_width(s_m.box) + gap;
     }
     if (s_pct != NULL && !lv_obj_has_flag(s_pct, LV_OBJ_FLAG_HIDDEN)) {
         lv_obj_set_style_text_font(s_pct, purr_ui_font(12), 0);
-        lv_obj_align(s_pct, LV_ALIGN_RIGHT_MID, -x, 0);
-        x += lv_obj_get_width(s_pct) + purr_ui_dp(5);
+        put_mid_r(s_pct, xr);
+        xr += lv_obj_get_width(s_pct) + purr_ui_dp(5);
     }
     lv_obj_t *icons[2] = {s_wifi, s_sig};
     for (int i = 0; i < 2; i++) {
         if (icons[i] != NULL && !lv_obj_has_flag(icons[i], LV_OBJ_FLAG_HIDDEN)) {
-            lv_obj_align(icons[i], LV_ALIGN_RIGHT_MID, -x, 0);
-            x += lv_obj_get_width(icons[i]) + purr_ui_dp(5);
+            put_mid_r(icons[i], xr);
+            xr += lv_obj_get_width(icons[i]) + purr_ui_dp(5);
         }
     }
-    (void)right;
+    int left_end = s_clock_pos == 2 ? (dw - cw) / 2 - gap : dw - xr - purr_ui_dp(4);     /* the ticker ends before the clock (centre) or the first right-hand icon */
     lv_obj_set_style_text_font(s_ticker, purr_ui_font(14), 0);
-    lv_obj_set_width(s_ticker, disp_w() - x - purr_ui_dp(10));
-    lv_obj_align(s_ticker, LV_ALIGN_LEFT_MID, purr_ui_dp(8), 0);
+    lv_obj_set_width(s_ticker, left_end - left_free > purr_ui_dp(20) ? left_end - left_free : purr_ui_dp(20));
+    put_mid(s_ticker, left_free);
     for (int i = 0; i < 4; i++) {
         if (s_nicon[i] != NULL) {
             lv_obj_set_size(s_nicon[i], purr_ui_dp(8), purr_ui_dp(8));
-            lv_obj_align(s_nicon[i], LV_ALIGN_LEFT_MID, purr_ui_dp(8) + i * purr_ui_dp(14), 0);
+            put_mid(s_nicon[i], left_free + i * purr_ui_dp(14));
         }
     }
     lv_obj_set_style_text_font(s_dev, purr_ui_font(12), 0);
+    lv_obj_update_layout(s_dev);
+    if (s_clock_pos == 2) {
+        put_mid(s_dev, (dw + cw) / 2 + gap);                            /* the DEV badge beside the centred clock */
+    } else {
+        put_mid(s_dev, (dw - lv_obj_get_width(s_dev)) / 2);
+    }
+    lv_obj_update_layout(s_strip);
 }
 
 void hl_status_notes(int count)
@@ -455,6 +495,7 @@ void w10m_dev_badge_update(void)
     } else {
         lv_obj_add_flag(s_dev, LV_OBJ_FLAG_HIDDEN);
     }
+    status_layout();
 }
 
 /* ---- the once-a-second tick: the clock, the battery and the Wi-Fi picture */
@@ -656,7 +697,7 @@ static void build_keys(void)
 static int home_is_showing(void)
 {
     return !w10m_settings_is_open() && !w10m_devportal_is_open() && !w10m_tasks_is_open() && !hl_shade_is_open() &&
-           !hl_drawer_is_open() && !purr_catrt_ui_is_open();
+           !hl_drawer_is_open() && !purr_catrt_ui_is_open() && !purr_appscreen_is_open();
 }
 
 void hl_go_home(void)
@@ -672,6 +713,7 @@ void hl_go_home(void)
     for (int i = 0; i < 4 && w10m_devportal_is_open(); i++) {
         w10m_devportal_back();
     }
+    purr_appscreen_close();                             /* the screens of a view-serving app (Messages) */
     purr_catrt_home();                                  /* the app in front steps back; it is not closed */
     hl_home_reset();
     hl_chrome_update();
@@ -694,14 +736,20 @@ void hl_recents(void)
 
 /* The status and navigation bars are 40% black over the wallpaper (home, lock) and solid black over anything else, as 4.4's translucent bars (config_... dimens.xml
  * system_bar_background_semi_transparent). Called on the one-second tick and after every key. */
+int hl_transparent(void)
+{
+    return purr_theme_transparency();                    /* Settings > PURR tweaks > Transparency; off by default (owner 2026-12-18) */
+}
+
 void hl_chrome_update(void)
 {
     int tr = s_signed_in ? (hl_lock_is_on() || home_is_showing()) : 0;
+    tr = tr ? (hl_transparent() ? 1 : 2) : 0;             /* 1 = 40% black, 2 = a settled solid black over the wallpaper, 0 = solid */
     if (tr == s_translucent && s_strip != NULL) {
         return;
     }
     s_translucent = tr;
-    lv_opa_t opa = tr ? LV_OPA_40 : LV_OPA_COVER;
+    lv_opa_t opa = tr == 1 ? LV_OPA_40 : LV_OPA_COVER;
     if (s_strip != NULL) {
         lv_obj_set_style_bg_opa(s_strip, opa, 0);
     }
@@ -729,6 +777,8 @@ void hl_back(void)
         w10m_settings_back();
     } else if (w10m_devportal_is_open()) {
         w10m_devportal_back();
+    } else if (purr_appscreen_is_open()) {
+        purr_appscreen_back();
     } else {
         purr_catrt_ui_back();                           /* an app's window goes back or closes; on the home screen there is nothing to do */
     }
@@ -823,6 +873,7 @@ static void relayout(void)
     w10m_settings_layout();
     w10m_devportal_layout();
     purr_catrt_ui_layout();
+    purr_appscreen_layout();
     hl_lock_layout();
     hl_signin_layout();
     meter_draw(s_bat_level, s_bat_plugged);
@@ -934,6 +985,8 @@ static void read_prefs(void)
     purr_settings_kv_get("ui.nav", v, sizeof(v));
     s_nav_side = strcmp(v, "side") == 0;
     s_bat_pct_on = purr_settings_kv_int("ui.battery_percent", 0) != 0;
+    purr_settings_kv_get("ui.clock", v, sizeof(v));
+    s_clock_pos = strcmp(v, "left") == 0 ? 1 : (strcmp(v, "center") == 0 ? 2 : 0);
     purr_ui_scale_load();
 }
 
@@ -980,6 +1033,35 @@ static int batpct_set(const char *v, char *e, size_t c)
     return 0;
 }
 
+static int clock_get(char *o, size_t c) { snprintf(o, c, "%s", s_clock_pos == 1 ? "left" : (s_clock_pos == 2 ? "center" : "right")); return 0; }
+
+static int clock_set(const char *v, char *e, size_t c)
+{
+    if (strcmp(v, "left") != 0 && strcmp(v, "center") != 0 && strcmp(v, "right") != 0) {
+        snprintf(e, c, "expected left, center or right");
+        return -1;
+    }
+    purr_settings_kv_set("ui.clock", v);
+    s_clock_pos = strcmp(v, "left") == 0 ? 1 : (strcmp(v, "center") == 0 ? 2 : 0);
+    apply_ui();
+    return 0;
+}
+
+static int transp_get(char *o, size_t c) { snprintf(o, c, "%d", purr_theme_transparency()); return 0; }
+
+static int transp_set(const char *v, char *e, size_t c)
+{
+    int on;
+    if (purr_settings_parse_bool(v, &on) != 0) {
+        snprintf(e, c, "expected on or off");
+        return -1;
+    }
+    purr_theme_set_transparency(on);
+    s_translucent = -1;                                  /* the bars are painted again */
+    apply_ui();
+    return 0;
+}
+
 static int cols_get(char *o, size_t c) { snprintf(o, c, "%d", purr_settings_kv_int("ui.cols", 5)); return 0; }
 
 static int cols_set(const char *v, char *e, size_t c)
@@ -1000,6 +1082,8 @@ static const purr_setting_t s_keys_table[] = {
     {"ui.nav", "navigation bar: at the bottom or at the side", "bottom|side", 0, nav_get, nav_set},
     {"ui.scale", "UI scale in quarters (4 is 1x, 12 is 3x)", "4-12", 0, scale_get, scale_set},
     {"ui.battery_percent", "the battery's number beside its icon", "on|off", 0, batpct_get, batpct_set},
+    {"ui.clock", "where the clock is in the status bar", "left|center|right", 0, clock_get, clock_set},
+    {"ui.transparency", "see-through bars, shade and drawer (a little buggy, off by default)", "on|off", 0, transp_get, transp_set},
     {"ui.cols", "icons across on the home screen", "3-6", 0, cols_get, cols_set},
     {"display.brightness", "backlight", "1-255", 0, bright_get, bright_set},
     {"display.rotation", "screen orientation in degrees", "0|90|180|270", 0, rot_get, rot_set},
@@ -1138,6 +1222,7 @@ esp_err_t purr_holo_start(void)
     purr_lvgl_set_trackball_hold(home_hold, HOLD_HOME_MS);           /* holding the trackball's button is Home */
     purr_wallpaper_set_listener(wallpaper_changed);
     purr_wallpaper_register();
+    purr_catrt_set_view_listener(purr_appscreen_view_changed);
     purr_catrt_ui_init();
     purr_catrt_game_init();
     purr_power_sys_set_repaint(purr_ui_service_repaint);              /* the panel sleeps with the screen; wake draws the current picture first */

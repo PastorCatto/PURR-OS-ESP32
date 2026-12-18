@@ -28,6 +28,7 @@ void hl_status_notes(int count);                   /* how many notifications the
 void hl_go_home(void);
 void hl_recents(void);                              /* the Recents key: the running apps as cards */
 void hl_chrome_update(void);
+int hl_transparent(void);                               /* the PURR tweaks switch: see-through bars, shade and drawer (off by default) */
 lv_obj_t *hl_battery_tile_meter(lv_obj_t *parent);  /* a battery meter for the shade's Battery tile (22 x 32 dp); the shell keeps it drawn */
 int hl_battery_level(int *plugged);                 /* percent, or -1 when unknown; plugged = charging */                        /* the bars' translucency follows what is on screen */                             /* the Home key: everything open steps back to the home screen */
 void hl_back(void);                                /* the Back key */

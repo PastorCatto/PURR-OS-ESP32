@@ -37,6 +37,7 @@
 #include "purr_lvgl.h"
 #include "purr_radio_bars.h"
 #include "purr_settings.h"
+#include "purr_ui_icons.h"
 #include "purr_ui_metrics.h"
 #include "purr_ui_service.h"
 #include "purr_ui_theme.h"
@@ -85,7 +86,7 @@ static void clock_strings(char *tb, size_t tcap, char *db, size_t dcap)
 /* ---------------------------------------------------------------- the lock screen */
 
 static lv_obj_t *s_lock, *s_lock_time, *s_lock_date, *s_lock_s1, *s_lock_s2, *s_lock_hint;
-#define LOCK_NOTES 3
+#define LOCK_NOTES 5
 static lv_obj_t *s_lock_notes;
 static lv_obj_t *s_lk_track, *s_lk_end_glyph, *s_lk_knob;
 static int s_lock_on;
@@ -290,24 +291,48 @@ static void lk_layout(int w, int h, int top, int landscape)
     lk_set_off(0, 0);
 }
 
-/* The newest notifications under the clock, as rows in the same look as the shade's (a light grey bar, the small app icon, a title and a line): three at most, the last says how
- * many more there are. Shown only while the screen is locked. */
+/* The newest notifications under the clock as a row of small icons and nothing else (owner 2026-12-18): the app's own icon, or, for the system and any app with no icon of its
+ * own, the generic icon as a white outline (the picture's shape in one colour). Five at most; a "+N" follows when there are more. Their text stays in the shade. Shown only while
+ * the screen is locked. */
 void hl_lock_notes_refresh(void)
 {
     if (s_lock == NULL || s_lock_notes == NULL) {
         return;
     }
     lv_obj_clean(s_lock_notes);
-    int n = hl_shade_count();
-    for (int i = 0; i < LOCK_NOTES && i < n; i++) {
+    int n = hl_shade_count(), shown = n < LOCK_NOTES ? n : LOCK_NOTES, ic = purr_ui_dp(32);
+    for (int i = 0; i < shown; i++) {
         char t[40], x[64];
         if (hl_shade_peek(i, t, sizeof(t), x, sizeof(x)) != 0) {
+            shown = i;
             break;
         }
-        if (i == LOCK_NOTES - 1 && n > LOCK_NOTES) {
-            snprintf(x, sizeof(x), "+%d more in the shade", n - LOCK_NOTES + 1);
+        const lv_image_dsc_t *d = purr_ui_app_icon(t);
+        int own = d != NULL && strcmp(t, "PURR OS") != 0;
+        if (d == NULL) {
+            d = purr_ui_app_icon("app");
         }
-        hl_note_row(s_lock_notes, t, x);
+        if (d == NULL) {
+            continue;
+        }
+        lv_obj_t *im = lv_image_create(s_lock_notes);
+        lv_image_set_src(im, d);
+        if (d->header.w > 0) {
+            lv_image_set_scale(im, (uint32_t)(256 * ic / d->header.w));
+        }
+        lv_obj_set_size(im, ic, ic);
+        lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
+        if (!own) {
+            lv_obj_set_style_image_recolor(im, lv_color_white(), 0);          /* the system: the generic icon as a white outline */
+            lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
+            lv_obj_set_style_image_opa(im, LV_OPA_80, 0);
+        }
+    }
+    if (n > shown && shown > 0) {
+        lv_obj_t *more = lv_label_create(s_lock_notes);
+        lv_label_set_text_fmt(more, "+%d", n - shown);
+        lv_obj_set_style_text_font(more, purr_ui_font(14), 0);
+        lv_obj_set_style_text_color(more, lv_color_white(), 0);
     }
     if (n > 0) {
         lv_obj_remove_flag(s_lock_notes, LV_OBJ_FLAG_HIDDEN);
@@ -358,8 +383,9 @@ void hl_lock_build(void)
     s_lock_notes = lv_obj_create(s_lock);                 /* the notification rows (hl_lock_notes_refresh) */
     lv_obj_remove_style_all(s_lock_notes);
     lv_obj_set_size(s_lock_notes, LV_PCT(60), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_lock_notes, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_lock_notes, 2, 0);
+    lv_obj_set_flex_flow(s_lock_notes, LV_FLEX_FLOW_ROW);                /* icons side by side (hl_lock_notes_refresh) */
+    lv_obj_set_flex_align(s_lock_notes, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(s_lock_notes, 8, 0);
     lv_obj_clear_flag(s_lock_notes, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_lock_notes, LV_OBJ_FLAG_HIDDEN);
 

@@ -15,6 +15,7 @@
 #include "purr_catrt.h"
 #include "purr_runtime.h"
 #include "purr_systasks.h"
+#include "purr_ui_appscreen.h"
 #include "purr_ui_core.h"
 #include "purr_ui_icons.h"
 #include "purr_ui_metrics.h"
@@ -58,8 +59,13 @@ void w10m_tasks_close(void)
 
 static void row_clicked(lv_event_t *e)
 {
-    purr_catrt_focus_slot((int)(intptr_t)lv_event_get_user_data(e));
+    int slot = (int)(intptr_t)lv_event_get_user_data(e);
+    purr_catrt_slot_info_t si;
+    purr_catrt_focus_slot(slot);
     w10m_tasks_close();
+    if (purr_catrt_slot_info(slot, &si) == 0 && purr_catrt_serves_views(si.name)) {
+        purr_appscreen_open(si.name);                               /* a view-serving app has no window: its screens are painted by the shell */
+    }
 }
 
 static void refresh_cb(lv_timer_t *t)
@@ -269,6 +275,10 @@ static void make_sys_row(const purr_systask_t *t, int w)
     lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 8, -4);
 }
 
+/* The 4.4-style shell opens this as RECENTS (the cards of the apps, nothing else); the shade's Task manager entry asks for the full page (s_full) with the memory numbers and the system services. */
+static int s_full = 1;
+static int switcher(void) { return purr_theme_holo() && !s_full; }
+
 static void layout(void)
 {
     int w = w10m_disp_w() - W10M_NAV_W, h = w10m_disp_h();
@@ -280,8 +290,21 @@ static void layout(void)
     lv_obj_set_width(s_summary, w - 20);
     lv_obj_set_height(s_summary, 44);
     lv_obj_align(s_summary, LV_ALIGN_TOP_LEFT, 10, 34);
-    lv_obj_set_size(s_list, w - 20, vh - 84 - 6);
-    lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 10, 84);
+    if (switcher()) {
+        lv_label_set_text(s_title, "Recents");
+        lv_label_set_text(s_empty, "No recent apps");
+        lv_obj_add_flag(s_home, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_summary, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_size(s_list, w - 20, vh - 34 - 6);
+        lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 10, 34);
+    } else {
+        lv_label_set_text(s_title, "Task Manager");
+        lv_label_set_text(s_empty, "No apps running");
+        lv_obj_remove_flag(s_home, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(s_summary, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_size(s_list, w - 20, vh - 84 - 6);
+        lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 10, 84);
+    }
     lv_obj_align(s_empty, LV_ALIGN_CENTER, 0, 10);
 }
 
@@ -331,6 +354,16 @@ static void rebuild(void)
             sig = (sig ^ (uint32_t)(uint8_t)*c) * 16777619u;
         }
         sig = (sig ^ (sys[i].stack >> 8)) * 16777619u;
+    }
+    if (switcher()) {                                               /* Recents: the apps only (a service has no screen to come back to) */
+        int m = 0;
+        for (int i = 0; i < k; i++) {
+            if (!t[i].service) {
+                t[m++] = t[i];
+            }
+        }
+        k = m;
+        ns = 0;
     }
     uint32_t rows = (uint32_t)k + (k == 0 && ns > 0 ? 1u : 0u) + (ns > 0 ? (uint32_t)ns + 1u : 0u);
     if (sig == s_sig && lv_obj_get_child_count(s_list) == rows) {
@@ -414,8 +447,9 @@ static void build(void)
     lv_timer_pause(s_tick);
 }
 
-void w10m_tasks_open(void)
+static void open_page(int full)
 {
+    s_full = full;
     if (w10m_is_locked()) {
         return;                                                     /* nothing behind the lock screen is reachable */
     }
@@ -439,3 +473,6 @@ void w10m_tasks_open(void)
     lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
     lv_anim_start(&a);
 }
+
+void w10m_tasks_open(void) { open_page(0); }
+void w10m_tasks_open_full(void) { open_page(1); }
