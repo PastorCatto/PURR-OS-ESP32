@@ -217,8 +217,6 @@ static void anim_done(lv_anim_t *a)
 
 static void win_show(win_t *w, int open)
 {
-    ESP_LOGI("catrt-ui", "window %s: %s (x %d, %dx%d, %s)", w->name, open ? "show" : "hide", (int)lv_obj_get_x(w->sheet), (int)lv_obj_get_width(w->sheet),
-             (int)lv_obj_get_height(w->sheet), lv_obj_has_flag(w->sheet, LV_OBJ_FLAG_HIDDEN) ? "hidden" : "shown");
     w->open = open;
     lv_indev_t *kb = purr_lvgl_keypad();
     if (open) {

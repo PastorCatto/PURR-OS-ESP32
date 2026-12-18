@@ -57,6 +57,9 @@ void w10m_tasks_close(void)
     }
 }
 
+/* A daemon that serves views (Messages) is a service with a screen: the shell paints it, so it belongs in Recents and a tap brings it back. */
+static int has_screen(const purr_catrt_task_t *t) { return !t->service || purr_catrt_serves_views(t->name); }
+
 static void row_clicked(lv_event_t *e)
 {
     int slot = (int)(intptr_t)lv_event_get_user_data(e);
@@ -121,7 +124,7 @@ static void make_row_holo(const purr_catrt_task_t *t, int w)
     lv_obj_set_style_border_width(row, t->foreground ? purr_ui_dp(2) : 1, 0);
     lv_obj_set_style_border_color(row, t->foreground ? purr_theme_accent_color() : lv_color_hex(0x333333), 0);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    if (!t->service) {
+    if (has_screen(t)) {
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)t->slot);
     }
@@ -358,7 +361,7 @@ static void rebuild(void)
     if (switcher()) {                                               /* Recents: the apps only (a service has no screen to come back to) */
         int m = 0;
         for (int i = 0; i < k; i++) {
-            if (!t[i].service) {
+            if (has_screen(&t[i])) {
                 t[m++] = t[i];
             }
         }

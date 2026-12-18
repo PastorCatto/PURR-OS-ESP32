@@ -185,7 +185,7 @@ static void build(void)
     lv_obj_t *title;
     if (android) {
         /* Froyo's dialog: a dark rounded panel, the app's small icon and the title over an orange line, the question, and the three buttons in a row on a grey bar. */
-        lv_obj_set_style_radius(s_card, 8, 0);
+        lv_obj_set_style_radius(s_card, purr_theme_holo() ? 2 : 8, 0);      /* 4.4's dialog has hardly any rounding */
         lv_obj_set_style_clip_corner(s_card, true, 0);
         lv_obj_t *head = lv_obj_create(s_card);
         lv_obj_remove_style_all(head);
@@ -223,9 +223,13 @@ static void build(void)
         s_btn_parent = lv_obj_create(s_card);
         lv_obj_remove_style_all(s_btn_parent);
         lv_obj_set_size(s_btn_parent, LV_PCT(100), 38);
-        lv_obj_set_style_bg_color(s_btn_parent, lv_color_hex(0x4A4A4A), 0);
-        lv_obj_set_style_bg_grad_color(s_btn_parent, lv_color_hex(0x2A2A2A), 0);
-        lv_obj_set_style_bg_grad_dir(s_btn_parent, LV_GRAD_DIR_VER, 0);
+        if (purr_theme_holo()) {                        /* the 4.4 dialog: a flat dark button bar */
+            lv_obj_set_style_bg_color(s_btn_parent, lv_color_hex(0x1A1A1A), 0);
+        } else {
+            lv_obj_set_style_bg_color(s_btn_parent, lv_color_hex(0x4A4A4A), 0);
+            lv_obj_set_style_bg_grad_color(s_btn_parent, lv_color_hex(0x2A2A2A), 0);
+            lv_obj_set_style_bg_grad_dir(s_btn_parent, LV_GRAD_DIR_VER, 0);
+        }
         lv_obj_set_style_bg_opa(s_btn_parent, LV_OPA_COVER, 0);
         lv_obj_set_style_pad_all(s_btn_parent, 6, 0);
         lv_obj_set_style_pad_column(s_btn_parent, 4, 0);
