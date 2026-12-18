@@ -226,15 +226,15 @@ for i, pos in enumerate((70, 150, 230)):
     screen("Boot, frame %d of 3" % (i + 1), "Our current boot screen, ported from the boot package code: black, the wordmark in the real 8x8 boot font in brushed silver, its faint reflection and the padlock. The animation is the 4.4 mechanism: a band of light moves through the wordmark as through a mask, looping at 12 frames a second (today's sweeps once, driven by the verify progress). Three frames of the loop." if i == 0 else "", boot_frame(pos))
 
 def lock():
-    CX = CW / 2
+    CX = W / 2
     o = wallpaper() + status_bar(True, "12:30", (82, True))     # charging: the bolt
     o += text(CX, 112, "12:30", 75 * .72, "#fff", "middle", extra='font-weight="300"')
     o += text(CX, 134, "Wednesday, 17 December", 12, "#fff", "middle", extra='fill-opacity=".8"')
-    cy = B - 52; r = 46
+    cy = H - 62; r = 46
     o += '<circle cx="%.1f" cy="%d" r="%d" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="2"/><circle cx="%.1f" cy="%d" r="11" fill="%s" fill-opacity=".9"/><circle cx="%.1f" cy="%d" r="20" fill="none" stroke="%s" stroke-opacity=".5"/>' % (CX, cy, r, CX, cy, BLUE, CX, cy, BLUE)
     o += img("app_settings", CX - r - 14, cy - 14, 28, 28, 'opacity=".85"') + img("app_messages", CX + r - 14, cy - 14, 28, 28, 'opacity=".85"')
-    return svg(o + nav_bar(True))
-screen("Lock screen", "Clock, date and the glow ring (270 dp in the source; drawn smaller so the ring fits above the navigation bar: the metric table decides the real size). The unlock targets use the official icons.", lock())
+    return svg(o)
+screen("Lock screen", "Clock, date and the glow ring (270 dp in the source; drawn smaller so it fits: the metric table decides the real size). The navigation bar is hidden on the lock screen, as in 4.4. The unlock targets use the official icons.", lock())
 
 def home():
     o = wallpaper() + status_bar(True)
