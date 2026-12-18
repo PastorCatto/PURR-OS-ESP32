@@ -65,3 +65,10 @@ CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 # until it has been measured). Without a call to esp_pm_configure() nothing changes.
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+
+# Internal RAM (2026-12-18, owner: running low on IRAM). The kernel keeps 98 KB of code in IRAM, which comes out of the same SRAM as the heap. Nothing here uses an SPI
+# slave, a general-purpose timer ISR or the GDMA control calls from a cache-off path, so their IRAM copies are dropped; each IRAM byte freed is a heap byte gained.
+# (Cached build dirs keep the old value in their sdkconfig: delete it or edit it, see the playbook.)
+# CONFIG_SPI_SLAVE_ISR_IN_IRAM is not set
+# CONFIG_HAL_SPI_SLAVE_FUNC_IN_IRAM is not set
+# CONFIG_GPTIMER_ISR_HANDLER_IN_IRAM is not set

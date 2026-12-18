@@ -10,3 +10,9 @@ list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/components/third_par
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(purros)
+
+# mbedcrypto carries the P-256 verify of every signed file the system starts: it was built -Og like the rest, and one verify took about a second (2026-12-18
+# boot log: twelve modules and five drivers, one second each). -Os is faster than -Og and smaller; only this library, the rest keeps the project setting.
+if(TARGET mbedcrypto)
+    target_compile_options(mbedcrypto PRIVATE -Os)
+endif()
