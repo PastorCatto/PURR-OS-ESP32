@@ -290,6 +290,7 @@ esp_err_t purr_net_init(purr_fs_t *fs)
     if (e != ESP_OK) {
         return e;
     }
+    esp_log_level_set("wifi", ESP_LOG_ERROR);     /* the Wi-Fi library warns "Haven't to connect to a suitable AP now!" twice a second while a saved network is out of range; our own "net:" lines say what matters */
     s_eg = xEventGroupCreate();
     esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &on_event, NULL, NULL);
     esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &on_event, NULL, NULL);
