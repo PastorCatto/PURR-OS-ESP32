@@ -141,7 +141,8 @@ class TheTheme(unittest.TestCase):
         self.assertLess(branch.index("continue;"), branch.index("w10m_img(sec->icon)"))     # no Windows-style pictures in the Type layout
         self.assertIn("purr_theme_type_look() && !purr_theme_wheel_look() ? \"SETTINGS\"", settings)
         theme = read("PurrOS", "main", "purr_ui_theme.c")
-        self.assertRegex(theme, r"void purr_theme_row_divider\(lv_obj_t \*obj\)\s*\{\s*if \(s_type\)")   # no effect in any other look
+        self.assertRegex(theme, r"void purr_theme_row_divider\(lv_obj_t \*obj\)\s*\{\s*if \(s_wheel\)")   # the iPod hairline first (it was the first branch since the iPod look landed)
+        self.assertRegex(theme, r"else if \(s_type\) \{\s*lv_obj_set_style_border_side")                      # the Type rule is its own branch: no effect in any other look
         nav = read("PurrOS", "main", "purr_tp_nav.c")
         self.assertEqual(int(re.search(r"#define HEAD_H\s+(\d+)", nav).group(1)), int(re.search(r"#define HEAD_H (\d+)", settings).group(1)))   # a control whose centre is in the title bar is skipped, so the first row (centre 23 px under it) is the start
 
