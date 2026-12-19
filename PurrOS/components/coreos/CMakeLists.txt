@@ -11,3 +11,6 @@ idf_component_register(SRCS "src/purr_util.c" "src/purr_decision.c" "src/purr_ke
 target_include_directories(${COMPONENT_LIB} PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../kernel/include"
     "${CMAKE_CURRENT_LIST_DIR}/../littlefs")
+
+# 2026-12-19: coreos is plain C with host tests at -O1; the device build was -Og. Compiled for size it frees flash in the kernel slot (measured in plan3.md); behaviour is the same.
+target_compile_options(${COMPONENT_LIB} PRIVATE -Os)

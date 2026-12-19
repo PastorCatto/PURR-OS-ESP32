@@ -111,8 +111,9 @@ endforeach()
 # the project's -Og). Nothing else changes; the other boards keep their flags.
 if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/commands.c" "${CMAKE_CURRENT_LIST_DIR}/purr_ipod.c" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
-    # the 4.4-style shell and the shared screens it brings in are compiled for size too (the kernel slot has about 2% to spare; the iPod shell was in this list for the same reason)
-    foreach(holo_f purr_holo.c purr_holo_home.c purr_holo_shade.c purr_holo_lock.c purr_ui_settings.c purr_ui_theme.c purr_catrt_ui.c purr_ui_appscreen.c purr_ui_tasks.c purr_ui_perm.c purr_ui_devportal.c purr_ui_widgets.c)
+    # the 4.4-style shell and the shared screens it brings in are compiled for size too (the kernel slot had about 2% to spare; the iPod shell was in this list for the same reason); 2026-12-19: the Store, OOBE, catcalls and the other large UI-side files joined it, to give the next feature some room
+    foreach(holo_f purr_holo.c purr_holo_home.c purr_holo_shade.c purr_holo_lock.c purr_ui_settings.c purr_ui_theme.c purr_catrt_ui.c purr_ui_appscreen.c purr_ui_tasks.c purr_ui_perm.c purr_ui_devportal.c purr_ui_widgets.c
+            purr_store.c purr_oobe.c purr_catrt.c purr_hwsetup.c purr_rd_host.c purr_builtin_apps.c purr_catrt_msg.c purr_shell_abi.c purr_drvcmds.c purr_ui_config.c purr_ui_assets.c purr_catrt_files.c purr_catrt_devices.c purr_catrt_media.c purr_catrt_link.c purr_catrt_radio.c)
         if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/${holo_f}")
             set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/${holo_f}" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
         endif()
