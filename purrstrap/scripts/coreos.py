@@ -376,7 +376,10 @@ def package(ctx, board, profile, version, out, shell="w10m"):
 COMPONENT_KIND = {"kernel": pimg.MOD_KERNEL, "loader": pimg.MOD_LOADER, "bootloader": pimg.MOD_BOOTLOADER}
 
 
-def package_component(ctx, component, file, version, board, out):
+TEST_DEBUG_MARKER = b"PURR-TEST-DEBUG-BUILD-NEVER-SHIP"   # PurrOS/main/purr_testdbg.c: full debug access over USB, TEST builds only
+
+
+def package_component(ctx, component, file, version, board, out, test_build=False):
     """Wraps an already-built raw binary (the standalone kernel, the recovery loader) into
     an unsigned PURR_IMG_MODULE container with the matching PURR_MOD_* subtype, ready for
     `keys sign` -- the same partition-level shape `netinstall <component>` already expects
@@ -391,6 +394,10 @@ def package_component(ctx, component, file, version, board, out):
         return 1
     with open(file, "rb") as fh:
         payload = fh.read()
+    if TEST_DEBUG_MARKER in payload and not test_build:
+        ctx.error(f"{file} is a TEST BUILD (it carries the debug-access console, PURR_TEST_DEBUG): it must never be released. "
+                  "A bench image for your own device needs --test-build, and a release tool never passes it")
+        return 1
 
     chip_id = CHIP_IDS[BOARDS[board]]
     image = pimg.make_image(component, version, pimg.IMG_MODULE, COMPONENT_KIND[component],
@@ -536,7 +543,9 @@ SCRIPT = Script(
                        Param("version", "str", required=True, help='e.g. "1.2.0"'),
                        _BOARD,
                        Param("out", "path", default="",
-                             help="output file (default: <component>.cat)"))),
+                             help="output file (default: <component>.cat)"),
+                       Param("test_build", "bool", default=False,
+                             help="allow a TEST BUILD (debug-access console) for a bench device; never for a release"))),
         Action("slot-image", "Cut a flashable slot image", slot_image,
                help="turn a signed kernel/kittenos/loader container into a whole-partition "
                     "image with its signature trailer, for esptool",

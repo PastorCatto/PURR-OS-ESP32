@@ -171,6 +171,14 @@ endmenu
 
 menu "PURR OS test images"
 
+    config PURR_TEST_DEBUG
+        bool "TEST BUILD ONLY: full debug access over USB (purr_testdbg.c)"
+        default n
+        help
+            A line console on the USB serial port with no sign-in and read AND write reach (memory, files, tasks, any shell command), so a bench
+            session can inspect a device. THIS MUST NEVER BE IN A RELEASE: the image carries a marker string, and purrstrap package-component and the
+            release tools refuse any image that has it. Leave it off; never enable it for a DEV_LOCKED device.
+
     config PURR_DEV_COMMANDS
         bool "Developer test commands in the shell (plantmodules, planthelloapp, testdriverload, testkbdmodule, lvgldemo)"
         default n

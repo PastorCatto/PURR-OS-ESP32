@@ -255,6 +255,14 @@ int kernel_table_task_create(void (*entry)(void *arg), const char *name,
 
 int kernel_table_serial_read(void *buf, int max, int timeout_ms)
 {
+#if CONFIG_PURR_TEST_DEBUG
+    /* The test console (purr_testdbg.c) owns the serial input: the debug module's reader would take bytes from it. */
+    (void)buf;
+    (void)max;
+    (void)timeout_ms;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    return 0;
+#endif
     fd_set rfds;
     FD_ZERO(&rfds);
     FD_SET(fileno(stdin), &rfds);

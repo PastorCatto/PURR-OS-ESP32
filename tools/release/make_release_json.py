@@ -55,6 +55,14 @@ def partitions(board):
     return rows
 
 
+TEST_DEBUG_MARKER = b"PURR-TEST-DEBUG-BUILD-NEVER-SHIP"   # PurrOS/main/purr_testdbg.c: a TEST build with debug access over USB must never be in a release
+
+
+def has_test_marker(path):
+    with open(path, "rb") as fh:
+        return TEST_DEBUG_MARKER in fh.read()
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -89,6 +97,8 @@ def build(rel_dir, idf=None, lvgl=None, kit=None, min_app=None):
                 else:
                     if c["size"] is not None and os.path.getsize(fp) != c["size"]:
                         problems.append("%s: size %d, the manifest says %d" % (fp, os.path.getsize(fp), c["size"]))
+                    if has_test_marker(fp):
+                        problems.append("%s: is a TEST BUILD (debug access over USB): it must never be released" % fp)
                     if c["sha256"] and sha256_file(fp) != c["sha256"]:
                         problems.append("%s: sha256 differs from the manifest" % fp)
                 comps.append(c)

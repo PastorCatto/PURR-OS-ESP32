@@ -169,6 +169,12 @@ void app_main(void)
     return;                        /* not reached; kept so the function's shape stays plain */
 #endif
 
+#if CONFIG_PURR_TEST_DEBUG
+    {
+        extern void purr_testdbg_start(void);
+        purr_testdbg_start();                /* TEST BUILD only: debug access over USB, see purr_testdbg.c */
+    }
+#endif
     if (purr_kernel_init() != ESP_OK) {
         /* A real hardware failure (the SPI bus itself didn't start) -- distinct from "no
          * display driver bound yet", which is now expected at this point (st7789 converted

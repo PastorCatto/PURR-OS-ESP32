@@ -271,3 +271,25 @@ class ActionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDebugBuildNeverShips(unittest.TestCase):
+    """The test console (PURR_TEST_DEBUG) gives full debug access over USB: an image that carries it can be packaged only with --test-build."""
+
+    def _pack(self, payload, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "k.bin")
+            with open(src, "wb") as fh:
+                fh.write(payload)
+            ctx, _ = make_ctx()
+            rc = coreos.package_component(ctx, "kernel", src, "1.2", "tdeck_plus", os.path.join(d, "k.cat"), **kw)
+            return rc, os.path.isfile(os.path.join(d, "k.cat"))
+
+    def test_a_plain_kernel_packages(self):
+        self.assertEqual(self._pack(b"\x00" * 64), (0, True))
+
+    def test_a_test_build_is_refused(self):
+        self.assertEqual(self._pack(b"x" + coreos.TEST_DEBUG_MARKER + b"y"), (1, False))
+
+    def test_a_bench_image_needs_the_flag(self):
+        self.assertEqual(self._pack(b"x" + coreos.TEST_DEBUG_MARKER, test_build=True), (0, True))
