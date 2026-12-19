@@ -422,6 +422,7 @@ static lv_obj_t *make_icon(lv_obj_t *parent, int app, int x, int y, int w, int h
         lv_label_set_text(n, text);
         lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
         lv_obj_set_width(n, w - 2);
+        lv_obj_set_height(n, lv_font_get_line_height(purr_ui_font(13)));   /* one line: a long name ends in dots instead of wrapping up over the icon */
         lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_font(n, purr_ui_font(13), 0);
         lv_obj_set_style_text_color(n, a->dev ? lv_color_hex(0xFFB900) : lv_color_white(), 0);

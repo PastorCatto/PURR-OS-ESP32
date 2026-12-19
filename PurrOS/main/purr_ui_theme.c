@@ -892,7 +892,8 @@ lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32
     int bw = sz.x + 20, bh = sz.y + 12;
     lv_color_t c = lv_color_hex(rgb);
     lv_color_t top = mine ? lv_color_mix(lv_color_white(), c, 110) : lv_color_hex(0xFFFFFF);
-    lv_color_t bot = mine ? c : lv_color_hex(0xDADDE3);
+    int holo = purr_theme_holo();                        /* 4.4: flat, square-ish, no outline; light blue for what I sent, dark grey for what I received (approximated, not copied from a 9-patch) */
+    lv_color_t bot = holo ? (mine ? lv_color_hex(0x0099CC) : lv_color_hex(0x3A3A3A)) : (mine ? c : lv_color_hex(0xDADDE3));
 
     lv_obj_t *box = lv_obj_create(parent);
     lv_obj_remove_style_all(box);
@@ -915,21 +916,21 @@ lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32
     lv_obj_remove_style_all(body);
     lv_obj_set_size(body, bw, bh);
     lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_radius(body, ipod ? 13 : 8, 0);
+    lv_obj_set_style_radius(body, ipod ? 13 : (holo ? 3 : 8), 0);
     lv_obj_set_style_bg_color(body, ipod ? top : bot, 0);
     if (ipod) {
         lv_obj_set_style_bg_grad_color(body, bot, 0);
         lv_obj_set_style_bg_grad_dir(body, LV_GRAD_DIR_VER, 0);
     }
     lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(body, 1, 0);
+    lv_obj_set_style_border_width(body, holo ? 0 : 1, 0);
     lv_obj_set_style_border_color(body, mine ? lv_color_darken(c, 60) : lv_color_hex(0xAEB3BC), 0);
     lv_obj_t *l = lv_label_create(body);
     lv_label_set_text(l, text);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(l, sz.x + 2);
     lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, mine ? lv_color_white() : lv_color_hex(0x1A1A1A), 0);
+    lv_obj_set_style_text_color(l, (mine || holo) ? lv_color_white() : lv_color_hex(0x1A1A1A), 0);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 9, 5);
     if (ipod) {                                          /* the gloss: a lighter band over the top half */
         lv_obj_t *g = lv_obj_create(body);
