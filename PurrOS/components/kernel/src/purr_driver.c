@@ -132,6 +132,13 @@ __attribute__((weak)) void purr_driver_guard(const char *driver_name, int begin)
     (void)begin;
 }
 
+/* Called once a driver is bound to a device (cold-boot pass or plug-and-play). Nothing by default; the firmware overrides it to start what only a driver needs (the proximity link's pump: a task with an
+ * internal stack that is not worth its RAM on a board with no link driver). */
+__attribute__((weak)) void purr_driver_bound(const purr_driver_t *drv)
+{
+    (void)drv;
+}
+
 static void bind_device(device_record_t *rec, const purr_device_t *dev, const purr_board_t *board,
                         const purr_driver_t *const *table, int table_count)
 {
@@ -167,6 +174,7 @@ static void bind_device(device_record_t *rec, const purr_device_t *dev, const pu
     rec->state = PURR_DEV_BOUND;
     rec->handle = handle;
     rec->driver = drv;
+    purr_driver_bound(drv);
 }
 
 void purr_drivers_bind(const purr_board_t *board, const purr_driver_t *const *table, int table_count)

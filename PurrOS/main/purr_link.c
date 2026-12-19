@@ -377,12 +377,43 @@ static void link_task(void *arg)
     }
 }
 
+/* The pump is a task with a 6 KB internal stack, and on a board with no proximity driver (the T-Deck Plus has none) it would do nothing for ever. It is created when there is a driver to pump:
+ * at purr_link_start() if one is bound already, otherwise when one binds (purr_driver_bound, below). 2026-12-18: the first 6 KB handed back to the 18 KB of internal RAM the owner saw free. */
+static portMUX_TYPE s_spawn_mux = portMUX_INITIALIZER_UNLOCKED;
+static int s_wanted;
+static int s_spawned;
+
+static void spawn_pump(void)
+{
+    int go = 0;
+    taskENTER_CRITICAL(&s_spawn_mux);
+    if (!s_spawned) {
+        s_spawned = 1;
+        go = 1;
+    }
+    taskEXIT_CRITICAL(&s_spawn_mux);
+    if (go) {
+        /* An internal stack, not PSRAM: the driver saves its pairings to NVS from this task, and a flash write turns the cache off, which a PSRAM stack cannot survive (found on the device, 2026-11-25). */
+        if (xTaskCreate(link_task, "purr_link", 6144, NULL, 3, NULL) != pdPASS) {
+            s_spawned = 0;
+        }
+    }
+}
+
 void purr_link_start(void)
 {
-    if (s_lock != NULL) {
-        return;
+    if (s_lock == NULL) {
+        s_lock = xSemaphoreCreateMutex();
     }
-    s_lock = xSemaphoreCreateMutex();
-    /* An internal stack, not PSRAM: the driver saves its pairings to NVS from this task, and a flash write turns the cache off, which a PSRAM stack cannot survive (found on the device, 2026-11-25). */
-    xTaskCreate(link_task, "purr_link", 6144, NULL, 3, NULL);
+    s_wanted = 1;
+    if (purr_class_ops(PURR_DRV_CLASS_LINK, NULL) != NULL) {
+        spawn_pump();
+    }
+}
+
+void purr_driver_bound(const purr_driver_t *drv)
+{
+    if (s_wanted && purr_driver_class_id(drv) == PURR_DRV_CLASS_LINK) {
+        spawn_pump();
+    }
 }

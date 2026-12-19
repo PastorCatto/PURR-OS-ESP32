@@ -2,6 +2,8 @@
 // mbedtls, which the app already links for HTTPS).
 #include <string.h>
 
+#include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -60,11 +62,13 @@ static int verify_p256(const uint8_t pub[PURR_PUBKEY_LEN], const uint8_t hash[PU
     uncompressed[0] = 0x04;                        /* the uncompressed point marker */
     memcpy(uncompressed + 1, pub, PURR_PUBKEY_LEN);
 
+    int64_t t0 = esp_timer_get_time();
     int ok = mbedtls_ecp_point_read_binary(&s_grp, &q, uncompressed, sizeof(uncompressed)) == 0 &&
              mbedtls_mpi_read_binary(&r, sig, PURR_SIG_LEN / 2) == 0 &&
              mbedtls_mpi_read_binary(&s, sig + PURR_SIG_LEN / 2, PURR_SIG_LEN / 2) == 0 &&
              mbedtls_ecdsa_verify(&s_grp, hash, PURR_SHA256_LEN, &q, &r, &s) == 0;
 
+    ESP_LOGI("verify", "P-256 verify %u ms", (unsigned)((esp_timer_get_time() - t0) / 1000));   /* TEMP: boot-time measurement */
     mbedtls_mpi_free(&s);
     mbedtls_mpi_free(&r);
     mbedtls_ecp_point_free(&q);
