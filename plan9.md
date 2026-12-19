@@ -249,3 +249,14 @@ A draft with renders of the Froyo-style Messages app was made and shown to the o
 5. *Order:* free flash in the T-Deck kernel first (D19: the old shells leave the image), then bus + class + catcall, then the Waveshare driver with the board on the bench.
 **SD card:** `Modules/drivers/sd_spi_module.c` (SPI mode, SD/SDHC/SDXC) and `main/purr_sd.c` (FAT at `/sd` over the block driver) are in the tree; the 2026-11 note "no SD card: nothing mounts one yet" in this file predates them. Not run on a device in this session (no card on the bench).
 **Doom:** the plan is in plan6.md (1.2: full-screen apps and games): the `game` catcall v2 surface exists and was seen with `surfdemo`; still missing are the engine port (freestanding, no libc), a page budget above one 64 KB page for the loader, the `audio` catcall and the WAD (shareware WAD is free to distribute; the engine is GPL, so the package carries its licence text and a source offer). Nothing of the port exists.
+
+
+### Audio: pins found, permissions decided (2026-12-19, owner)
+
+**Waveshare ESP32-S3-ePaper-1.54, from the board's own schematic** (`ESP32-S3-Touch-ePaper-1.54-Schematic.pdf`, nets read from the PDF text, not yet checked on the board): the ES8311 sits on I2C SDA 47 / SCL 48 and I2S MCLK 14, BCLK (I2S_SCLK) 15, LRCK 38. **Playback data into the codec (I2S_DSDIN) is GPIO 45** (InkBoy's `WS154_I2S_DOUT`). **Capture data out of the codec (I2S_ASDOUT) is GPIO 16**, the pin InkBoy's `ws154_pins.h` leaves out. The microphone is an analogue part on the codec's MIC1P/MIC1N inputs (nets MIC_P, MIC_N), so capture is an ES8311 ADC path, not a PDM mic. Codec rail 42 (active low) and amp enable 46 are as before. InkBoy's vendored copy here leaves out its `game_audio` driver (it bundles Apache-2.0 esp_codec_dev), so the register sequence for capture has to come from esp_codec_dev or the ES8311 datasheet.
+
+**Permissions (owner):** playback keeps `PURR_PERM_AUDIO` (9). Capture gets its own permission, `PURR_PERM_MIC` ("mic"), named `mic` and not "audio in": an app holding audio can never record. It is a separate prompt, a separate row in the permission table, never granted by default, and on a DEV_LOCKED device it cannot be weakened. Capture is reached only through its own catcall (`mic`), never through `audio`.
+
+**Targets:** the Waveshare 1.54 is the audio and mic target. The T-Deck Plus may have neither (to be checked on the board); if so, it streams audio to the Waveshare over the link.
+
+**Doom:** the earlier port is in `archive/DP9/code/source/apps/exclusive/doom/` (`compat/i_main.c`, `i_sound.c`, `doom_wad.c`); bring it over and adapt it to the `game` catcall v2 and the audio catcall. WADs come from the SD card, which the owner will put in the T-Deck Plus.
