@@ -19,9 +19,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/select.h>
 #include <unistd.h>
 
+#include "hal/usb_serial_jtag_ll.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -204,13 +204,11 @@ static void testdbg_task(void *arg)
     char line[200];
     int n = 0;
     for (;;) {
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(fileno(stdin), &r);
-        struct timeval tv = {.tv_sec = 0, .tv_usec = 100000};
+        /* The console's primary port is UART0 and USB-Serial-JTAG is output-only secondary, so stdin never
+         * sees USB bytes: read the USB peripheral's receive FIFO directly. */
         char ch;
-        if (select(fileno(stdin) + 1, &r, NULL, NULL, &tv) <= 0 || read(fileno(stdin), &ch, 1) != 1) {
-            vTaskDelay(pdMS_TO_TICKS(20));                  /* the serial driver's select does not always block: always yield */
+        if (!usb_serial_jtag_ll_rxfifo_data_available() || usb_serial_jtag_ll_read_rxfifo((uint8_t *)&ch, 1) != 1) {
+            vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
         if (ch == '\r' || ch == '\n') {

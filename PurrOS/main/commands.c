@@ -677,6 +677,30 @@ static int kernel_table_app_install(purr_cli_t *cli, const char *file_or_url)
     return 0;
 }
 
+/* verifycache [status|clear]: the signature cache that makes restarts quick (components/kernel purr_crypto_mbedtls.c). clear is admin only. A locked device never has one. */
+int purr_verify_cache_allowed(void)
+{
+    return !purr_secure_dev_locked();
+}
+
+static int cmd_verifycache(purr_cli_t *cli, int argc, char **argv)
+{
+    if (argc >= 2 && strcmp(argv[1], "clear") == 0) {
+        if (!require_admin(cli)) {
+            return 1;
+        }
+        purr_verify_cache_clear();
+        purr_cli_puts(cli, "verify cache cleared: the next start checks every signature\n");
+        return 0;
+    }
+    unsigned hits, checked;
+    int st;
+    purr_verify_cache_stats(&hits, &checked, &st);
+    purr_cli_printf(cli, "verify cache: %s; this start: %u from cache, %u fully checked\n",
+                    st > 0 ? "on" : (purr_secure_dev_locked() ? "off (locked device)" : "not in use this start"), hits, checked);
+    return 0;
+}
+
 /* approllback <app>: go back to the version an update replaced (the kept `<app>.prev`, appmgr). Admin only (the command table lists it); it is a second install, so the keys and floors apply again. */
 static int cmd_approllback(purr_cli_t *cli, int argc, char **argv)
 {
@@ -2005,6 +2029,7 @@ static int raise_running_slot_floor(purr_cfg_t *cfg)
 
 void purr_mark_boot_healthy(purr_cli_t *cli)
 {
+    purr_verify_cache_commit();                       /* this start got here: what it checked may be remembered */
     purr_flash_t fl;
     purr_cfg_t cfg;
     if (load_cfg(cli, &fl, &cfg) < 0) {
@@ -4743,6 +4768,7 @@ static const purr_cmd_t s_cmds[] = {
     {"secure", "security status; enforce / relax / dev on|off (admin)", cmd_secure},
     {"trust", "trust apply <file>: apply a signed trust block (admin)", cmd_trust},
     {"approllback", "approllback <app>: back to the version before the last update (admin)", cmd_approllback},
+    {"verifycache", "verifycache [status|clear]: the signature cache that makes restarts quick", cmd_verifycache},
     {"settings", "settings [list] | get <key> | set <key> <value>: the same settings as the Settings app",
      purr_settings_cmd},
     {"perms", "perms [app | reset <app>]: what apps are allowed to do (admin to change)", purr_perms_cmd},
@@ -7016,7 +7042,7 @@ int purr_loader_load_drivers(void)
 }
 
 /* The commands that only an administrator may run, checked before the handler (purr_cli.h); each of these also checks inside, and tools/check_commands.py fails when a name here has no check inside. */
-static const char *const s_admin_cmds[] = {"grant", "revoke", "trust", "approllback"};
+static const char *const s_admin_cmds[] = {"grant", "revoke", "trust", "approllback", "verifycache"};
 
 const purr_cmd_t *purr_commands(int *count)
 {

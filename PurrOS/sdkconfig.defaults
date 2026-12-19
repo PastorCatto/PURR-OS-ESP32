@@ -72,3 +72,22 @@ CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 # CONFIG_SPI_SLAVE_ISR_IN_IRAM is not set
 # CONFIG_HAL_SPI_SLAVE_FUNC_IN_IRAM is not set
 # CONFIG_GPTIMER_ISR_HANDLER_IN_IRAM is not set
+
+# Internal RAM, second step (2026-12-19, measured on a T-Deck Plus: IRAM code 100,347 -> 71,611 bytes, internal heap free 18 KB -> 57 KB with the lazy ProLink pump). The FreeRTOS,
+# heap and ringbuf functions run from flash (slower, and they must not be called while the flash cache is off, which this firmware does not do); the PHY IRAM option is off.
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+# CONFIG_ESP_PHY_IRAM_OPT is not set
+
+# Boot speed (same day): a P-256 verify went from about 1160 ms to 276 ms per signed file with the fixed-point comb tables on. They cost 27 KB for every enabled curve, so the curves
+# nothing in the OS or its servers uses are off (P-256, P-384, P-521 and Curve25519 stay). A TLS server that needs one of the removed curves would fail to connect: not tested.
+CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y
+# CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED is not set
+# CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED is not set
+# CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED is not set
+# CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED is not set
+# CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED is not set
+# CONFIG_MBEDTLS_ECP_DP_BP256R1_ENABLED is not set
+# CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED is not set
+# CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED is not set
