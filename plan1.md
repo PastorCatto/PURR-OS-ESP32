@@ -868,3 +868,27 @@ Result: boots to the iPod home. Seen working: all built-in drivers load with the
 
 ### Recents and the task manager merged (owner 2026-12-19)
 The 4.4-style Recents is one page: a strip of cards (icon and name above a card with a coloured top strip, blue for the app in front; the icon large in the body, what it holds at the bottom, a cross in the corner to end it; a tap brings it forward) as in UI/holo-444-preview.html. A **Details** button in the title row shows or hides the memory numbers and the system services (what the Task Manager list showed); the shade's Task manager entry opens it with the details showing. The other shells keep the Task Manager list. Run in the VM (Store card, Details on and off); not yet seen on the device. The cards show the app's icon, not a snapshot of its window: there is none. Swipe-to-dismiss is not built (the cross is).
+
+
+## Audit, second pass (2026-12-19, overnight; compared with the first pass of 2026-12-14 above)
+Counts were re-taken with the same tools where they exist (`tools/check_*.py`, the host suite, purrstrap, SDK); where the first audit did not say how it counted, the method is named. Not covered, as before: dead code and unused symbols, the driver loader in detail, power paths, per-profile flash for minimal and recovery (needs builds), the fuzz folder.
+| # | First audit (12-14) | Now (12-19) | Verdict |
+|---|---|---|---|
+| 1 Tests | host green, purrstrap 215, SDK run not read to the end | host **all pass**, purrstrap **227 OK** (2 skipped), SDK **439 of 439** after one stale test was corrected (the row-divider check expected the Type branch first; the iPod hairline had become the first branch) | better |
+| 2 Catcall boundary | no pointer rule | the pointer rule is on every catcall that takes memory from an app (`purr_catrt_ptr_ok`/`str_ok`: 12 sites in `purr_catrt.c`, 12 messaging, 5 files, 4 devices, 4 radio, 3 store, 2 link, 2 media, 1 game); VM boot showed no "outside the app's memory"; **no fuzz test yet** | better, unfinished |
+| 3 Network permission | absent | **still absent** (11 permissions; `PURR_PERM_AUDIO` exists, no network one) | unchanged |
+| 4 Trust chain | floor exists | unchanged; on the device the new bootloader refused a kernel signed with the old key (id 1), accepted key id 3, and enforced the 1.2 floor | verified on hardware |
+| 5 Listeners | proximity link, display host, LAN discovery, driver bus, USB console | same, plus the **test debug console** (`PURR_TEST_DEBUG`, off by default, marker string in the image; `package-component` and `make_release_json.py` refuse an image that carries it; 3 tests) | one more, guarded |
+| 6 `commands.c` | 7,304 lines, 236 functions (method not stated) | **7,087 lines**; accounts moved out earlier; CLI admin gate (5 names) added; 15 table rows still have no admin check by `check_commands.py` (e.g. `node`, `wifi`, the dev-only commands) | slightly better |
+| 7 Board conditionals | 75, of which 57 `COLOR_LCD` | 62 lines mention `CONFIG_PURR_BOARD_*` (a different count: lines, not conditionals) | not comparable |
+| 8 Board data | about eight places | board generator and `spec/board` exist (step 3); not rerun | better |
+| 9 Flash budget | T-Deck Plus kernel 2.7 % free | release build 2,222,592 of 2,224,128 bytes: **1.5 KB (0.07 %) free**; the Waveshare kernel has about 100 KB free in its 1.5 MB slot; the loader and KittenOS slots are unchanged and still the tightest | **worse**; the next feature must remove something first |
+| 10 Docs | 3 of 44 not stamped 1.1 | 20 files in `docs/`; the same 3 (15, 17, 22) carry other stamps; 05, 06, 07, 11 were updated for 1.2; the rest still say "Current as of 1.1" | unchanged |
+| 11 Apps | 18 + a draft | 20 entries in `Apps/` (`build/` is output, `storesvc` is new) | n/a |
+| 12 App manager | transaction already | rollback (`approllback`) added; no Store or Settings screen offers it | better |
+| 13 Repo size | kept on purpose | unchanged | n/a |
+**New since the first pass:**
+- **Shell isolation** (`tools/check_shell_isolation.py`): 33 violations became **3** (the Playtime-only Type-shell include in the OOBE and recovery app, the iPod slot borrowing the Wheel navigation, and the app-window host's Android icon call was removed).
+- **Boot and RAM, measured on a T-Deck Plus:** a signed-file check 1,160 ms to 276 ms; shell up 48.7 s to 15 s on a restart (19.8 s release first start; 41 s test build); internal heap free 18 KB to about 57-61 KB (IRAM code 100 KB to 72 KB, lazy ProLink pump).
+- **Found, not fixed:** (a) the 20 s boot menu after any start that did not reach "healthy" (the owner chose to leave it); (b) HTTPS to a server that needs one of the eight removed curves is untested; (c) the Wi-Fi retry logs about two warnings a second when the saved network is out of range; (d) the black screen between the bootloader and the shell; (e) the Waveshare 1.54 pin map has no I2S data-in pin, so the microphone path is unwired in the repository; (f) the Messages data screens (threads, chat, send) have not been seen on a screen since the 4.4 shell.
+**Gate:** none of the 1.2 gates (D1 to D17) changed; D18 to D20 are the owner's later decisions.
