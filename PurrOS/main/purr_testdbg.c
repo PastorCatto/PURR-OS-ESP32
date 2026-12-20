@@ -172,7 +172,7 @@ static void run(char *line)
         return;
     }
     if (!strcmp(c, "help")) {
-        out("mem tasks ls cat hex put putx rm mkdir mv peek poke sh reset memc indevs wp wpclear wpindev\r\n");
+        out("mem tasks ls cat hex put putx rm mkdir mv peek poke sh reset memc printfchk indevs wp wpclear wpindev\r\n");
     } else if (!strcmp(c, "mem")) {
         outf("internal free %u largest %u min-ever %u | psram free %u\r\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
@@ -248,13 +248,18 @@ static void run(char *line)
         outf("cleared slot %d: core0 %d core1 %d\r\n", slot, wp_clear_on(0, slot), wp_clear_on(1, slot));
 #if CONFIG_PURR_BOARD_COLOR_LCD
     } else if (!strcmp(c, "wpindev")) {
-        /* a store watchpoint on the first 16 bytes (type, read_cb) of the first two input devices: those are written once, at creation, so any later store is the corruption */
+        /* a store watchpoint on the read_cb word (+4, 4 bytes: a watchpoint's address must be aligned to its length, 16 was refused) of the first two input devices: those are written once, at creation, so any later store is the corruption */
         int k = 0;
         for (lv_indev_t *i = lv_indev_get_next(NULL); i != NULL && k < 2; i = lv_indev_get_next(i), k++) {
             uint32_t addr = (uint32_t)(uintptr_t)i;
-            outf("indev %d %08x: core0 %d core1 %d\r\n", k, (unsigned)addr, wp_set_on(0, k, addr, 16), wp_set_on(1, k, addr, 16));
+            outf("indev %d %08x: core0 %d core1 %d\r\n", k, (unsigned)addr, wp_set_on(0, k, addr + 4, 4), wp_set_on(1, k, addr + 4, 4));
         }
 #endif
+    } else if (!strcmp(c, "printfchk")) {
+        /* what the small printf prints: widths, flags, 64-bit and size_t values (plan1.md, the first 1.3 device test) */
+        char b[160];
+        snprintf(b, sizeof(b), "[%d|%5d|%-5d|%05d|%x|%08X|%c|%s|%.3s|%%|%u|%ld|%lu|%zu|%lld|%llu|%llx]", -7, 42, 42, 42, 0xbeef, 0xbeef, 'Q', "str", "abcdef", 4000000000u, -5L, 4000000000UL, (size_t)123456, (long long)-5000000000LL, (unsigned long long)5000000000ULL, (unsigned long long)0x1122334455667788ULL);
+        outf("%s\r\n", b);
     } else if (!strcmp(c, "memc")) {
         static char rep[600];
         purr_mem_sys_report(rep, sizeof(rep));
