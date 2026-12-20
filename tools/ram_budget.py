@@ -15,6 +15,7 @@ import sys
 import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+POOL = "libesp_app_format.a"        # see flash_report()
 
 
 def size_json(build, extra):
@@ -92,6 +93,9 @@ def flash_report(a, board, bud):
             if n >= 2048:
                 print('"%s" = %d' % (name, -(-int(n * 1.03) // 1024) * 1024))
         return 0
+    # The linker books every merged string literal (log and assert text) to the first object that has one, which is esp_app_format's: that library is the string pool, its
+    # size moves with the optimisation level and is not a component to limit. The image total covers it.
+    comps = [(n, name) for n, name in comps if name != POOL]
     fb = bud.get("boards", {}).get(board, {}).get("flash", {})
     comp_lim = fb.get("components", {})
     bad = 0

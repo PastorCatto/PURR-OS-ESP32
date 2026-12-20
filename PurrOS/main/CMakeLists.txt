@@ -83,6 +83,9 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
 endif()
 
 idf_component_register(SRCS ${main_srcs} REQUIRES ${main_reqs})
+# Size optimisation (-Os) makes GCC's flow analysis see every snprintf of a long string into a short field as a possible truncation. In this code a truncating snprintf is the
+# intended behaviour (names, paths and labels are cut to their field), so the warning stays but is not an error (plan1.md D25). New code should still prefer "%.*s".
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-error=format-truncation)
 # the folder of main itself is on the include path, so the files in its sub-folders (services/, later platform/, ui/, ...) include its headers the same way main's own files do
 target_include_directories(${COMPONENT_LIB} PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 # The boot animation of this OS (the fastboot look, recovery_screen.c): a header made by `purrstrap bootpkg anim --gif file.gif`, named in the environment. Without it the

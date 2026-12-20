@@ -1026,3 +1026,12 @@ Candidates built unsigned in scratch (`/home/user/tmp/c_tdtest` = `-Os` + nano p
 5. `wpindev` then the Task Manager stress to catch the lv_indev writer.
 6. If all holds: the same options in `sdkconfig.defaults`, rebuild the three boards, run `tools/ram_budget.py` with `--write-flash-baseline`, sign the release candidate (`c_tdrel`) as 1.3.
 7. Waveshare and Heltec need their own run (their images have never run on a device).
+- **The four candidates, built (2026-12-20 night, unsigned, not run).** Options: `CONFIG_COMPILER_OPTIMIZATION_SIZE=y` and `CONFIG_NEWLIB_NANO_FORMAT=y` on top of the committed defaults, plus `-Wno-error=format-truncation` for `main` (`-Os` turns every deliberate truncating snprintf into an error; the warning stays). All four link; `tools/ram_budget.py` passes on all three boards with the 1.2 limits.
+
+  | Board | 1.2 kernel | candidate | saved | headroom in slot | static D/IRAM (1.2 to candidate) |
+  |---|---|---|---|---|---|
+  | T-Deck Plus | 2,205,904 | 2,018,976 | 186,928 | 205 KB (was 18 KB) | 195,463 to 172,515 |
+  | Waveshare 1.54 | 1,461,616 | 1,307,856 | 153,760 | 261 KB | 202,191 to 192,415 |
+  | Heltec V3 | 1,403,488 | 1,255,776 | 147,712 | 313 KB | 201,807 to 196,315 |
+
+  The T-Deck Plus test build with the console is 2,021,984. `libesp_app_format.a` in the size tool is the merged string pool (see above), so `ram_budget.py` no longer limits it; the image total is the check. Other budget limits can be tightened once the candidate is adopted.

@@ -36,7 +36,6 @@ image_max = 2224128
 "libmain.a" = 543744
 "liblvgl__lvgl.a" = 440320
 "libnet80211.a" = 139264
-"libesp_app_format.a" = 111616
 "liblwip.a" = 110592
 "libmbedtls.a" = 102400
 "libc.a" = 92160
@@ -87,7 +86,6 @@ image_max = 2224128
 image_max = 1568768
 [boards.waveshare154.flash.components]
 "libmain.a" = 173056
-"libesp_app_format.a" = 140288
 "libnet80211.a" = 139264
 "liblwip.a" = 107520
 "libmbedtls.a" = 102400
@@ -142,7 +140,6 @@ image_max = 1568768
 [boards.heltec_v3.flash.components]
 "libmain.a" = 171008
 "libnet80211.a" = 139264
-"libesp_app_format.a" = 131072
 "liblwip.a" = 107520
 "libmbedtls.a" = 102400
 "libmbedcrypto.a" = 82944
