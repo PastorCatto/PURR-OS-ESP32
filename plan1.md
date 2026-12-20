@@ -1016,3 +1016,13 @@ Folds D19 (shells isolated), D21 (UI as packages), D23 item 5 (the no-PSRAM UI) 
   - Nine app-registry scratch copies (1,672 bytes each) and two 1,600-byte run-queue texts were in fast RAM, one per caller; they are now `EXT_RAM_BSS_ATTR` (about 16 KB of fast RAM on a board with PSRAM). A shared single copy would also work; PSRAM was the one-line change.
   - **`-Os` plus `CONFIG_NEWLIB_NANO_FORMAT=y` (ROM printf):** the kernel is **2,018,976 bytes** (the committed 1.2 build is 2,205,904; `-Os` alone 2,069,856), flash headroom in the slot **205 KB** (was 18 KB), static D/IRAM **172,515** (was 195,463). The three `%lld` prints were changed to `%ld` first; the code has no float formats. NOT run: a nano printf may not honour `%lld`/`%zu`/some flags, and `-Os` changes speed; both need the device (test console build `v_test` has the tools). These two options are the biggest single lever found, and they are not in `sdkconfig.defaults` yet.
   - The kernel build with `-Os` needed three explicit snprintf truncations (committed); no other change.
+
+### First 1.3 device test (written 2026-12-20 night; needs the signing key, so it waits for the owner)
+Candidates built unsigned in scratch (`/home/user/tmp/c_tdtest` = `-Os` + nano printf + the test console, `c_tdrel` = the same without the console, `c_ws`, `c_he` for the Waveshare and Heltec). Steps, in this order, each stopping on a failure:
+1. Back up the kernel slot, sign `c_tdtest` as a TEST build (`--test-build`), flash it, read the boot log: slot accepted, shell up time (the 1.2 release was 15 s), no panic.
+2. Console: `mem` (internal free; 1.2 test build gave 57-61 KB, the target is more), `tasks`, `sh` of a command that prints a 64-bit number and a `%zu`, to see what the nano printf does; `sh date` for the clock line.
+3. Speed: a scripted open of Recents, the drawer and Settings by touch is the user's eye; measure the verify cache's signature check lines in the boot log (276 ms per check on the `-Og` build).
+4. Planting rule: put a driver file with a higher version into `/boot/drivers` and see "kept ... (newer than the pack's)" at the next start.
+5. `wpindev` then the Task Manager stress to catch the lv_indev writer.
+6. If all holds: the same options in `sdkconfig.defaults`, rebuild the three boards, run `tools/ram_budget.py` with `--write-flash-baseline`, sign the release candidate (`c_tdrel`) as 1.3.
+7. Waveshare and Heltec need their own run (their images have never run on a device).
