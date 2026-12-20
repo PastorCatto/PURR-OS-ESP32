@@ -25,3 +25,5 @@ static_dram_iram_max = 207000
 "libmain.a:purr_catrt.c.obj" = 15000
 [boards.waveshare154.objects]
 "libmain.a:mini_gfx.c.obj" = 16700     # the e-paper frame buffer
+"libepd_fast.a:fast_display.c.obj" = 25300  # the fast e-paper driver (vendored, esp32-ws154)
+"libepd_fast.a:gray_plan.c.obj" = 20100
