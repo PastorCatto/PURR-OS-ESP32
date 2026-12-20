@@ -126,7 +126,7 @@ static void (*s_power_stopped)(int slot, const char *name);
 static void (*s_power_paused)(int slot);
 static void (*s_power_frozen)(int slot);
 static const void *s_game_table;
-static const void *s_media_table, *s_radio_table, *s_link_table, *s_settings_table;
+static const void *s_audio_table, *s_mic_table, *s_media_table, *s_radio_table, *s_link_table, *s_settings_table;
 static void (*s_game_lifecycle)(int slot, int ev);
 static portMUX_TYPE s_notice_mux = portMUX_INITIALIZER_UNLOCKED;
 static char s_notice[64];
@@ -1043,6 +1043,8 @@ int purr_catrt_caller(char *name, size_t cap)
     return (int)(d - s_dev);
 }
 
+void purr_catrt_set_audio(const void *table) { s_audio_table = table; }
+void purr_catrt_set_mic(const void *table) { s_mic_table = table; }
 void purr_catrt_set_media(const void *table) { s_media_table = table; }
 void purr_catrt_set_radio(const void *table) { s_radio_table = table; }
 void purr_catrt_set_link(const void *table) { s_link_table = table; }
@@ -1381,6 +1383,12 @@ static const void *catcall_get(const char *name, uint32_t min_version)
     }
     if (strcmp(name, "messaging") == 0 && s_messaging_table != NULL && min_version <= ((const uint32_t *)s_messaging_table)[0]) {
         return s_messaging_table;
+    }
+    if (strcmp(name, "audio") == 0 && s_audio_table != NULL && min_version <= ((const uint32_t *)s_audio_table)[0]) {
+        return s_audio_table;
+    }
+    if (strcmp(name, "mic") == 0 && s_mic_table != NULL && min_version <= ((const uint32_t *)s_mic_table)[0]) {
+        return s_mic_table;
     }
     if (strcmp(name, "media") == 0 && s_media_table != NULL && min_version <= ((const uint32_t *)s_media_table)[0]) {
         return s_media_table;

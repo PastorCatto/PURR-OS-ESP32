@@ -75,6 +75,7 @@
 #endif
 #include "purr_recovery_src.h"
 #include "purr_catrt_power.h"
+#include "purr_catrt_audio.h"
 #include "purr_catrt_media.h"
 #include "purr_catrt_radio.h"
 #if CONFIG_PURR_BOARD_COLOR_LCD
@@ -5066,6 +5067,7 @@ void purr_catrt_setup(purr_cli_t *cli)
     STORE_INIT();
     purr_catrt_power_init();
     purr_catrt_media_init();
+    purr_catrt_audio_init();
     purr_catrt_radio_init();
 #if CONFIG_PURR_BOARD_COLOR_LCD
     purr_catrt_link_init();                 /* the `link` catcall: the Nodes app (plan1.md "Pivot") */

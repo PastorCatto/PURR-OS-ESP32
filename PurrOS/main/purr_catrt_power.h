@@ -32,6 +32,8 @@ int purr_catrt_perm_answer(int answer, char *next_app, size_t cap, int *next_per
 /* May the calling app use this permission now? PURR_POWER_OK (0), PURR_POWER_DENIED, or PURR_POWER_ASK (a prompt is up: wait for
  * PURR_APPEV_PERM, then call again). Other catcalls (files) gate with it too. */
 int purr_catrt_perm_gate(int perm);
+/* The calling app just used a permission it was granted for one use (PURR_PERM_USE: the microphone on a hardened device): spends the grant. Harmless for any other kind of grant. */
+void purr_catrt_perm_use(int perm);
 
 /* Settings and the shell: one app's saved decision, and changing it. state is PURR_PERM_*. */
 int purr_catrt_perm_get(const char *app, int perm);

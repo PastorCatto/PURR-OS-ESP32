@@ -84,6 +84,16 @@ files = ["purr_catrt_msg.c"]
 permissions = ["PURR_PERM_CONTACTS"]
 
 [[catcall]]
+name = "audio"
+files = ["purr_catrt_audio.c"]
+permissions = ["PURR_PERM_AUDIO"]
+
+[[catcall]]
+name = "mic"
+files = ["purr_catrt_audio.c"]
+permissions = ["PURR_PERM_MIC"]
+
+[[catcall]]
 name = "media"
 files = ["purr_catrt_media.c"]
 permissions = ["PURR_PERM_AUDIO"]

@@ -475,6 +475,46 @@ typedef struct {
 } purr_cc_media_t;
 
 
+/* ------------------------------------------------------------------ audio and mic
+ * Sound out of, and in through, the board's audio codec (a driver of class "audio": the Waveshare e-paper board's ES8311 today). Two catcalls, two permissions: `audio`
+ * plays sound and needs "audio"; `mic` records and needs "mic", which "audio" never implies. Both answer PURR_AUDIO_NODEVICE when the board has no such part or its driver is not
+ * loaded, so an app asks count() first. Sound is 16-bit signed, little-endian, in frames: one sample per channel, interleaved when there are two. One stream at a time, whichever way
+ * it goes: while one app plays or records, another is told PURR_AUDIO_BUSY. The stream ends when the app calls close, stops, or (the microphone only) leaves the front.
+ *
+ * audio.open(rate, channels) starts playback: rate 8000, 16000, 22050, 24000, 32000, 44100 or 48000, one or two channels (mono is played on both sides). write() takes whole frames and returns
+ * how many it took (it blocks until they are queued, or the timeout); a short count means the timeout hit. The user's volume is the system's: volume() only moves the codec's own level.
+ *
+ * mic.open(rate, gain_db) starts recording mono at that rate (gain 0 to 42 in steps of 6; 24 is a good start). read() returns mono frames, 0 if none arrived in time. Recording needs the app
+ * to be in front: open from the background answers PURR_AUDIO_BACKGROUND, and an app that leaves the front has its recording ended (the next read answers PURR_AUDIO_LOST). The shell shows a
+ * microphone indicator for as long as a recording is open. On a hardened device the permission is asked at every open and never saved (Permissions/SPEC.md). Needs a fast reader: the
+ * codec's buffer holds about 20 ms, so read in blocks of at least 480 frames at 24 kHz and keep up, or frames are lost. */
+#define PURR_AUDIO_OK          0
+#define PURR_AUDIO_BAD        -1
+#define PURR_AUDIO_BUSY       -2    /* another app holds the stream */
+#define PURR_AUDIO_DENIED     -3
+#define PURR_AUDIO_ASK        -4    /* the user is being asked: wait for PURR_APPEV_PERM, then open again */
+#define PURR_AUDIO_NODEVICE   -5
+#define PURR_AUDIO_BACKGROUND -6    /* the microphone is only for an app in front */
+#define PURR_AUDIO_LOST       -7    /* the stream was ended (the app left the front, or the driver went away): open again */
+
+typedef struct {
+    uint32_t version;                                                   /* 1 */
+    int  (*count)(void);                                                /* 1 when the board can play sound, else 0 */
+    int  (*open)(uint32_t rate_hz, int channels);                       /* PURR_AUDIO_* */
+    int  (*write)(const int16_t *pcm, uint32_t frames, uint32_t timeout_ms);   /* frames queued, or PURR_AUDIO_* */
+    void (*close)(void);
+    int  (*volume)(int percent);                                        /* 0 to 100 sets the codec's level; -1 only asks. Returns the level, or PURR_AUDIO_* */
+} purr_cc_audio_t;
+
+typedef struct {
+    uint32_t version;                                                   /* 1 */
+    int  (*count)(void);                                                /* 1 when the board has a microphone, else 0 */
+    int  (*open)(uint32_t rate_hz, int gain_db);                        /* PURR_AUDIO_* */
+    int  (*read)(int16_t *pcm, uint32_t frames, uint32_t timeout_ms);   /* mono frames, 0 if none in time, or PURR_AUDIO_* */
+    void (*close)(void);
+} purr_cc_mic_t;
+
+
 /* ---------------------------------------------------------------- radio */
 /* The LoRa radio, whatever chip is behind it (Messaging/SPEC.md section 4). One app holds the radio at a time (a lease); the others are told BUSY. Needs the "radio" permission: it answers
  * PURR_RADIO_ASK until the user decides. The modem settings are the app's own (a mesh service computes them for its network); the OS passes them to the driver, which clamps what the chip
