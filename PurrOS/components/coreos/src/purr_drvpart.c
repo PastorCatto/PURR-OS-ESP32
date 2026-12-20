@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "purr_util.h"
+#include "purr_abi.h"
 
 static int name_ok(const char *file)
 {
@@ -170,4 +171,45 @@ int purr_drvpart_image_slot(const uint8_t *image, uint32_t len, int slot, const 
         *cat_len = info.length;
     }
     return 0;
+}
+
+/* The identity of a driver .cat from its image header: its name and packed version. 0, or -1 when the header is not a PURR image header. */
+static int cat_ident(const uint8_t *cat, uint32_t len, char name[PURR_NAME_LEN + 1], uint32_t *ver)
+{
+    if (!cat || len < sizeof(purr_image_header_t)) {
+        return -1;
+    }
+    purr_image_header_t h;
+    memcpy(&h, cat, sizeof(h));
+    if (h.magic != PURR_IMAGE_MAGIC || h.image_type != PURR_IMG_MODULE) {
+        return -1;
+    }
+    memcpy(name, h.name, PURR_NAME_LEN);
+    name[PURR_NAME_LEN] = 0;
+    return purr_version_parse(h.version, strnlen(h.version, PURR_VERSION_LEN), ver) == 0 ? 0 : -1;
+}
+
+int purr_drvpart_plant_decision(const uint8_t *have, uint32_t have_len, int have_same, int have_blocked, const uint8_t *pack, uint32_t pack_len)
+{
+    char pn[PURR_NAME_LEN + 1], hn[PURR_NAME_LEN + 1];
+    uint32_t pv, hv;
+    if (cat_ident(pack, pack_len, pn, &pv) != 0) {
+        return PURR_PLANT_BADPACK;
+    }
+    if (have_len == 0) {
+        return PURR_PLANT_MISSING;
+    }
+    if (have_same) {
+        return PURR_PLANT_KEEP_SAME;
+    }
+    if (cat_ident(have, have_len, hn, &hv) != 0 || strcmp(hn, pn) != 0) {
+        return PURR_PLANT_DAMAGED;
+    }
+    if (have_blocked) {
+        return PURR_PLANT_BLOCKED;
+    }
+    if (hv > pv) {
+        return PURR_PLANT_KEEP_NEWER;
+    }
+    return hv < pv ? PURR_PLANT_OLDER : PURR_PLANT_TIE;
 }

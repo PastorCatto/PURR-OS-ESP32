@@ -4304,6 +4304,29 @@ static int temp_driver_wanted(const char *filename)
  * no check of the board's name here any more). */
 static int fs_file_is(const char *path, const uint8_t *want, uint32_t want_len);
 
+/* The first bytes of a file (at most cap): how many were read, 0 for a missing or empty file. */
+typedef struct { uint8_t *buf; uint32_t cap, got; } head_cap_t;
+static int head_cb(void *ctx, const void *data, uint32_t len)
+{
+    head_cap_t *h = ctx;
+    uint32_t n = len < h->cap - h->got ? len : h->cap - h->got;
+    memcpy(h->buf + h->got, data, n);
+    h->got += n;
+    return h->got >= h->cap ? 1 : 0;
+}
+
+static uint32_t fs_read_head(const char *path, uint8_t *buf, uint32_t cap)
+{
+    int is_dir = 0;
+    uint32_t size = 0;
+    if (purr_fs_stat(&s_fs, path, &is_dir, &size) != 0 || is_dir || size == 0) {
+        return 0;
+    }
+    head_cap_t h = {buf, cap, 0};
+    purr_fs_read(&s_fs, path, head_cb, &h);
+    return h.got;
+}
+
 typedef struct {
     purr_cli_t *cli;
     int only_if_missing;
@@ -4315,8 +4338,22 @@ static int plant_slot_cb(void *vctx, const char *file, const uint8_t *cat, uint3
     plant_drv_t *c = vctx;
     char path[64];
     snprintf(path, sizeof(path), "%s/%s", PURR_DRIVERS_DIR, file);
-    if (c->only_if_missing && fs_file_is(path, cat, len)) {
-        return 0;
+    if (c->only_if_missing) {
+        /* the automatic planting at boot: the pack is the default, a NEWER driver already in /boot/drivers wins (plan1.md D25). The explicit command (only_if_missing 0)
+         * always writes the pack's, which is how a device is reset to the pack. */
+        uint8_t head[sizeof(purr_image_header_t)];
+        uint32_t have_len = fs_read_head(path, head, sizeof(head));
+        int why = purr_drvpart_plant_decision(head, have_len, have_len ? fs_file_is(path, cat, len) : 0, 0, cat, len);
+        if (why < 0) {
+            if (why == PURR_PLANT_KEEP_NEWER) {
+                purr_cli_printf(c->cli, "kept %s (newer than the pack's)\n", path);
+            }
+            return 0;
+        }
+        if (why == PURR_PLANT_BADPACK) {
+            purr_cli_printf(c->cli, "pack driver %s has a bad header, not planted\n", file);
+            return 0;
+        }
     }
     int e = purr_fs_write(&s_fs, path, cat, len);
     if (e < 0) {

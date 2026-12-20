@@ -212,7 +212,7 @@ static void reconnect_task(void *arg)
         }
         purr_wifi_seen_t ws[16];
         for (int i = 0; i < n; i++) {
-            snprintf(ws[i].ssid, sizeof(ws[i].ssid), "%s", seen[i].ssid);
+            snprintf(ws[i].ssid, sizeof(ws[i].ssid), "%.*s", (int)sizeof(ws[i].ssid) - 1, seen[i].ssid);
             ws[i].rssi = seen[i].rssi;
         }
         int idx = purr_wifi_pick(&s_saved, ws, n);

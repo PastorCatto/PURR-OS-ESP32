@@ -76,8 +76,11 @@ pointers the kernel hands to its entry function: `purr_driver_bus_table_t`
 - **After a bump, every essential driver must be rebuilt and re-signed, and the `drivers` partition written again** (section 4a: no blob is compiled into the kernel any more except
   the W5500's, `s_w5500_driver_module`, and a test blob, `s_hello_driver_module`). `tools/release/make_drivers_partition.py` or the SDK build does it: it builds with `purrstrap modules
   build --kind driver`, signs with the developer key, and packs the slots.
-- **Planting replaces a differing file.** Driver files in `/boot/drivers` come only from the
-  firmware, so on boot a file whose contents differ from the baked-in blob is replaced. (Files in
+- **Planting: the pack is the default, a newer driver wins (1.3, plan1.md D25).** The automatic planting at boot compares the version in the image header of the pack's driver
+  with the file already in `/boot/drivers` (`purr_drvpart_plant_decision`, host-tested): a missing, older, same-version-but-different, damaged or blocked file is replaced by
+  the pack's driver; a file with a HIGHER version is kept ("kept <path> (newer than the pack's)" in the log). Signature, key, floor and ABI range are checked when the driver
+  loads, and a driver that fails there is quarantined, so the next planting takes the pack's. The explicit `plantmodules` command always writes the pack's driver (it resets a
+  device to the pack). Before 1.3 any differing file was replaced, so a downloaded newer driver was overwritten at the next start. (Files in
   `/system` and `/kernelmods` keep the older rule: planted only if missing.)
 
 ### 4.2 Driver versions, the ABI range, the discovered profile (added 2026-10-28)

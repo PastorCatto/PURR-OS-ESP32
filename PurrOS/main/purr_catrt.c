@@ -7,6 +7,7 @@
  */
 #include "esp_attr.h"
 #include "purr_catrt.h"
+#include "purr_compat.h"
 #include "purr_userptr.h"
 #include "purr_battery.h"
 
@@ -464,23 +465,15 @@ static int host_load(void *ctx, const char *name, purr_rt_app_t *out)
         return lr != 0 ? lr : -1;               /* PURR_RT_HOST_UNTRUSTED passes through */
     }
     memset(d, 0, sizeof(*d));
-    d->t3 = NULL;
-    if (t1->abi_version == PURR_APP_ABI_VERSION_3) {
-        d->t3 = (const purr_app_table3_t *)t1;
-        d->t2 = d->t3->base;                    /* the v2 part of it: the lifecycle goes on as for any v2 app */
-    } else if (t1->abi_version == PURR_APP_ABI_VERSION_2) {
-        d->t2 = *(const purr_app_table2_t *)t1;
-    } else if (t1->abi_version == PURR_APP_ABI_VERSION) {
-        /* A v1 app: create and destroy only, run to completion on its own task. */
-        d->t2.base = *t1;
-        d->t2.kind = PURR_APP_KIND_COMMAND_LINE;
-        d->t2.memory_needed = 16384;
-    } else {
+    purr_compat_app_t ca;
+    if (purr_compat_app(t1, &ca) != 0) {         /* the one place that knows the older app ABIs (purr_compat.h) */
         if (s_plat->unload) {
             s_plat->unload(handle);
         }
         return -1;
     }
+    d->t3 = ca.t3;
+    d->t2 = ca.t2;
     d->in_use = 1;
     d->handle = handle;
     snprintf(d->name, sizeof(d->name), "%s", name);
@@ -1355,6 +1348,7 @@ static const void *catcall_get(const char *name, uint32_t min_version)
     if (name == NULL) {
         return NULL;
     }
+    purr_compat_note_catcall(name, min_version);       /* which catcall versions apps still ask for (a removal is decided from this) */
     if (strcmp(name, "console") == 0 && min_version <= s_cc_console.version) {
         return &s_cc_console;
     }

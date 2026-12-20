@@ -88,7 +88,7 @@ int purr_repo_dev_discover(purr_repo_server_t *out, int max, int wait_ms)
     purr_lan_server_t found[4];
     int n = purr_lan_discover(found, max < 4 ? max : 4, wait_ms);     /* probes, and listens for announcements */
     for (int i = 0; i < n; i++) {
-        snprintf(out[i].base, sizeof(out[i].base), "%s", found[i].base);
+        snprintf(out[i].base, sizeof(out[i].base), "%.*s", (int)sizeof(out[i].base) - 1, found[i].base);
         snprintf(out[i].name, sizeof(out[i].name), "%s", found[i].name);
         snprintf(out[i].id, sizeof(out[i].id), "%s", found[i].id);
     }

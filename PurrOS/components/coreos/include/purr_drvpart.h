@@ -77,6 +77,21 @@ int purr_drvpart_check_image(const uint8_t *image, uint32_t len);
  * 0, or PURR_DRVPART_EMPTY / PURR_DRVPART_DAMAGED. `*cat` points into `image`. */
 int purr_drvpart_image_slot(const uint8_t *image, uint32_t len, int slot, const char **file, const uint8_t **cat, uint32_t *cat_len);
 
+/* Planting rule (plan1.md D25, owner 2026-12-20: "a newer driver wins over the pack"). Whether to write the pack's driver over the file already in /boot/drivers.
+ * `have` is the start of that file (at least the 173-byte image header; have_len 0 = no file), `pack` the .cat from the slot. The decision looks at the image headers only;
+ * the signature, the key, the version floor and the ABI range are checked when the driver loads, and a driver that fails there is quarantined, which makes the next planting
+ * take the pack's. `have_blocked`: the driver index marks that version `blocked=yes` (0 when unknown). `have_same`: the caller already knows the bytes are identical.
+ * Returns PURR_PLANT_KEEP_* (leave the file) or PURR_PLANT_* (write the pack's). */
+#define PURR_PLANT_MISSING   1    /* no file */
+#define PURR_PLANT_OLDER     2    /* the file's version is lower */
+#define PURR_PLANT_TIE       3    /* same version, different bytes: the pack wins a tie */
+#define PURR_PLANT_DAMAGED   4    /* the file's header is not a PURR image, or it names another driver */
+#define PURR_PLANT_BLOCKED   5    /* the file's version is blocked */
+#define PURR_PLANT_BADPACK   6    /* the pack's own header is wrong: never write it (the caller keeps what it has) */
+#define PURR_PLANT_KEEP_SAME   (-1)   /* identical: nothing to write */
+#define PURR_PLANT_KEEP_NEWER  (-2)   /* the file is newer than the pack's */
+int purr_drvpart_plant_decision(const uint8_t *have, uint32_t have_len, int have_same, int have_blocked, const uint8_t *pack, uint32_t pack_len);
+
 #ifdef __cplusplus
 }
 #endif

@@ -264,7 +264,7 @@ int purr_recovery_emergency(void)
         }
         if (purr_recovery_verify(found[i].base, msg, sizeof(msg)) == 0) {
             ESP_LOGW(TAG, "emergency mode: using \"%s\" at %s", found[i].name, found[i].base);
-            snprintf(s_base, sizeof(s_base), "%s", found[i].base);          /* for this recovery only: never remembered */
+            snprintf(s_base, sizeof(s_base), "%.*s", (int)sizeof(s_base) - 1, found[i].base);          /* for this recovery only: never remembered */
             snprintf(s_name, sizeof(s_name), "%s", found[i].name);
             s_relay = strncmp(found[i].id, "relay-", 6) == 0;
             return 0;

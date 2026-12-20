@@ -4,6 +4,7 @@
 
 #include "purr_drvpart.h"
 #include "purr_util.h"
+#include "purr_abi.h"
 #include "testkit.h"
 
 static uint8_t s_part[PURR_DRVPART_SIZE];
@@ -210,8 +211,53 @@ static void test_a_release_image_is_checked_before_it_is_written(void)
     CHECK_EQ(purr_drvpart_image_slot(img, 2 * PURR_DRVPART_SLOT_SIZE, 3, &file, &c, &n), PURR_DRVPART_EMPTY);     /* past the end of a short image */
 }
 
+
+/* the planting rule: a newer file in /boot/drivers wins over the pack's driver */
+static void mk_cat(uint8_t *out, uint32_t *len, const char *name, const char *ver, int salt)
+{
+    purr_image_header_t h;
+    memset(&h, 0, sizeof(h));
+    h.magic = PURR_IMAGE_MAGIC;
+    h.image_type = PURR_IMG_MODULE;
+    strncpy(h.name, name, PURR_NAME_LEN);
+    strncpy(h.version, ver, PURR_VERSION_LEN - 1);
+    memcpy(out, &h, sizeof(h));
+    out[sizeof(h)] = (uint8_t)salt;                  /* a payload byte, so two files with one version differ */
+    *len = sizeof(h) + 1;
+}
+
+static void test_plant_decision(void)
+{
+    uint8_t pack[300], have[300];
+    uint32_t pl, hl;
+    mk_cat(pack, &pl, "gt911", "1.2.0", 0);
+    CHECK_EQ(purr_drvpart_plant_decision(NULL, 0, 0, 0, pack, pl), PURR_PLANT_MISSING);
+    CHECK_EQ(purr_drvpart_plant_decision(pack, pl, 1, 0, pack, pl), PURR_PLANT_KEEP_SAME);
+    mk_cat(have, &hl, "gt911", "1.3.0", 1);
+    CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 0, pack, pl), PURR_PLANT_KEEP_NEWER);      /* a newer download stays */
+    mk_cat(have, &hl, "gt911", "1.1.9", 1);
+    CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 0, pack, pl), PURR_PLANT_OLDER);
+    mk_cat(have, &hl, "gt911", "1.2.0", 1);
+    CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 0, pack, pl), PURR_PLANT_TIE);             /* same version, other bytes: the pack */
+    mk_cat(have, &hl, "gt911", "1.3.0", 1);
+    CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 1, pack, pl), PURR_PLANT_BLOCKED);          /* a blocked version never stays */
+    mk_cat(have, &hl, "st7789", "9.0.0", 1);
+    CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 0, pack, pl), PURR_PLANT_DAMAGED);          /* another driver under this file name */
+    CHECK_EQ(purr_drvpart_plant_decision(have, 20, 0, 0, pack, pl), PURR_PLANT_DAMAGED);          /* truncated header */
+    memset(have, 0, sizeof(have));
+    CHECK_EQ(purr_drvpart_plant_decision(have, 200, 0, 0, pack, pl), PURR_PLANT_DAMAGED);         /* not an image */
+    mk_cat(have, &hl, "gt911", "1.3.0", 1);
+    CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 0, pack, 10), PURR_PLANT_BADPACK);           /* a bad pack is never written */
+    mk_cat(pack, &pl, "gt911", "x.y", 0);
+    CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 0, pack, pl), PURR_PLANT_BADPACK);
+    mk_cat(pack, &pl, "gt911", "1.2.0-dp10", 0);                                                   /* a suffix does not count */
+    mk_cat(have, &hl, "gt911", "1.2.0", 1);
+    CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 0, pack, pl), PURR_PLANT_TIE);
+}
+
 int main(void)
 {
+    test_plant_decision();
     test_a_release_image_is_checked_before_it_is_written();
     test_sizes();
     test_blank_partition_is_empty();
