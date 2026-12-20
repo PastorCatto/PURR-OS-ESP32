@@ -107,6 +107,8 @@ It listens on all interfaces. The emulated device reaches the computer at `10.0.
 
 ## Flash and debug a T-Deck Plus
 
+**The easy way, for a signed release:** `python3 tools/flash/purr_flash.py <board folder of a signed release>` (after `. ~/esp/esp-idf-v5.3.5/export.sh`). It finds the USB port, checks every file against `recovery.manifest`, cuts the slot images, shows the plan, asks once, and writes the boot package, KittenOS, kernel and loader slots. It never touches the bootloader, partition table, `purrcfg`, `nvs`, `root` or `drivers`, so a device keeps its owner, apps and trust state. `--only kernel` writes one slot, `--dry-run` writes nothing. A blank device still needs the whole-image route (`tools/hw/make_hw_image.sh`). Boards: T-Deck Plus and Waveshare 1.54.
+
 1. The device appears as a USB serial/JTAG port (`/dev/cu.usbmodem*`). **Opening the port resets the board.** A serial capture therefore reboots the device, and whoever is using it must sign in again (about 15 seconds after boot).
 2. A full erase and flash is done with `esptool` only when asked. Write the bootloader at `0x0`, the table at `0xA000`, then the signed slots at their offsets. In zsh put `esptool` in a function, not a variable.
 3. **Bootloader over the air is off** (`PURR_BOOTLOADER_OTA 0`): erasing flash at `0x0` aborted and left the board in a boot loop with a black display. A new bootloader reaches a device by a cable flash. How to bring it back is in [plan3.md](../plan3.md).
