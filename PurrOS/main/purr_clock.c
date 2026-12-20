@@ -54,7 +54,7 @@ static void save_time(void)
         return;
     }
     char t[24];
-    int n = snprintf(t, sizeof(t), "%lld\n", (long long)now);
+    int n = snprintf(t, sizeof(t), "%ld\n", (long)now);
     purr_fs_mkdir(fs, "/etc");
     if (purr_fs_write(fs, SAVED_PATH, t, (uint32_t)n) >= 0) {
         s_last_saved = now;
@@ -75,7 +75,7 @@ static void restore_time(void)
     if (v > 1700000000LL) {                      /* a plausible date; the network replaces it when there is one */
         struct timeval tv = {.tv_sec = (time_t)v, .tv_usec = 0};
         settimeofday(&tv, NULL);
-        ESP_LOGI(TAG, "no network time yet: using the last known time (%lld)", v);
+        ESP_LOGI(TAG, "no network time yet: using the last known time (%ld)", (long)v);
     }
 }
 

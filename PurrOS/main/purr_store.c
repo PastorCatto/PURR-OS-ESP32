@@ -551,7 +551,7 @@ static void rebuild_items(void)
         return;
     }
     repos_load();
-    static purr_app_registry_t reg;
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;
     memset(&reg, 0, sizeof(reg));
     if (user_name()[0] != '\0') {
         purr_apps_scan_current_user(&reg);

@@ -101,8 +101,8 @@ static esp_err_t fetch_into_inline(const char *url, uint8_t *buf, size_t cap, si
         return e;
     }
     if (content_length > 0 && (size_t)content_length > cap) {
-        ESP_LOGW(TAG, "%s: %lld bytes, more than the %u byte buffer", url,
-                 (long long)content_length, (unsigned)cap);
+        ESP_LOGW(TAG, "%s: %ld bytes, more than the %u byte buffer", url,
+                 (long)content_length, (unsigned)cap);
         close_client(client);
         return ESP_ERR_NO_MEM;
     }

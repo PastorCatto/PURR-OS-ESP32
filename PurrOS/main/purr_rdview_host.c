@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -37,7 +38,7 @@ static int h_apps(void *ctx, char *out, size_t cap)
         memcpy(out + n, si.name, l + 1);
         n += l;
     }
-    static purr_app_registry_t reg;
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;
     memset(&reg, 0, sizeof(reg));
     purr_apps_scan_current_user(&reg);
     for (int i = 0; i < reg.count; i++) {

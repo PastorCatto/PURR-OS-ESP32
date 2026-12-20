@@ -7,6 +7,7 @@
 #include <sys/select.h>
 #include <unistd.h>
 
+#include "esp_attr.h"
 #include "purr_io.h"
 #include "purr_brand.h"
 #include "esp_cache.h"
@@ -764,7 +765,7 @@ int purr_apps_install(const char *file_or_url, char *msg, size_t cap)
         snprintf(msg, cap, "out of memory");
         return -1;
     }
-    static purr_app_registry_t reg;                 /* ~1.6 KB: not for a small task stack */
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;                 /* ~1.6 KB: not for a small task stack */
     purr_cfg_t cfg;
     purr_appmgr_env_t env = apps_env(&cfg);
     if (purr_security_unsigned_apps_allowed()) {
@@ -855,7 +856,7 @@ int purr_devapps_install_url(const char *url, const purr_repo_app_t *app, char *
     ensure_devapps_root();
     char root[64];
     user_devapps_root(root, sizeof(root), purr_login_current()->name);
-    static purr_app_registry_t reg;                 /* ~1.6 KB: not for a small task stack */
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;                 /* ~1.6 KB: not for a small task stack */
     purr_cfg_t cfg;
     purr_appmgr_env_t env = apps_env(&cfg);
     apps_scan(root, &env, &reg);   /* before the download reuses the buffer */
@@ -905,7 +906,7 @@ int purr_apps_install_vouched(const uint8_t *data, size_t len, const char *name,
         snprintf(msg, cap, "out of memory");
         return -1;
     }
-    static purr_app_registry_t reg;
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;
     purr_cfg_t cfg;
     purr_appmgr_env_t env = apps_env(&cfg);
     apps_scan(root, &env, &reg);    /* before the package is copied over the buffer */
@@ -972,7 +973,7 @@ int purr_preload_plant_files(const char *user, const char *const *files, int n, 
     }
     purr_cfg_t cfg;
     purr_appmgr_env_t env = apps_env(&cfg);
-    static purr_app_registry_t reg;
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;
     for (int i = 0; i < n; i++) {
         apps_scan(root, &env, &reg);                /* as it is now: each install changes it */
         purr_app_result_t r = purr_preload_plant(&s_appmgr_fs, PURR_PRELOAD_DIR, files[i], root, &env, &cfg, &reg, scratch, APP_SCRATCH_CAP);

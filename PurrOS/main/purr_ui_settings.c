@@ -27,6 +27,7 @@
 #include <strings.h>
 #include <time.h>
 
+#include "esp_attr.h"
 #include "purr_brand.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
@@ -1214,8 +1215,8 @@ static void page_personal(void)
 
 /* ---------------------------------------------------------------- Apps (the app manager) */
 
-static purr_app_registry_t s_reg;
-static char s_runq[1600];               /* the runtime's list of running apps */
+static EXT_RAM_BSS_ATTR purr_app_registry_t s_reg;
+static EXT_RAM_BSS_ATTR char s_runq[1600];               /* the runtime's list of running apps */
 static lv_obj_t *s_app_list, *s_app_src;
 
 static int is_running(const char *name)

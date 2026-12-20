@@ -21,6 +21,7 @@
  */
 /* the shared shell interface this file implements gets its own names (purr_shell_names.h): purr_shell.c defines the real ones */
 #define PURR_SHELL_IMPL_ANDROID
+#include "esp_attr.h"
 #include "purr_shell_names.h"
 #include "purr_holo.h"
 
@@ -97,7 +98,7 @@ static int rows(void) { int r = (pages_h() - purr_ui_dp(10)) / cell_h(); return 
 /* The shell's Settings, then the installed apps that verify (an unsigned app is never listed, so it can never be started from here either). */
 static void load_apps(void)
 {
-    static purr_app_registry_t reg;                     /* ~1.6 KB: not for the UI task's stack */
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;                     /* ~1.6 KB: not for the UI task's stack */
     s_napps = 0;
     app_t *d = &s_apps[s_napps++];
     memset(d, 0, sizeof(*d));

@@ -48,8 +48,8 @@ static purr_repo_server_t s_server;              /* the one in use */
 static int s_have_server;
 static EXT_RAM_BSS_ATTR purr_repo_index_t s_idx;                  /* its apps */
 static int s_idx_ok;
-static purr_app_registry_t s_reg;                /* what is in devapps */
-static char s_runq[1600];
+static EXT_RAM_BSS_ATTR purr_app_registry_t s_reg;                /* what is in devapps */
+static EXT_RAM_BSS_ATTR char s_runq[1600];
 static purr_repo_server_t s_found[MAX_FOUND];
 static int s_nfound;
 static purr_repo_server_t s_pending;             /* a server waiting for the owner to trust it */
