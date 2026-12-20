@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "esp_partition.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
 #if CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC
 #include "bootloader_common.h"
@@ -17,9 +19,34 @@
 extern const purr_key_t purr_default_keys[];
 extern const size_t purr_default_keys_count;
 
+/* The trust of one config, remembered. purr_trust_eval checks the config's signature against every boot key in turn, and a key that did not sign it costs a whole
+ * P-256 check (about 280 ms) every time, because only a good check is kept by the verify cache. Every module, driver and app load asks for the trust, so a start with
+ * a dozen files paid several seconds for answers that cannot change. The answer is a pure function of the config's bytes (the default keys are constants), so it is
+ * kept together with the exact bytes it was computed from and used only when the config read now is byte for byte the same: any change of the config, by anyone,
+ * is a different byte string and is evaluated in full. Nothing about it is trusted from flash; it lives in RAM for this start. */
+static portMUX_TYPE s_trust_mux = portMUX_INITIALIZER_UNLOCKED;
+static purr_cfg_t s_trust_raw;
+static purr_trust_t s_trust_val;
+static int s_trust_have;
+
 void os_trust(const purr_cfg_t *raw, purr_trust_t *t)
 {
+    int hit = 0;
+    taskENTER_CRITICAL(&s_trust_mux);
+    if (s_trust_have && memcmp(&s_trust_raw, raw, sizeof(*raw)) == 0) {
+        *t = s_trust_val;
+        hit = 1;
+    }
+    taskEXIT_CRITICAL(&s_trust_mux);
+    if (hit) {
+        return;
+    }
     purr_trust_eval(raw, purr_default_keys, purr_default_keys_count, &purr_crypto_mbedtls, t);
+    taskENTER_CRITICAL(&s_trust_mux);
+    s_trust_raw = *raw;
+    s_trust_val = *t;
+    s_trust_have = 1;
+    taskEXIT_CRITICAL(&s_trust_mux);
 }
 
 void os_cfg_view(const purr_cfg_t *raw, purr_cfg_t *view)

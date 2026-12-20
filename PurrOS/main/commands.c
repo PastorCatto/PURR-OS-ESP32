@@ -4305,6 +4305,9 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
                                                     uint8_t **out_databuf, void **out_exec_ptr,
                                                     uint32_t *out_entry_offset)
 {
+#if CONFIG_PURR_TEST_DEBUG
+    int64_t prof_t0 = esp_timer_get_time();
+#endif
     purr_cfg_t cfg;
     purr_flash_t fl;
     if (purr_cfgstore_open(&fl) != 0 || purr_cfg_load(&fl, &cfg, NULL) < 0) {
@@ -4314,10 +4317,16 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     os_cfg_view(&cfg, &view);
     purr_keybag_t bag;
     purr_keybag_build(&bag, purr_default_keys, purr_default_keys_count, &view);
+#if CONFIG_PURR_TEST_DEBUG
+    int64_t prof_t1 = esp_timer_get_time();
+#endif
     purr_verify_env_t env = {.chip_id = NET_INSTALL_CHIP, .bag = &bag, .crypto = &purr_crypto_mbedtls};
     purr_mem_read_ctx_t mrc = {rb, len};
     purr_image_header_t hdr;
     purr_verify_result_t vr = purr_image_verify(&env, purr_mem_read, &mrc, len, &hdr);
+#if CONFIG_PURR_TEST_DEBUG
+    int64_t prof_t2 = esp_timer_get_time();
+#endif
     /* Developer mode, with "allow unsigned apps" switched on, lets an APP through that has no trusted
      * signature (never a module, driver or kernel mod, and never a revoked key). The verifier stops at the
      * key lookup, before it has looked at the payload, so its hash is checked here: an unsigned app is
@@ -4588,6 +4597,10 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
         s_shell_pack = sh.pack_size != 0 ? databuf + sh.pack_offset : NULL;     /* readable through the data alias, and it stays: a shell is never unloaded */
         s_shell_pack_size = sh.pack_size;
     }
+#endif
+#if CONFIG_PURR_TEST_DEBUG
+    ESP_LOGI("loadprof", "%s: cfg+keybag %ld us, verify %ld us, rest %ld us (%u bytes)", path, (long)(prof_t1 - prof_t0), (long)(prof_t2 - prof_t1),
+             (long)(esp_timer_get_time() - prof_t2), (unsigned)len);
 #endif
     *out_databuf = databuf;
     *out_exec_ptr = exec_ptr;
@@ -5694,6 +5707,7 @@ static void late_drivers_task(void *arg)
     load_drivers_from(&cli, PURR_DRIVERS_DIR);
     HEAP_STEP("after the late drivers");
     s_drv_mode = 0;
+    purr_verify_cache_commit();                         /* what the late drivers proved is remembered too: without this each of them cost a full check (about 290 ms) at every start */
     purr_hwsetup_boot(&cli);                            /* bind the devices whose drivers have just arrived */
     HEAP_STEP("after the hardware setup");
 #if defined(PURR_EMBED_MESHTASTIC) && CONFIG_PURR_BOARD_COLOR_LCD     /* a node does not install it: the loadable app (54 KB of code, a 60 KB install buffer) does not fit its memory; it is built into the node's firmware (plan9.md) */
