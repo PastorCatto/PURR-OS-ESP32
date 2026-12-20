@@ -8,34 +8,24 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_private/freertos_debug.h"                 /* TaskSnapshot_t, uxTaskGetSnapshotAll */
 
-#define SIZE_CACHE 48
-
-/* heap_caps_get_allocated_size() asserts on an address that is in no heap (a task's static stack), so the address is checked first, and the answer is kept: a
- * stack never changes size, and the check walks the heap. */
-static struct {
-    const void *base;
-    uint32_t size;
-} s_sizes[SIZE_CACHE];
-static int s_nsizes;
-
-static uint32_t stack_bytes(const void *base)
+/* A task's stack size. The first version asked the heap (heap_caps_get_allocated_size) about each stack's base address; the heap asserts, and the device aborts, when that block is
+ * free, and a one-shot task (about twenty of them come and go) can end and have its stack freed between the task list being read and the question being asked. The size now comes
+ * from the scheduler's own snapshot (the same call the core dump uses): it reads the task's control block and never touches the heap, so a task that ends in between gives a
+ * wrong number for one refresh and nothing worse. */
+static uint32_t snap_stack(const TaskSnapshot_t *snap, UBaseType_t nsnap, TaskHandle_t h, const void *base)
 {
-    for (int i = 0; i < s_nsizes; i++) {
-        if (s_sizes[i].base == base) {
-            return s_sizes[i].size;
+    for (UBaseType_t i = 0; i < nsnap; i++) {
+        if ((TaskHandle_t)snap[i].pxTCB == h) {
+            uintptr_t end = (uintptr_t)snap[i].pxEndOfStack, lo = (uintptr_t)base;
+            if (end > lo && end - lo < (1u << 20)) {
+                return (uint32_t)(end - lo + 1u);
+            }
+            return 0;
         }
     }
-    uint32_t size = 0;
-    if (heap_caps_check_integrity_addr((intptr_t)base, false)) {
-        size = (uint32_t)heap_caps_get_allocated_size((void *)base);
-    }
-    if (s_nsizes < SIZE_CACHE) {
-        s_sizes[s_nsizes].base = base;
-        s_sizes[s_nsizes].size = size;
-        s_nsizes++;
-    }
-    return size;
+    return 0;
 }
 
 int purr_systasks(purr_systask_t *out, int max)
@@ -45,13 +35,15 @@ int purr_systasks(purr_systask_t *out, int max)
     if (st == NULL) {
         return 0;
     }
-    UBaseType_t n = uxTaskGetSystemState(st, cap, NULL);
+    TaskSnapshot_t *snap = heap_caps_malloc(cap * sizeof(*snap), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    UBaseType_t n = uxTaskGetSystemState(st, cap, NULL), tcb_size = 0;
+    UBaseType_t nsnap = snap != NULL ? uxTaskGetSnapshotAll(snap, cap, &tcb_size) : 0;
     int k = 0;
     for (UBaseType_t i = 0; i < n; i++) {
         purr_systask_t t;
         memset(&t, 0, sizeof(t));
         strncpy(t.name, st[i].pcTaskName, sizeof(t.name) - 1);
-        t.stack = stack_bytes(st[i].pxStackBase);
+        t.stack = snap_stack(snap, nsnap, st[i].xHandle, st[i].pxStackBase);
         t.spare = (uint32_t)st[i].usStackHighWaterMark * sizeof(StackType_t);
         t.blocked = st[i].eCurrentState == eBlocked || st[i].eCurrentState == eSuspended;
         t.internal = esp_ptr_internal(st[i].pxStackBase) ? 1 : 0;
@@ -69,6 +61,7 @@ int purr_systasks(purr_systask_t *out, int max)
             }
         }
     }
+    free(snap);
     free(st);
     return k;
 }
@@ -82,13 +75,16 @@ void purr_systasks_totals(uint32_t *stacks, uint32_t *spare, uint32_t *heap_tota
     if (st == NULL) {
         return;
     }
-    UBaseType_t n = uxTaskGetSystemState(st, cap, NULL);
+    TaskSnapshot_t *snap = heap_caps_malloc(cap * sizeof(*snap), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    UBaseType_t n = uxTaskGetSystemState(st, cap, NULL), tcb_size = 0;
+    UBaseType_t nsnap = snap != NULL ? uxTaskGetSnapshotAll(snap, cap, &tcb_size) : 0;
     for (UBaseType_t i = 0; i < n; i++) {
         if (esp_ptr_internal(st[i].pxStackBase)) {
-            *stacks += stack_bytes(st[i].pxStackBase);
+            *stacks += snap_stack(snap, nsnap, st[i].xHandle, st[i].pxStackBase);
             *spare += (uint32_t)st[i].usStackHighWaterMark * sizeof(StackType_t);
         }
     }
+    free(snap);
     free(st);
 }
 

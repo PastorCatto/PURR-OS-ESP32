@@ -347,7 +347,8 @@ static void update_summary(int apps, lv_obj_t *dst)
     if (dst == NULL) {
         return;
     }
-    char fast[16], big[16], low[16], main_mem[16], stk[16], spr[16], oth[16], line[320];
+    static char line[320];                                         /* off the UI task's stack */
+    char fast[16], big[16], low[16], main_mem[16], stk[16], spr[16], oth[16];
     uint32_t f, b, l, stacks, spare, total;
     purr_systasks_fast_ram(&f, &b, &l);
     purr_systasks_totals(&stacks, &spare, &total);
@@ -365,7 +366,7 @@ static void update_summary(int apps, lv_obj_t *dst)
 
 static void rebuild(void)
 {
-    purr_catrt_task_t all[PURR_RT_MAX_APPS], t[PURR_RT_MAX_APPS];
+    static purr_catrt_task_t all[PURR_RT_MAX_APPS], t[PURR_RT_MAX_APPS];   /* static: the UI task's stack is the scarce one (about 3 KB spare), and this runs on it only */
     int n = purr_catrt_tasks(all, PURR_RT_MAX_APPS);
     int k = 0;                                                      /* in front first, then the rest, services last */
     for (int pass = 0; pass < 3; pass++) {
@@ -377,7 +378,7 @@ static void rebuild(void)
         }
     }
     int apps = k;
-    purr_systask_t sys[MAX_SYS];
+    static purr_systask_t sys[MAX_SYS];
     int ns = purr_systasks(sys, MAX_SYS);
 
     uint32_t sig = 2166136261u;                                     /* the list only redraws when it would look different, so a scroll is not reset */
