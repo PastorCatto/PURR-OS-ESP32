@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_now.h"
 #include "esp_random.h"
@@ -34,7 +35,7 @@ typedef struct {
     uint8_t d[250];
 } rframe_t;
 
-static rframe_t s_rq[RQ_N];
+static EXT_RAM_BSS_ATTR rframe_t s_rq[RQ_N];                   /* 6 KB: bulk memory, so PSRAM where there is any (plan1.md D23 class BULK) */
 static volatile unsigned s_rq_r, s_rq_w;
 static portMUX_TYPE s_rq_mux = portMUX_INITIALIZER_UNLOCKED;
 static int s_radio_state;                       /* 0 not tried, 1 running, -1 not available */

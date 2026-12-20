@@ -19,6 +19,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #if CONFIG_PURR_BOARD_COLOR_LCD
 #include "lvgl.h"
@@ -217,7 +218,7 @@ static void repos_load(void)
 {
     lock();
     if (!s_repos_loaded && purr_fs_mounted(fs())) {
-        static uint8_t buf[PURR_REPOS_MAX * 480 + 128];
+        static EXT_RAM_BSS_ATTR uint8_t buf[PURR_REPOS_MAX * 480 + 128];
         uint32_t n = 0;
         memset(&s_repos, 0, sizeof(s_repos));
         if (read_file(REPOS_PATH, buf, sizeof(buf), &n) >= 0) {
@@ -230,7 +231,7 @@ static void repos_load(void)
 
 static int repos_save(void)
 {
-    static char buf[PURR_REPOS_MAX * 480 + 128];
+    static EXT_RAM_BSS_ATTR char buf[PURR_REPOS_MAX * 480 + 128];
     int n = purr_repos_format(&s_repos, buf, sizeof(buf));
     if (n < 0) {
         return -1;
@@ -1702,7 +1703,7 @@ void purr_store_mark_vouched(purr_app_registry_t *reg, const char *apps_root)
 
 static void ensure_exec_once(const char *app)
 {
-    static uint8_t buf[4300];
+    static EXT_RAM_BSS_ATTR uint8_t buf[4300];
     uint32_t n = 0;
     if (read_file("/etc/apps.conf", buf, sizeof(buf) - 64, &n) < 0) {
         n = 0;
@@ -1720,7 +1721,7 @@ static void ensure_exec_once(const char *app)
 /* Whether the companion is listed to start after sign-in (the line ensure_exec_once adds). */
 static int companion_listed(void)
 {
-    static uint8_t buf[4300];
+    static EXT_RAM_BSS_ATTR uint8_t buf[4300];
     uint32_t n = 0;
     if (read_file("/etc/apps.conf", buf, sizeof(buf) - 1, &n) < 0) {
         return 0;
@@ -1738,7 +1739,7 @@ static int companion_listed(void)
 
 static void remove_exec_once(const char *app)
 {
-    static uint8_t in[4300], out[4300];
+    static EXT_RAM_BSS_ATTR uint8_t in[4300], out[4300];
     uint32_t n = 0;
     if (read_file("/etc/apps.conf", in, sizeof(in) - 1, &n) < 0) {
         return;

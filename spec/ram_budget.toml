@@ -1,0 +1,27 @@
+# Internal-RAM budget per object file (data + bss in fast RAM), checked by tools/ram_budget.py against a board's link map.
+# plan6.md "Internal RAM audit" and plan1.md D23 (every large buffer is a small window, or lives in bulk memory). Values are bytes.
+# A new object over the default, or an object that grows past its own limit, fails the check; raise a limit here only with a reason.
+
+default_per_object = 10240
+
+# Objects allowed above the default, with the reason (measured 2026-12-19 on the T-Deck Plus build, after the first RAM slice).
+[objects]
+"libmain.a:purr_catrt_msg.c.obj" = 9600      # the message-service table (s_svc, 8,880)
+"libmain.a:commands.c.obj"       = 9600
+"libmain.a:purr_ui_settings.c.obj" = 9400
+"libmain.a:purr_rdview_host.c.obj" = 8700
+
+# Whole-image ceilings (static data + bss + IRAM code, as esp_idf_size prints "Used stat D/IRAM"), per board directory name.
+[boards.tdeck_plus]
+static_dram_iram_max = 202000
+[boards.waveshare154]
+static_dram_iram_max = 208000
+[boards.heltec_v3]
+static_dram_iram_max = 207000
+
+# Tier B (no PSRAM): the bulk buffers stay in fast RAM here until the streaming work of 1.3 (plan1.md D23 item 6) shrinks them.
+[boards.heltec_v3.objects]
+"libmain.a:purr_store.c.obj" = 28200
+"libmain.a:purr_catrt.c.obj" = 15000
+[boards.waveshare154.objects]
+"libmain.a:mini_gfx.c.obj" = 16700     # the e-paper frame buffer

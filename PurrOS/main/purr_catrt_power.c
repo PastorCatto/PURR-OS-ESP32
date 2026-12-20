@@ -17,6 +17,7 @@
 #include "purr_fs.h"
 #include "purr_perm.h"
 #include "purr_power.h"
+#include "purr_trust_os.h"
 #include "purr_power_plat.h"
 
 static const char *TAG = "power-cc";
@@ -79,6 +80,7 @@ static void ensure_loaded(void)
         return;
     }
     memset(&s_perm, 0, sizeof(s_perm));
+    purr_perm_set_hardened(&s_perm, purr_secure_dev_locked());     /* a locked device is a hardened one: session-only grants, the microphone asked on every use */
     snprintf(s_user, sizeof(s_user), "%s", u);
     char path[64], text[1024];
     acc_t a = {text, sizeof(text), 0};
@@ -366,7 +368,7 @@ void purr_catrt_power_init(void)
 
 static const char *state_word(int s)
 {
-    return s == PURR_PERM_ALWAYS ? "always" : s == PURR_PERM_ONCE ? "once" : s == PURR_PERM_NEVER ? "never" : "ask";
+    return s == PURR_PERM_ALWAYS ? "always" : s == PURR_PERM_ONCE ? "once" : s == PURR_PERM_NEVER ? "never" : s == PURR_PERM_SESSION ? "session" : s == PURR_PERM_USE ? "next-use" : "ask";
 }
 
 int purr_perms_cmd(purr_cli_t *cli, int argc, char **argv)

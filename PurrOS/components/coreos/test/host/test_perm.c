@@ -116,8 +116,8 @@ static void test_messaging_permissions(void)
 {
     CHECK(purr_perm_by_name("messaging") == PURR_PERM_MESSAGING && purr_perm_by_name("contacts") == PURR_PERM_CONTACTS && purr_perm_by_name("radio") == PURR_PERM_RADIO);
     CHECK(purr_perm_describe(PURR_PERM_MESSAGING) != NULL && purr_perm_describe(PURR_PERM_RADIO) != NULL);
-    CHECK(purr_perm_by_name("audio") == PURR_PERM_AUDIO && purr_perm_describe(PURR_PERM_AUDIO) != NULL && PURR_PERM_AUDIO == PURR_PERM_COUNT - 2);
-    CHECK(purr_perm_by_name("link") == PURR_PERM_LINK && purr_perm_describe(PURR_PERM_LINK) != NULL && PURR_PERM_LINK == PURR_PERM_COUNT - 1);
+    CHECK(purr_perm_by_name("audio") == PURR_PERM_AUDIO && purr_perm_describe(PURR_PERM_AUDIO) != NULL && PURR_PERM_AUDIO == 9);
+    CHECK(purr_perm_by_name("link") == PURR_PERM_LINK && purr_perm_describe(PURR_PERM_LINK) != NULL && PURR_PERM_LINK == 10);
     purr_perm_t t;
     memset(&t, 0, sizeof(t));
     CHECK_EQ(purr_perm_decide(&t, "messages", PURR_PERM_MESSAGING, 0), PURR_PERM_PROMPT);       /* asked at first use */
@@ -134,9 +134,69 @@ static void test_messaging_permissions(void)
     CHECK_EQ(purr_perm_state(&t2, "messages", PURR_PERM_CONTACTS), PURR_PERM_NEVER);
 }
 
+static void test_mic_and_hardened(void)
+{
+    purr_perm_t t;
+    memset(&t, 0, sizeof(t));
+    CHECK_EQ(PURR_PERM_COUNT, 12);
+    CHECK_EQ(purr_perm_by_name("mic"), PURR_PERM_MIC);
+    CHECK_EQ(strcmp(purr_perm_name(PURR_PERM_MIC), "mic"), 0);
+    CHECK(purr_perm_describe(PURR_PERM_MIC) != NULL);
+    /* audio (playback) never implies the microphone */
+    purr_perm_set(&t, "rec", PURR_PERM_AUDIO, PURR_PERM_ALWAYS);
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_AUDIO, 0), PURR_PERM_YES);
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_MIC, 0), PURR_PERM_PROMPT);
+
+    /* a normal device: policy save for everything, mic included */
+    CHECK_EQ(purr_perm_policy(PURR_PERM_MIC, 0), PURR_PERM_POL_SAVE);
+    purr_perm_set(&t, "rec", PURR_PERM_MIC, PURR_PERM_ALWAYS);
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_MIC, 0), PURR_PERM_YES);
+
+    /* a hardened device: the mic is granted for one use only, whatever was said before */
+    purr_perm_set_hardened(&t, 1);
+    CHECK_EQ(purr_perm_policy(PURR_PERM_MIC, 1), PURR_PERM_POL_EVERY_USE);
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_MIC, 0), PURR_PERM_PROMPT);      /* the saved "always" from before is not honoured */
+    purr_perm_set(&t, "rec", PURR_PERM_MIC, PURR_PERM_ALWAYS);                      /* "allow always" becomes this one use */
+    CHECK_EQ(purr_perm_state(&t, "rec", PURR_PERM_MIC), PURR_PERM_USE);
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_MIC, 0), PURR_PERM_YES);
+    purr_perm_use(&t, "rec", PURR_PERM_MIC);                                        /* the use happened */
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_MIC, 0), PURR_PERM_PROMPT);
+    purr_perm_set(&t, "rec", PURR_PERM_MIC, PURR_PERM_ONCE);
+    purr_perm_app_stopped(&t, "rec");                                               /* a stopped app loses an unspent use too */
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_MIC, 0), PURR_PERM_PROMPT);
+    purr_perm_set(&t, "rec", PURR_PERM_MIC, PURR_PERM_NEVER);                       /* a refusal is kept */
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_MIC, 0), PURR_PERM_NO);
+    CHECK_EQ(purr_perm_decide(&t, "rec", PURR_PERM_MIC, 1), PURR_PERM_YES);         /* a privileged app is the system's own */
+
+    /* a hardened device: the powerful permissions last until the restart, not beyond */
+    CHECK_EQ(purr_perm_policy(PURR_PERM_INSTALL_APPS, 1), PURR_PERM_POL_SESSION);
+    CHECK_EQ(purr_perm_policy(PURR_PERM_MESSAGING, 1), PURR_PERM_POL_SAVE);
+    purr_perm_set(&t, "store", PURR_PERM_INSTALL_APPS, PURR_PERM_ALWAYS);
+    CHECK_EQ(purr_perm_state(&t, "store", PURR_PERM_INSTALL_APPS), PURR_PERM_SESSION);
+    CHECK_EQ(purr_perm_decide(&t, "store", PURR_PERM_INSTALL_APPS, 0), PURR_PERM_YES);
+    purr_perm_app_stopped(&t, "store");                                             /* it survives the app stopping ... */
+    CHECK_EQ(purr_perm_decide(&t, "store", PURR_PERM_INSTALL_APPS, 0), PURR_PERM_YES);
+    purr_perm_set(&t, "store", PURR_PERM_MESSAGING, PURR_PERM_ALWAYS);              /* and the others are saved as before */
+    char out[512];
+    purr_perm_format(&t, out, sizeof(out));
+    CHECK(strstr(out, "store:messaging=always") != NULL);
+    CHECK(strstr(out, "install-apps") == NULL);                                     /* ... but is never written to the file */
+    CHECK(strstr(out, ":mic=always") == NULL);
+
+    /* a file written before the lock cannot give a hardened device a saved microphone or session permission */
+    purr_perm_t u;
+    memset(&u, 0, sizeof(u));
+    purr_perm_set_hardened(&u, 1);
+    purr_perm_parse(&u, "rec:mic=always\nstore:install-apps=always\nstore:messaging=always\nrec:mic=never\n");
+    CHECK_EQ(purr_perm_state(&u, "rec", PURR_PERM_MIC), PURR_PERM_NEVER);           /* a saved refusal still holds */
+    CHECK_EQ(purr_perm_state(&u, "store", PURR_PERM_INSTALL_APPS), PURR_PERM_ASK);
+    CHECK_EQ(purr_perm_state(&u, "store", PURR_PERM_MESSAGING), PURR_PERM_ALWAYS);
+}
+
 int main(void)
 {
     test_decide();
+    test_mic_and_hardened();
     test_once_and_denials();
     test_file_round_trip();
     test_parse_hostile();

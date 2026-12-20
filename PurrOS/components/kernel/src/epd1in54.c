@@ -38,6 +38,7 @@
  * to drive the particles changes.
  */
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -113,7 +114,7 @@ static const uint8_t WF_PARTIAL_1IN54[159] = {
 static struct {
     spi_device_handle_t dev;
     const purr_epd_cfg_t *cfg;
-    uint8_t fb[EPD_BUF_LEN];      /* 1bpp shadow buffer -- bit=1 WHITE, bit=0 BLACK */
+    uint8_t *fb;                  /* 1bpp shadow buffer (EPD_BUF_LEN bytes, DMA-capable, allocated at probe: a board with no e-paper panel never reaches probe, so it never holds the 5 KB) -- bit=1 WHITE, bit=0 BLACK */
     bool partial_mode;
     int partial_count;
 } s;
@@ -379,6 +380,11 @@ int purr_epd1in54_probe(const purr_device_t *dev, const purr_board_t *board, voi
     const purr_epd_cfg_t *cfg = (const purr_epd_cfg_t *)dev->cfg;
     memset(&s, 0, sizeof(s));
     s.cfg = cfg;
+    s.fb = heap_caps_malloc(EPD_BUF_LEN, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (s.fb == NULL) {
+        ESP_LOGE(TAG, "no memory for the %d byte frame buffer", EPD_BUF_LEN);
+        return ESP_ERR_NO_MEM;
+    }
 
     gpio_config_t out_cfg = {
         .pin_bit_mask = (1ULL << cfg->dc) | (1ULL << cfg->rst),
@@ -412,6 +418,8 @@ int purr_epd1in54_probe(const purr_device_t *dev, const purr_board_t *board, voi
     esp_err_t e = spi_bus_add_device((spi_host_device_t)board->spi.host, &dev_cfg, &s.dev);
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "add device: %s", esp_err_to_name(e));
+        free(s.fb);
+        s.fb = NULL;
         return (int)e;
     }
 
@@ -438,4 +446,6 @@ void purr_epd1in54_remove(void *handle)
     if (s.cfg && s.cfg->pwr != PURR_PIN_NONE) {
         gpio_set_level((gpio_num_t)s.cfg->pwr, 1);   /* power rail off */
     }
+    free(s.fb);
+    s.fb = NULL;
 }

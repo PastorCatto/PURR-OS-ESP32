@@ -18,6 +18,7 @@ static const struct {
     {"radio", "use the LoRa radio"},
     {"audio", "play sound and show what is playing on the lock screen"},
     {"link", "find, pair with and talk to nearby devices"},
+    {"mic", "record sound with the microphone"},
 };
 
 const char *purr_perm_name(int perm)
@@ -76,6 +77,28 @@ static purr_perm_entry_t *find_or_add(purr_perm_t *t, const char *app)
     return e;
 }
 
+int purr_perm_policy(int perm, int hardened)
+{
+    if (!hardened) {
+        return PURR_PERM_POL_SAVE;
+    }
+    switch (perm) {
+    case PURR_PERM_MIC:
+        return PURR_PERM_POL_EVERY_USE;
+    case PURR_PERM_SYSTEM_FILES:
+    case PURR_PERM_MANAGE_DEVICES:
+    case PURR_PERM_INSTALL_APPS:
+        return PURR_PERM_POL_SESSION;
+    default:
+        return PURR_PERM_POL_SAVE;
+    }
+}
+
+void purr_perm_set_hardened(purr_perm_t *t, int hardened)
+{
+    t->hardened = hardened ? 1 : 0;
+}
+
 int purr_perm_state(const purr_perm_t *t, const char *app, int perm)
 {
     const purr_perm_entry_t *e = find(t, app);
@@ -90,25 +113,45 @@ int purr_perm_decide(const purr_perm_t *t, const char *app, int perm, int privil
     if (privileged) {
         return PURR_PERM_YES;
     }
-    switch (purr_perm_state(t, app, perm)) {
+    int st = purr_perm_state(t, app, perm);
+    if (st == PURR_PERM_NEVER) {
+        return PURR_PERM_NO;
+    }
+    int pol = purr_perm_policy(perm, t->hardened);
+    if (pol == PURR_PERM_POL_EVERY_USE) {
+        return st == PURR_PERM_USE ? PURR_PERM_YES : PURR_PERM_PROMPT;     /* whatever was said before, a hardened device asks again */
+    }
+    if (pol == PURR_PERM_POL_SESSION && st == PURR_PERM_ALWAYS) {
+        return PURR_PERM_PROMPT;                                         /* a saved "always" from before the lock is not honoured after it */
+    }
+    switch (st) {
     case PURR_PERM_ALWAYS:
-    case PURR_PERM_ONCE:  return PURR_PERM_YES;
-    case PURR_PERM_NEVER: return PURR_PERM_NO;
+    case PURR_PERM_ONCE:
+    case PURR_PERM_SESSION:
+    case PURR_PERM_USE:   return PURR_PERM_YES;
     default:              return PURR_PERM_PROMPT;
     }
 }
 
 int purr_perm_set(purr_perm_t *t, const char *app, int perm, int state)
 {
-    if (perm < 0 || perm >= PURR_PERM_COUNT || state < PURR_PERM_ASK || state > PURR_PERM_NEVER) {
+    if (perm < 0 || perm >= PURR_PERM_COUNT || state < PURR_PERM_ASK || state > PURR_PERM_STATE_MAX) {
         return -1;
     }
     purr_perm_entry_t *e = find_or_add(t, app);
     if (e == NULL) {
         return -1;
     }
+    int pol = purr_perm_policy(perm, t->hardened);
+    if (state == PURR_PERM_ALWAYS || state == PURR_PERM_ONCE || state == PURR_PERM_SESSION) {
+        if (pol == PURR_PERM_POL_EVERY_USE) {
+            state = PURR_PERM_USE;                  /* the most a hardened device gives the microphone: this one use */
+        } else if (pol == PURR_PERM_POL_SESSION && state == PURR_PERM_ALWAYS) {
+            state = PURR_PERM_SESSION;              /* "always" becomes "until the next restart" */
+        }
+    }
     e->state[perm] = (uint8_t)state;
-    if (state == PURR_PERM_ALWAYS || state == PURR_PERM_ONCE) {
+    if (state != PURR_PERM_ASK && state != PURR_PERM_NEVER) {
         e->denials[perm] = 0;
     }
     return 0;
@@ -136,10 +179,18 @@ void purr_perm_app_stopped(purr_perm_t *t, const char *app)
 {
     purr_perm_entry_t *e = find(t, app);
     for (int i = 0; e != NULL && i < PURR_PERM_COUNT; i++) {
-        if (e->state[i] == PURR_PERM_ONCE) {
-            e->state[i] = PURR_PERM_ASK;
+        if (e->state[i] == PURR_PERM_ONCE || e->state[i] == PURR_PERM_USE) {
+            e->state[i] = PURR_PERM_ASK;            /* a session grant stays: it ends at the restart, not when the app stops */
         }
         e->denials[i] = 0;
+    }
+}
+
+void purr_perm_use(purr_perm_t *t, const char *app, int perm)
+{
+    purr_perm_entry_t *e = find(t, app);
+    if (e != NULL && perm >= 0 && perm < PURR_PERM_COUNT && e->state[perm] == PURR_PERM_USE) {
+        e->state[perm] = PURR_PERM_ASK;
     }
 }
 
@@ -206,6 +257,9 @@ void purr_perm_parse(purr_perm_t *t, const char *text)
                 int perm = purr_perm_by_name(colon + 1);
                 int state = strcmp(eq + 1, "always") == 0 ? PURR_PERM_ALWAYS
                           : strcmp(eq + 1, "never") == 0 ? PURR_PERM_NEVER : -1;
+                if (perm >= 0 && state == PURR_PERM_ALWAYS && purr_perm_policy(perm, t->hardened) != PURR_PERM_POL_SAVE) {
+                    state = -1;                                 /* a hardened device never loads a saved grant it would not have saved */
+                }
                 if (perm >= 0 && state >= 0) {
                     purr_perm_set(t, line, perm, state);
                 }

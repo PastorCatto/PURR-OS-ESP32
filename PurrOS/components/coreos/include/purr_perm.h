@@ -30,13 +30,17 @@ extern "C" {
 #define PURR_PERM_RADIO     8       /* "radio": ask for the LoRa radio lease (Messaging/SPEC.md section 4) */
 #define PURR_PERM_AUDIO     9       /* "audio": play sound and be the "now playing" source: the lock screen, the shell's playing screen and the buttons control it (the `media` catcall) */
 #define PURR_PERM_LINK      10      /* "link": find, pair with and talk to nearby devices over the proximity link (nodes, hosts, displays; a privacy choice: an app that does not ask cannot) */
-#define PURR_PERM_COUNT      11
+#define PURR_PERM_MIC       11      /* "mic": record sound with the microphone. Never implied by "audio" (playback): its own permission, its own prompt, and on a hardened device it is asked on every use and never saved (plan9.md, plan1.md D22) */
+#define PURR_PERM_COUNT      12
 
 /* What the user has said about one permission of one app. */
 #define PURR_PERM_ASK    0          /* not decided: ask at first use */
 #define PURR_PERM_ALWAYS 1          /* saved */
 #define PURR_PERM_ONCE   2          /* until the app stops; never saved */
 #define PURR_PERM_NEVER  3          /* "don't ask again"; saved */
+#define PURR_PERM_SESSION 4         /* until the device restarts; never saved, survives the app stopping (a locked device's temporary grant) */
+#define PURR_PERM_USE    5          /* for the next use only: purr_perm_use() spends it (the microphone on a hardened device) */
+#define PURR_PERM_STATE_MAX 5
 
 /* The answer to "may this app do this now?". */
 #define PURR_PERM_YES     1
@@ -56,7 +60,16 @@ typedef struct {
 typedef struct {
     purr_perm_entry_t e[PURR_PERM_MAX_APPS];
     int count;
+    uint8_t hardened;                       /* a DEV_LOCKED device (hardened and locked are one switch): set once at start by purr_perm_set_hardened */
 } purr_perm_t;
+
+/* What a grant may be on this device (plan9.md, "Grants on locked and hardened devices"). */
+#define PURR_PERM_POL_SAVE      0           /* "allow always" may be saved */
+#define PURR_PERM_POL_SESSION   1           /* only until the next restart, never saved (the powerful permissions of a hardened device) */
+#define PURR_PERM_POL_EVERY_USE 2           /* asked on every use, never saved (the microphone of a hardened device) */
+int purr_perm_policy(int perm, int hardened);
+void purr_perm_set_hardened(purr_perm_t *t, int hardened);
+void purr_perm_use(purr_perm_t *t, const char *app, int perm);     /* a use happened: spends a PURR_PERM_USE grant */
 
 const char *purr_perm_name(int perm);               /* "keep-awake", or NULL */
 int purr_perm_by_name(const char *name);            /* -1 if unknown */

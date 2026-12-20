@@ -51,7 +51,7 @@ app's own storage folder, `system` (read-only battery, time, memory), audio outp
 | `shared-storage` | Files outside the app's own folder: the signed-in user's home, read and write (`files` catcall). The SD card is not mounted by any driver yet. |
 | `system-files` | Reading (never changing) the rest of the file system through the `files` catcall. Administrators only. |
 | `input-monitor` | Reading keys while the app is not focused |
-| `audio-input` | The microphone (a later catcall) |
+| `mic` | Recording sound with the microphone (a later catcall, `mic`). Its own permission: `audio` (playback) never implies it. Named `mic`, not "audio-input" (owner, 2026-12-19). On a hardened (DEV_LOCKED) device it is asked on every use and never saved; the powerful permissions (`system-files`, `manage-devices`, `install-apps`) are granted for the session only. Added 2026-12-19 (plan9.md). |
 | `system-settings` | Brightness, time and similar settings |
 | `hardware-raw` | Direct GPIO, I2C and SPI (`gpio`, `i2c`, `spi`), never pins or buses that drivers own |
 | `device-admin` | Adding, removing and exporting other installed apps (`appmgr` catcall) |
