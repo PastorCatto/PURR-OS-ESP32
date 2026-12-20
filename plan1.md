@@ -892,3 +892,34 @@ Counts were re-taken with the same tools where they exist (`tools/check_*.py`, t
 - **Boot and RAM, measured on a T-Deck Plus:** a signed-file check 1,160 ms to 276 ms; shell up 48.7 s to 15 s on a restart (19.8 s release first start; 41 s test build); internal heap free 18 KB to about 57-61 KB (IRAM code 100 KB to 72 KB, lazy ProLink pump).
 - **Found, not fixed:** (a) the 20 s boot menu after any start that did not reach "healthy" (the owner chose to leave it); (b) HTTPS to a server that needs one of the eight removed curves is untested; (c) the Wi-Fi retry logged about two warnings a second when the saved network was out of range (fixed the same night: the library's "wifi" log is at error level; run on the device, 0 lines); (d) the black screen between the bootloader and the shell; (e) the Waveshare 1.54 pin map has no I2S data-in pin, so the microphone path is unwired in the repository; (f) the Messages data screens (threads, chat, send) have not been seen on a screen since the 4.4 shell.
 **Gate:** none of the 1.2 gates (D1 to D17) changed; D18 to D20 are the owner's later decisions.
+
+
+## D21. Update-able UI packages, a smaller kernel image, and a stable contract (owner + design, 2026-12-19; DESIGN, nothing built)
+**Owner's goal:** ship the UI as update-able packages independently of the kernel; shrink the kernel towards a bare core and move the rest out as packages on LittleFS; no full rewrite (decided: the layering is right, the weight is in the UI).
+
+**Where the 2.2 MB goes (T-Deck Plus kernel, from the build map):** `main` 528 KB, LVGL 427 KB, Wi-Fi/network about 400 KB, mbedtls/crypto about 180 KB, `coreos` 55 KB, `kernel` about 25 KB. The UI (`main` plus LVGL) is 43% of the image.
+
+**Steps (after 1.2 is released; the version freeze applies):**
+0. **Folder move, no behaviour change:** `main/` into `shells/`, `ui/`, `catcall/`, `firmware/`; CMake list and `check_shell_isolation.py` get new paths. One commit, three boards built first.
+1. **UI ABI as a contract:** major.minor version, each package declares the range it needs; adding bumps the minor, removing or changing bumps the major; a lint tool diffs the export table against the last release and fails the build on a break; the kernel keeps each major for a stated number of releases.
+2. **Shells and the Store as signed packages on LittleFS** through the existing loadable-shell mechanism (`purr_shellhdr`, `purr_shell_abi`, `purr_shell_exports.def`). The kernel keeps the LVGL toolkit. Expected kernel size about 1.7 MB (about 400 to 500 KB freed).
+3. **LVGL out (aggressive; decide after step 2):** kernel about 1.2 MB. Makes LVGL's API a compatibility contract; needs the PSRAM and internal-RAM cost measured first.
+4. **A package is code + picture pack/fonts + a settings schema version** (the `uiassets` component is already separate and signed); an updated shell must read or migrate the old settings.
+5. **Safe updates:** keep the previous package; a new shell is "healthy" only after it has drawn and run for a while; two failures fall back to the previous one (`approllback` and the healthy-boot mark are the shape); the verify cache must not trust a new shell until it has been healthy once; the kernel keeps a small fallback screen (recovery, rollback button, Wi-Fi setup to fetch a fix).
+6. **A release channel for UI packages:** the same channels as the kernel (stable, edge, plan3); signed with the developer key (id 4), put on the Store by the hub key (id 5); `release.json` gives each package's kernel and ABI range so a device is only offered what it can run; staged rollout; a version floor per package.
+7. **Tested before shipping:** `spec/shell/conformance.toml` run in the VM per package; VM screenshots as a regression check.
+8. **Smaller OS tuning:** one worker for the one-shot tasks (39 FreeRTOS tasks, about 20 one-shot), a crash log in flash, find what `libesp_app_format` (108 KB) holds, a per-component size budget in CI, an SBOM per release.
+
+### D22. Module hooks, scoped capabilities and the Auditor (owner + design, 2026-12-19; DESIGN, nothing built)
+**What exists:** signed relocatable modules loaded into PSRAM from `/system` and `/boot/drivers` (system modules and 18 driver modules), a versioned core table, the runtime's event stream and freeze/stop, and the catcall table as the one place every app call passes.
+
+**The limit, stated plainly:** apps are native code in one address space and the S3 has no MMU, so nothing in hardware stops a hostile signed app writing memory directly. The Auditor is a detector at the catcall boundary and a resource accountant, not a sandbox; signing and the install checks stay the first defence.
+
+**Design:**
+1. **Core hooks:** one small table `purr_audit_ops` (NULL when no auditor is loaded), called from the catcall dispatcher, the permission decision and app start/stop. About 1 to 2 KB in the core; fits the flash headroom.
+2. **Auditor module:** a privileged signed module; events go to a ring buffer in PSRAM (no internal RAM); rules decide the action.
+3. **What it watches:** a catcall the app's role or the screen state does not explain (mic open with the screen off, a flood of file calls, network from the background); repeated denied permissions and a grant used right after it was given; per-app heap, PSRAM and stack, restarts and crashes; **code integrity**: hash each running app's code in PSRAM against its install hash on a timer.
+4. **Security app:** timeline, per-app memory, a privacy dashboard (which app used the mic or network and when), the mic indicator for the `mic` permission (D12/plan9).
+5. **Actions:** notify, freeze (the runtime can), end the app, drop a temporary grant. **Owner to confirm:** on a normal device the Auditor only notifies; on a hardened (DEV_LOCKED) device it may freeze an app on its own, the mic indicator cannot be turned off and the log is append-only.
+6. **Module capabilities:** each module declares which core-table groups it uses (storage, network, runtime, audio, ...) and the loader refuses to link any other; runtime load (admin command) yes, unload not at first (needs reference counts); the module ABI gets the same major.minor versioning and lint as the UI ABI.
+7. **Order:** design the event hook before the `mic` permission so mic use is its first event; the module, rules and app after 1.2.
