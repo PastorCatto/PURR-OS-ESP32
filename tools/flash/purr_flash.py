@@ -23,8 +23,10 @@ Options:
 Needs esptool and pyserial: run `. ~/esp/esp-idf-v5.3.5/export.sh` first, or `pip install esptool`.
 """
 import argparse
+import atexit
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -113,17 +115,10 @@ def esptool(args):
     return [sys.executable, "-m", "esptool"] + args
 
 
-def main():
-    ap = argparse.ArgumentParser(description="Flash a signed PURR OS release onto a board over USB.")
-    ap.add_argument("folder", help="a board's folder in a signed release (the one holding JumpingJaguar1)")
-    ap.add_argument("--only", help="comma list of: " + ",".join(ORDER))
-    ap.add_argument("--port")
-    ap.add_argument("--yes", action="store_true")
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--no-reset", action="store_true")
-    a = ap.parse_args()
-
-    rel_dir = find_release_dir(a.folder)
+def prepare(folder, only, work):
+    """Check a signed board folder against its manifest and cut the slot images into `work`.
+    Returns (release, board, chip, jobs); jobs = [(slot, offset, image path, size, version)]. Dies on any mismatch."""
+    rel_dir = find_release_dir(folder)
     release, comps = read_manifest(rel_dir)
     boards = {c.get("board") for c in comps if c.get("board")}
     if len(boards) != 1:
@@ -134,8 +129,8 @@ def main():
     spec = BOARDS[board]
 
     wanted = ORDER
-    if a.only:
-        wanted = [s.strip() for s in a.only.split(",") if s.strip()]
+    if only:
+        wanted = [s.strip() for s in only.split(",") if s.strip()]
         bad = [s for s in wanted if s not in ORDER]
         if bad:
             die("unknown slot %s (choose from %s)" % (", ".join(bad), ", ".join(ORDER)))
@@ -149,7 +144,7 @@ def main():
         fname = pat.format(b=board)
         fpath = os.path.join(rel_dir, fname)
         if not os.path.isfile(fpath):
-            if a.only:
+            if only:
                 die("%s is not in %s" % (fname, rel_dir))
             print("  skip %-8s (no %s in this release)" % (slot, fname))
             continue
@@ -164,12 +159,7 @@ def main():
     if not plan:
         die("nothing to write")
 
-    port = a.port or "(no board needed for a dry run)" if a.dry_run else find_port(a.port)
-    if not a.dry_run and not os.access(port, os.R_OK | os.W_OK):
-        die("no permission on %s. Add yourself to the dialout group, or run: sudo chmod 666 %s" % (port, port))
-
-    print("PURR OS %s for %s on %s" % (release, board, port))
-    work = tempfile.mkdtemp(prefix="purrflash-")
+    print("PURR OS %s for %s" % (release, board))
     jobs = []
     for slot, off, limit, mode, fpath, ver in plan:
         if mode == "slot":
@@ -187,7 +177,25 @@ def main():
         jobs.append((slot, off, img, size, ver))
         print("  %-8s v%-5s 0x%06x  %8d bytes  %s" % (slot, ver, off, size, os.path.basename(fpath)))
     print("Not touched: bootloader, partition table, purrcfg, nvs, root, drivers.")
+    return release, board, spec["chip"], jobs
 
+
+def main():
+    ap = argparse.ArgumentParser(description="Flash a signed PURR OS release onto a board over USB.")
+    ap.add_argument("folder", help="a board's folder in a signed release (the one holding JumpingJaguar1)")
+    ap.add_argument("--only", help="comma list of: " + ",".join(ORDER))
+    ap.add_argument("--port")
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--no-reset", action="store_true")
+    a = ap.parse_args()
+
+    work = tempfile.mkdtemp(prefix="purrflash-")
+    atexit.register(shutil.rmtree, work, True)
+    release, board, chip, jobs = prepare(a.folder, a.only, work)
+    port = a.port or "(no board needed for a dry run)" if a.dry_run else find_port(a.port)
+    if not a.dry_run and not os.access(port, os.R_OK | os.W_OK):
+        die("no permission on %s. Add yourself to the dialout group, or run: sudo chmod 666 %s" % (port, port))
     if a.dry_run:
         print("dry run: nothing written.")
         return
@@ -196,7 +204,7 @@ def main():
             die("cancelled. Nothing was written.")
 
     # 2. One esptool call: it checks the chip is an ESP32-S3, writes every slot, verifies the write, then restarts the board.
-    cmd = esptool(["--chip", spec["chip"], "-p", port, "-b", "460800",
+    cmd = esptool(["--chip", chip, "-p", port, "-b", "460800",
                    "--after", "no_reset" if a.no_reset else "hard_reset",
                    "write_flash", "--flash_mode", "dio", "--flash_freq", "80m", "--flash_size", "detect"])
     for _slot, off, img, _size, _ver in jobs:
