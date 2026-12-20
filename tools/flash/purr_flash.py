@@ -20,6 +20,10 @@ Options:
     --dry-run              do everything except writing to the board
     --no-reset             leave the board in the chip's download mode after writing
 
+A BLANK or wiped device: `--fresh fresh_<board>.bin` writes the release's whole-flash image at offset 0 (bootloader, partition table,
+trust block, boot package, KittenOS, kernel, loader). It REPLACES EVERYTHING on the flash, the owner's files and settings too, so it
+asks you to type ERASE. The same file works in a browser: open https://esptool.spacehuhn.com/, Connect, add the file at address 0x0, Program.
+
 Needs esptool and pyserial: run `. ~/esp/esp-idf-v5.3.5/export.sh` first, or `pip install esptool`.
 """
 import argparse
@@ -32,6 +36,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 ROOT = os.path.dirname(os.path.dirname(HERE))
 PURRSTRAP = os.path.join(ROOT, "purrstrap", "purrstrap.py")
 
@@ -180,15 +185,62 @@ def prepare(folder, only, work):
     return release, board, spec["chip"], jobs
 
 
+def fresh(a):
+    """Write a whole-flash image (tools/flash/blank_image.py) at offset 0 after checking it looks like one."""
+    import blank_image as bi
+    path = os.path.abspath(os.path.expanduser(a.fresh))
+    if not os.path.isfile(path):
+        die("%s is not a file" % path)
+    data = open(path, "rb").read()
+    if len(data) not in (8 << 20, 16 << 20):
+        die("%s is %d bytes: a fresh-device image is exactly the flash size (8 or 16 MB)" % (os.path.basename(path), len(data)))
+    if data[:1] != b"\xe9":
+        die("the file does not start with a bootloader image (0xE9): it is not a fresh-device image")
+    try:
+        rows = bi.parse_table(data[bi.TABLE_OFFSET:bi.TABLE_OFFSET + bi.TABLE_SIZE])
+    except bi.BlankImageError as e:
+        die("no partition table at 0xA000: %s" % e)
+    ends = max(off + sz for off, sz in rows.values())
+    if ends != len(data) or not all(n in rows for n in ("purrcfg", "kernel", "kittenos", "loader")):
+        die("the partition table in this file does not match its size or lacks a purrcfg, kernel, kittenos or loader partition")
+    sums = os.path.join(os.path.dirname(path), "SHA256SUMS.txt")
+    if os.path.isfile(sums):
+        want = [l.split()[0] for l in open(sums) if l.split() and l.split()[-1] == os.path.basename(path)]
+        if want and want[0] != sha256_of(path):
+            die("%s does not match SHA256SUMS.txt beside it: the file is damaged. Nothing was written." % os.path.basename(path))
+        print("sha256 matches SHA256SUMS.txt" if want else "(not listed in SHA256SUMS.txt)")
+    print("fresh image %s: %d MB flash, kernel at 0x%x" % (os.path.basename(path), len(data) >> 20, rows["kernel"][0]))
+    port = a.port or "(no board needed for a dry run)" if a.dry_run else find_port(a.port)
+    if not a.dry_run and not os.access(port, os.R_OK | os.W_OK):
+        die("no permission on %s. Add yourself to the dialout group, or run: sudo chmod 666 %s" % (port, port))
+    if a.dry_run:
+        print("dry run: nothing written.")
+        return
+    print("This REPLACES EVERYTHING on the board's flash: the system, its settings, the accounts, the apps and files.")
+    if not a.yes and input("Type ERASE to go on: ").strip() != "ERASE":
+        die("cancelled. Nothing was written.")
+    cmd = esptool(["--chip", "esp32s3", "-p", port, "-b", "460800", "--after", "no_reset" if a.no_reset else "hard_reset",
+                   "write_flash", "--flash_mode", "dio", "--flash_freq", "80m", "--flash_size", "detect", "0x0", path])
+    r = subprocess.run(cmd)
+    if r.returncode != 0:
+        die("esptool failed (exit %d). Hold BOOT while plugging the board in and run it again." % r.returncode)
+    print("Done. The first start formats the file system and runs the setup wizard.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Flash a signed PURR OS release onto a board over USB.")
-    ap.add_argument("folder", help="a board's folder in a signed release (the one holding JumpingJaguar1)")
+    ap.add_argument("folder", nargs="?", help="a board's folder in a signed release (the one holding JumpingJaguar1)")
+    ap.add_argument("--fresh", metavar="IMAGE", help="write a whole-flash fresh-device image at 0x0 (replaces everything on the flash)")
     ap.add_argument("--only", help="comma list of: " + ",".join(ORDER))
     ap.add_argument("--port")
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-reset", action="store_true")
     a = ap.parse_args()
+    if a.fresh:
+        return fresh(a)
+    if not a.folder:
+        ap.error("give a board folder of a signed release, or --fresh IMAGE")
 
     work = tempfile.mkdtemp(prefix="purrflash-")
     atexit.register(shutil.rmtree, work, True)

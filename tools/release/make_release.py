@@ -28,7 +28,9 @@ import urllib.request
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "purrstrap"))
 sys.path.insert(0, os.path.join(ROOT, "purrstrap", "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "flash"))
 from lib import image as pimg  # noqa: E402
+import blank_image  # noqa: E402
 
 PY = os.environ.get("PURR_PYTHON") or os.path.expanduser("~/.espressif/python_env/idf5.3_py3.9_env/bin/python")  # PURR_PYTHON: the IDF 5.3 Python of this machine
 RELEASE1 = "https://github.com/PastorCatto/PURR-OS-ESP32/releases/download/JumpingJaguar1/"
@@ -106,6 +108,10 @@ def main():
     ap.add_argument("--drivers", help="the drivers partition image of the board (tools/release/make_drivers_partition.py), published as the 'drivers' component: "
                     "the display, keyboard and touch drivers, installed after the kernel (OTA/SPEC.md)")
     ap.add_argument("--drivers-abi", type=int, default=0, help="the driver bus ABI those drivers need (default: this tree's PURR_DRIVER_BUS_ABI_VERSION)")
+    ap.add_argument("--blank-image", action="store_true", help="also build the whole-flash fresh-device image of this board (needs --bootloader, the raw bootloader.bin) "
+                    "into <out>/Flash/, with the offsets and the steps for https://esptool.spacehuhn.com/ and tools/flash/purr_flash.py --fresh")
+    ap.add_argument("--partition-table", default=os.path.join(ROOT, "out", "stdfull", "partition_table", "partition-table.bin"),
+                    help="the partition-table.bin of the build whose layout this release uses (for --blank-image)")
     ap.add_argument("--key-id", default="3", help="the id of the boot key (default 3: the rotated key of 1.1 and later; the old key 1 is deprecated)")
     ap.add_argument("--board", default="tdeck_plus")
     ap.add_argument("--out", required=True)
@@ -216,6 +222,40 @@ def main():
             if sha256(dest) != s["sha256"]:
                 sys.exit("module %s (%s) does not match modules.manifest" % (s["file"], s["board"]))
 
+    if a.blank_image:
+        if not a.bootloader:
+            sys.exit("--blank-image needs --bootloader (the raw bootloader.bin of this release)")
+        fl = os.path.join(out, "Flash")
+        os.makedirs(fl)
+        tb = os.path.join(fl, "purrcfg.tmp")
+        # the trust block of a fresh device: enforce, signed by the boot key, no developer flags; FRESH is on, so the first start runs the setup
+        ps("keys", "trust-block", "--key", a.key, "--mode", "enforce", "--out", tb)
+        try:
+            cuts = {"kernel": blank_image.cut_slot(kernel, "kernel", b), "kittenos": blank_image.cut_slot(kitten, "kittenos", b),
+                    "loader": blank_image.cut_slot(loader, "loader", b), "bootpkg": open(bootpkg, "rb").read()}
+            img, rows = blank_image.assemble(open(a.partition_table, "rb").read(), open(a.bootloader, "rb").read(), open(tb, "rb").read(),
+                                             cuts["bootpkg"], cuts["kernel"], cuts["kittenos"], cuts["loader"],
+                                             open(a.drivers, "rb").read() if a.drivers else None)
+        except blank_image.BlankImageError as e:
+            sys.exit("blank image: %s" % e)
+        finally:
+            os.remove(tb)
+        fname = "fresh_%s_%s.bin" % (b, a.version)
+        with open(os.path.join(fl, fname), "wb") as fh:
+            fh.write(img)
+        os.makedirs(os.path.join(fl, "slots"))                       # the four slot images, cut with their trailers, for an update that keeps the data
+        for n in ("bootpkg", "kittenos", "kernel", "loader"):
+            with open(os.path.join(fl, "slots", "%s_%s.bin" % (n, b)), "wb") as fh:
+                fh.write(cuts[n])
+        with open(os.path.join(fl, "SHA256SUMS.txt"), "w") as fh:
+            fh.write("%s  %s\n" % (sha256(os.path.join(fl, fname)), fname))
+            for n in ("bootpkg", "kittenos", "kernel", "loader"):
+                fh.write("%s  slots/%s_%s.bin\n" % (sha256(os.path.join(fl, "slots", "%s_%s.bin" % (n, b))), n, b))
+        with open(os.path.join(fl, "README.txt"), "w") as fh:
+            fh.write(FLASH_README % {"v": a.version, "b": b, "f": fname, "mb": len(img) >> 20,
+                                     "slots": "\n".join("  0x%06x  %-9s %d bytes" % (rows[n][0], n, rows[n][1]) for n in ("bootpkg", "kittenos", "kernel", "loader"))})
+        print("fresh-device image: %s (%d MB)" % (os.path.join(fl, fname), len(img) >> 20))
+
     if a.driver:                                    # the driver index "Find hardware" and the update page read
         cmd = [sys.executable, os.path.join(ROOT, "tools", "release", "make_drivers_index.py"), "--out", r2, "--board", b]
         for d in a.driver:
@@ -244,6 +284,25 @@ def main():
     for n in new:
         print("  %-9s %s  %s" % (n["component"], n["version"], n["file"]))
 
+
+FLASH_README = """PURR OS %(v)s, %(b)s: fresh-device image (NOT a GitHub asset: do not upload it with JumpingJaguar1)
+
+%(f)s is the whole %(mb)s MB flash of a board: bootloader, partition table, signed trust block, boot package, KittenOS, kernel,
+recovery loader and (when the release has them) the drivers. It REPLACES EVERYTHING on the board. The first start formats the
+file system and runs the setup wizard. Check the file with SHA256SUMS.txt.
+
+FROM A BROWSER (Chrome, Edge or Firefox on a computer): https://esptool.spacehuhn.com/
+  1. Click Connect, plug the board in over USB, pick its port. If it will not connect, hold BOOT while plugging it in.
+  2. Add file %(f)s at flash address 0x0.
+  3. Click Program and wait for it to finish. Erasing first is not needed: the file covers the whole flash.
+  4. Reset the board.
+
+FROM THE COMMAND LINE: python3 tools/flash/purr_flash.py --fresh %(f)s      (it asks you to type ERASE)
+
+TO UPDATE A WORKING DEVICE WITHOUT LOSING ITS DATA, do not use this file. Write the four signed slots only (slots/ folder here; or
+tools/flash/purr_flash.py <board folder>). In the web tool: add each slots/ file at its address below, and do NOT erase:
+%(slots)s
+"""
 
 README = """PURR OS release assets (built %(b)s images at version %(v)s)
 
