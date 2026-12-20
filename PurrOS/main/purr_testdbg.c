@@ -22,12 +22,17 @@
 #include <unistd.h>
 
 #include "hal/usb_serial_jtag_ll.h"
+#include "esp_cpu.h"
+#include "esp_ipc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#if CONFIG_PURR_BOARD_COLOR_LCD
+#include "lvgl.h"
+#endif
 #include "commands.h"
 #include "purr_cli.h"
 #include "purr_kernel_table.h"
@@ -102,6 +107,40 @@ static void tasks(void)
     }
 }
 
+/* Watchpoints run on the core that sets them: send the call to the other core with the IPC. */
+typedef struct { int slot; uint32_t addr, len; int clear, rc; } wp_job_t;
+static void wp_do(void *arg)
+{
+    wp_job_t *j = arg;
+    if (j->clear) {
+        j->rc = (int)esp_cpu_clear_watchpoint(j->slot);
+    } else {
+        j->rc = (int)esp_cpu_set_watchpoint(j->slot, (void *)(uintptr_t)j->addr, j->len, ESP_CPU_WATCHPOINT_STORE);
+    }
+}
+
+static int wp_run_on(int core, wp_job_t *j)
+{
+    if (core == (int)xPortGetCoreID()) {
+        wp_do(j);
+    } else if (esp_ipc_call_blocking((uint32_t)core, wp_do, j) != ESP_OK) {
+        return -99;
+    }
+    return j->rc;
+}
+
+static int wp_set_on(int core, int slot, uint32_t addr, uint32_t len)
+{
+    wp_job_t j = {slot, addr, len, 0, 0};
+    return wp_run_on(core, &j);
+}
+
+static int wp_clear_on(int core, int slot)
+{
+    wp_job_t j = {slot, 0, 0, 1, 0};
+    return wp_run_on(core, &j);
+}
+
 static void run(char *line)
 {
     char *a[4] = {0};
@@ -132,7 +171,7 @@ static void run(char *line)
         return;
     }
     if (!strcmp(c, "help")) {
-        out("mem tasks ls cat hex put putx rm mkdir mv peek poke sh reset\r\n");
+        out("mem tasks ls cat hex put putx rm mkdir mv peek poke sh reset indevs wp wpclear wpindev\r\n");
     } else if (!strcmp(c, "mem")) {
         outf("internal free %u largest %u min-ever %u | psram free %u\r\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
@@ -189,6 +228,32 @@ static void run(char *line)
         char cmd[160];
         snprintf(cmd, sizeof(cmd), "%s%s%s%s%s", a[1] ? a[1] : "", a[2] ? " " : "", a[2] ? a[2] : "", a[3][0] ? " " : "", a[3]);
         outf("= %d\r\n", purr_cli_run(&cli, cmd));
+#if CONFIG_PURR_BOARD_COLOR_LCD
+    } else if (!strcmp(c, "indevs")) {
+        /* the input devices LVGL knows: where each struct sits, for a watchpoint (plan7.md, the lv_indev corruption) */
+        int k = 0;
+        for (lv_indev_t *i = lv_indev_get_next(NULL); i != NULL && k < 8; i = lv_indev_get_next(i), k++) {
+            outf("indev %d at %p (first words %08x %08x)\r\n", k, (void *)i, (unsigned)((uint32_t *)i)[0], (unsigned)((uint32_t *)i)[1]);
+        }
+#endif
+    } else if (!strcmp(c, "wp") && a[1] && a[2]) {
+        /* wp <addr> <len 1..64, power of 2>: a store watchpoint on BOTH cores (the UI task may run on either); the next store there
+         * panics with the writer's PC and backtrace on the console. Two watchpoints per core: slot 0 and 1 (wp <addr> <len> [slot]). */
+        uint32_t addr = (uint32_t)strtoul(a[1], NULL, 0), len = (uint32_t)strtoul(a[2], NULL, 0);
+        int slot = a[3][0] ? (int)strtoul(a[3], NULL, 0) : 0;
+        outf("watch %08x len %u slot %d: core0 %d core1 %d\r\n", (unsigned)addr, (unsigned)len, slot, wp_set_on(0, slot, addr, len), wp_set_on(1, slot, addr, len));
+    } else if (!strcmp(c, "wpclear")) {
+        int slot = a[1] ? (int)strtoul(a[1], NULL, 0) : 0;
+        outf("cleared slot %d: core0 %d core1 %d\r\n", slot, wp_clear_on(0, slot), wp_clear_on(1, slot));
+#if CONFIG_PURR_BOARD_COLOR_LCD
+    } else if (!strcmp(c, "wpindev")) {
+        /* a store watchpoint on the first 16 bytes (type, read_cb) of the first two input devices: those are written once, at creation, so any later store is the corruption */
+        int k = 0;
+        for (lv_indev_t *i = lv_indev_get_next(NULL); i != NULL && k < 2; i = lv_indev_get_next(i), k++) {
+            uint32_t addr = (uint32_t)(uintptr_t)i;
+            outf("indev %d %08x: core0 %d core1 %d\r\n", k, (unsigned)addr, wp_set_on(0, k, addr, 16), wp_set_on(1, k, addr, 16));
+        }
+#endif
     } else if (!strcmp(c, "reset")) {
         out("resetting\r\n");
         esp_restart();
