@@ -17,6 +17,12 @@
 - `tools/check_catcalls.py`: compares `spec/catcalls.toml` with the catcalls the code hands out and the permissions each file uses.
 - The test suites leave temporary folders: run them with `TMPDIR` on a disk with room.
 
+## 1.3 additions (2026-12-20)
+
+- `tools/ram_budget.py <build dir> --board <name>`: the fast-RAM budget (static data and bss per object, the whole-image ceiling) and the flash budget (the image against the kernel slot, every component against its limit), read from the build's link map; exit 1 when any limit is crossed. Limits live in `spec/ram_budget.toml`; `--write-flash-baseline` prints a fresh flash table after a deliberate change. Needs the IDF environment.
+- `tools/check_ui_abi.py` (and `test_check_ui_abi.py`): the UI ABI lint. It compares the export table a loadable shell links against (`PurrOS/main/purr_shell_exports.def`) with `spec/ui_abi/<release>.toml`; an appended name is a minor step, a removed, moved or retyped one fails unless `PURR_SHELL_ABI_VERSION` goes up. `--write-baseline FILE` writes the table of the current tree.
+- Core pieces with host tests: `purr_mem` (the memory-class allocator front), `purr_compat` (older app ABIs in one place, with use counters) and the driver planting rule in `purr_drvpart`.
+
 ## What it is for
 
 These scripts exist so that working knowledge lives in the repository and not in a session. The VM scripts say so directly: they "live in the repo (not in a session scratchpad) so a wiped `/tmp` cannot lose them" ([tools/vm/README.md](../tools/vm/README.md)).
