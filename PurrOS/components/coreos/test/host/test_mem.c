@@ -104,5 +104,20 @@ int main(void)
     for (int i = 0; i < PURR_MEM_TAGS; i++) { names[i][0] = 't'; names[i][1] = (char)('a' + i); CHECK(purr_mem_tag(&m, names[i]) >= 0); }
     names[PURR_MEM_TAGS][0] = 'z';
     CHECK_EQ(purr_mem_tag(&m, names[PURR_MEM_TAGS]), -1);
+    /* the report */
+    g_fast = 60000; g_bulk = 8000000;
+    purr_mem_init(&m, &with, &pol);
+    int rs = purr_mem_tag(&m, "store");
+    void *r1 = purr_mem_alloc(&m, PURR_MEM_BULK, 1000, rs, &err);
+    purr_mem_alloc(&m, PURR_MEM_FAST, 100000, rs, &err);                 /* refused: the floor */
+    char rep[300];
+    size_t rl = purr_mem_report(&m, rep, sizeof rep);
+    CHECK_EQ(rl, strlen(rep));
+    CHECK(strstr(rep, "bulk: 1000 used, peak 1000, 1 allocs, 0 frees, 0 refused") != NULL);
+    CHECK(strstr(rep, "fast: 0 used") != NULL && strstr(rep, "1 refused") != NULL);
+    CHECK(strstr(rep, "  store: 1000 used, peak 1000, limit 0, 1 refused") != NULL);
+    char tiny[16];
+    CHECK(purr_mem_report(&m, tiny, sizeof tiny) < sizeof tiny);
+    purr_mem_free(&m, r1);
     TK_DONE("mem");
 }

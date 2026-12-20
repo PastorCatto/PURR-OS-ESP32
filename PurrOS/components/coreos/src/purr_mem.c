@@ -1,5 +1,6 @@
 /* purr_mem: see purr_mem.h. */
 #include "purr_mem.h"
+#include <stdio.h>
 #include <string.h>
 
 typedef struct { uint32_t size; uint8_t cls, tag, served, pad; uint32_t magic, pad2; } hdr_t;   /* 16 bytes */
@@ -154,4 +155,30 @@ const char *purr_mem_err_str(int err)
     case PURR_MEM_E_HEAP: return "the heap has no room";
     }
     return "?";
+}
+
+size_t purr_mem_report(const purr_mem_t *m, char *buf, size_t cap)
+{
+    static const char *const cn[PURR_MEM_CLASSES] = {"fast", "bulk", "dma"};
+    if (!m || !buf || cap == 0) {
+        return 0;
+    }
+    size_t n = 0;
+    buf[0] = 0;
+#define ADD(...) do { if (n < cap) { int w = snprintf(buf + n, cap - n, __VA_ARGS__); if (w > 0) n = (n + (size_t)w < cap) ? n + (size_t)w : cap - 1; } } while (0)
+    for (int c = 0; c < PURR_MEM_CLASSES; c++) {
+        const purr_mem_stat_t *s = &m->cls[c];
+        if (s->allocs || s->fails) {
+            ADD("%s: %u used, peak %u, %u allocs, %u frees, %u refused\n", cn[c], (unsigned)s->used, (unsigned)s->peak, (unsigned)s->allocs, (unsigned)s->frees,
+                (unsigned)s->fails);
+        }
+    }
+    for (int i = 0; i < m->ntags; i++) {
+        const purr_mem_tag_t *t = &m->tag[i];
+        if (t->peak || t->fails) {
+            ADD("  %s: %u used, peak %u, limit %u, %u refused\n", t->name, (unsigned)t->used, (unsigned)t->peak, (unsigned)t->limit, (unsigned)t->fails);
+        }
+    }
+#undef ADD
+    return n;
 }

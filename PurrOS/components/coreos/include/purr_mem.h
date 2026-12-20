@@ -48,3 +48,5 @@ void purr_mem_free(purr_mem_t *m, void *p);           /* NULL is fine; the heade
 /* How big a streaming window to use: `want` when the board has bulk memory, else the most fast RAM that can be spared (never below `min`, never above want). 0 when even `min` does not fit. */
 size_t purr_mem_window(const purr_mem_t *m, size_t want, size_t min);
 const char *purr_mem_err_str(int err);
+/* A text report: one line per class (used, peak, allocs, frees, fails) and one per tag that has been used (used, peak, limit, fails). Returns the length written (NUL-terminated). */
+size_t purr_mem_report(const purr_mem_t *m, char *buf, size_t cap);

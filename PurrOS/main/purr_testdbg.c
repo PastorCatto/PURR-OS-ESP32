@@ -33,6 +33,7 @@
 #if CONFIG_PURR_BOARD_COLOR_LCD
 #include "lvgl.h"
 #endif
+#include "purr_mem_plat.h"
 #include "commands.h"
 #include "purr_cli.h"
 #include "purr_kernel_table.h"
@@ -171,7 +172,7 @@ static void run(char *line)
         return;
     }
     if (!strcmp(c, "help")) {
-        out("mem tasks ls cat hex put putx rm mkdir mv peek poke sh reset indevs wp wpclear wpindev\r\n");
+        out("mem tasks ls cat hex put putx rm mkdir mv peek poke sh reset memc indevs wp wpclear wpindev\r\n");
     } else if (!strcmp(c, "mem")) {
         outf("internal free %u largest %u min-ever %u | psram free %u\r\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
@@ -254,6 +255,10 @@ static void run(char *line)
             outf("indev %d %08x: core0 %d core1 %d\r\n", k, (unsigned)addr, wp_set_on(0, k, addr, 16), wp_set_on(1, k, addr, 16));
         }
 #endif
+    } else if (!strcmp(c, "memc")) {
+        static char rep[600];
+        purr_mem_sys_report(rep, sizeof(rep));
+        out(rep[0] ? rep : "(nothing allocated through purr_mem yet)\r\n");
     } else if (!strcmp(c, "reset")) {
         out("resetting\r\n");
         esp_restart();

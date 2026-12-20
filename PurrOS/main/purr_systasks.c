@@ -8,7 +8,8 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "esp_private/freertos_debug.h"                 /* TaskSnapshot_t, uxTaskGetSnapshotAll */
+#include "esp_private/freertos_debug.h"
+#include "purr_mem_plat.h"                 /* TaskSnapshot_t, uxTaskGetSnapshotAll */
 
 /* A task's stack size. The first version asked the heap (heap_caps_get_allocated_size) about each stack's base address; the heap asserts, and the device aborts, when that block is
  * free, and a one-shot task (about twenty of them come and go) can end and have its stack freed between the task list being read and the question being asked. The size now comes
@@ -31,11 +32,11 @@ static uint32_t snap_stack(const TaskSnapshot_t *snap, UBaseType_t nsnap, TaskHa
 int purr_systasks(purr_systask_t *out, int max)
 {
     UBaseType_t cap = uxTaskGetNumberOfTasks() + 4;
-    TaskStatus_t *st = heap_caps_malloc(cap * sizeof(*st), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    TaskStatus_t *st = purr_mem_sys_alloc(PURR_MEM_BULK, cap * sizeof(*st), "systasks");
     if (st == NULL) {
         return 0;
     }
-    TaskSnapshot_t *snap = heap_caps_malloc(cap * sizeof(*snap), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    TaskSnapshot_t *snap = purr_mem_sys_alloc(PURR_MEM_BULK, cap * sizeof(*snap), "systasks");
     UBaseType_t n = uxTaskGetSystemState(st, cap, NULL), tcb_size = 0;
     UBaseType_t nsnap = snap != NULL ? uxTaskGetSnapshotAll(snap, cap, &tcb_size) : 0;
     int k = 0;
@@ -61,8 +62,8 @@ int purr_systasks(purr_systask_t *out, int max)
             }
         }
     }
-    free(snap);
-    free(st);
+    purr_mem_sys_free(snap);
+    purr_mem_sys_free(st);
     return k;
 }
 
@@ -71,11 +72,11 @@ void purr_systasks_totals(uint32_t *stacks, uint32_t *spare, uint32_t *heap_tota
     *stacks = *spare = 0;
     *heap_total = (uint32_t)heap_caps_get_total_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     UBaseType_t cap = uxTaskGetNumberOfTasks() + 4;
-    TaskStatus_t *st = heap_caps_malloc(cap * sizeof(*st), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    TaskStatus_t *st = purr_mem_sys_alloc(PURR_MEM_BULK, cap * sizeof(*st), "systasks");
     if (st == NULL) {
         return;
     }
-    TaskSnapshot_t *snap = heap_caps_malloc(cap * sizeof(*snap), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    TaskSnapshot_t *snap = purr_mem_sys_alloc(PURR_MEM_BULK, cap * sizeof(*snap), "systasks");
     UBaseType_t n = uxTaskGetSystemState(st, cap, NULL), tcb_size = 0;
     UBaseType_t nsnap = snap != NULL ? uxTaskGetSnapshotAll(snap, cap, &tcb_size) : 0;
     for (UBaseType_t i = 0; i < n; i++) {
@@ -84,8 +85,8 @@ void purr_systasks_totals(uint32_t *stacks, uint32_t *spare, uint32_t *heap_tota
             *spare += (uint32_t)st[i].usStackHighWaterMark * sizeof(StackType_t);
         }
     }
-    free(snap);
-    free(st);
+    purr_mem_sys_free(snap);
+    purr_mem_sys_free(st);
 }
 
 void purr_systasks_fast_ram(uint32_t *free_now, uint32_t *largest, uint32_t *lowest)
