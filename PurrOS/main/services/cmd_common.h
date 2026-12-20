@@ -9,6 +9,14 @@
 #include "purr_cli.h"
 
 int fs_allowed(const char *path, uint8_t need);       /* may the signed-in user reach this path (purr_fs_* permission mode need) */
+#define PURR_MODULE_MAX 8
+typedef struct {
+    char names[PURR_MODULE_MAX][48];
+    int is_dir[PURR_MODULE_MAX];
+    int count;
+} module_listing_t;
+void collect_module_row(void *ctx, const char *name, int is_dir, uint32_t size);   /* a purr_fs_list callback filling a module_listing_t */
+int purr_temp_driver_has(const char *file);   /* is this file name one of the drivers baked into the firmware */
 int load_cfg(purr_cli_t *cli, purr_flash_t *fl, purr_cfg_t *cfg);   /* open purrcfg and read it (0 read, 1 blank, -1 error) */
 int purr_bl_read_file(const char *path, uint8_t **out, uint32_t *len);   /* a small file into a malloc'd buffer (services/bootswap.c) */
 
