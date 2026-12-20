@@ -92,6 +92,8 @@ CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y
 # CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED is not set
 # CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED is not set
 
-# 1.3: optimise for size (owner approved 2026-12-20; measured 187 KB smaller on the T-Deck Plus with nano printf, 136 KB with -Os alone).
-# The nano printf is NOT adopted yet: it waits for the first device test (plan1.md, "First 1.3 device test").
+# 1.3: optimise for size and use the small printf (owner approved both 2026-12-20; measured 187 KB smaller on the T-Deck Plus).
+# Nano printf has no %f and may not print 64-bit or %zu values: our own code has none left (three %lld became %ld).
+# The first device test (plan1.md, "First 1.3 device test") checks it on real hardware before a release.
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_NEWLIB_NANO_FORMAT=y
