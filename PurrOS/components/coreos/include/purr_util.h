@@ -33,6 +33,19 @@ void purr_sha256(const void *data, size_t len, uint8_t out[32]);
  */
 int purr_version_parse(const char *text, size_t max_len, uint32_t *out);
 
+/*
+ * Small field readers in place of sscanf (which pulls about 17 KB of libc into the image for two call sites). Each skips leading white space, reads one field at *pp and
+ * moves *pp past it. They return 0, or -1 when the field is missing or malformed (*pp is then left where the field started).
+ *   purr_scan_int: a signed integer in base 10, or base 0 (0x.. hex, 0.. octal) with base 0, like "%d" and "%i"; the value must fit a long.
+ *   purr_scan_uint: an unsigned decimal, no sign (like "%u", but a minus sign is refused, not wrapped).
+ *   purr_scan_word: a run of non-blank characters into out (cap bytes); a word that does not fit is refused, not cut (a stricter "%31s").
+ *   purr_scan_lit: the literal text, which must follow exactly (after white space).
+ */
+int purr_scan_int(const char **pp, int base, long *out);
+int purr_scan_uint(const char **pp, unsigned long *out);
+int purr_scan_word(const char **pp, char *out, size_t cap);
+int purr_scan_lit(const char **pp, const char *lit);
+
 #define PURR_VERSION(maj, min, pat) \
     (((uint32_t)(maj) << 24) | ((uint32_t)(min) << 16) | (uint32_t)(pat))
 

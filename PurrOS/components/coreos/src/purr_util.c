@@ -192,3 +192,73 @@ int purr_version_parse(const char *text, size_t max_len, uint32_t *out)
     *out = PURR_VERSION(part[0], part[1], part[2]);
     return 0;
 }
+
+/* ---- field readers (purr_util.h) ---- */
+#include <errno.h>
+#include <stdlib.h>
+
+static const char *scan_skip(const char *p)
+{
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
+        p++;
+    }
+    return p;
+}
+
+int purr_scan_int(const char **pp, int base, long *out)
+{
+    const char *p = scan_skip(*pp);
+    char *e;
+    errno = 0;
+    long v = strtol(p, &e, base);
+    if (e == p || errno != 0) {
+        return -1;
+    }
+    *out = v;
+    *pp = e;
+    return 0;
+}
+
+int purr_scan_uint(const char **pp, unsigned long *out)
+{
+    const char *p = scan_skip(*pp);
+    if (*p < '0' || *p > '9') {
+        return -1;
+    }
+    char *e;
+    errno = 0;
+    unsigned long v = strtoul(p, &e, 10);
+    if (e == p || errno != 0) {
+        return -1;
+    }
+    *out = v;
+    *pp = e;
+    return 0;
+}
+
+int purr_scan_word(const char **pp, char *out, size_t cap)
+{
+    const char *p = scan_skip(*pp);
+    size_t n = 0;
+    while (p[n] && p[n] != ' ' && p[n] != '\t' && p[n] != '\r' && p[n] != '\n') {
+        n++;
+    }
+    if (n == 0 || cap == 0 || n >= cap) {
+        return -1;
+    }
+    memcpy(out, p, n);
+    out[n] = 0;
+    *pp = p + n;
+    return 0;
+}
+
+int purr_scan_lit(const char **pp, const char *lit)
+{
+    const char *p = scan_skip(*pp);
+    size_t n = strlen(lit);
+    if (strncmp(p, lit, n) != 0) {
+        return -1;
+    }
+    *pp = p + n;
+    return 0;
+}

@@ -21,6 +21,7 @@
 #include "login.h"
 #include "purr_board.h"
 #include "purr_brand.h"
+#include "purr_util.h"
 #include "purr_catcalls.h"
 #include "purr_catrt.h"
 #include "purr_catrt_power.h"
@@ -95,11 +96,13 @@ static int run(void)
         return purr_hwsetup_retry(s_job.a, m, mc) == 0 ? 0 : -1;
     }
     if (strcmp(w, "add") == 0) {
-        int sda = 0, scl = 0, addr = 0;
-        if (sscanf(s_job.b, "%d %d %i", &sda, &scl, &addr) != 3) {
+        const char *fp = s_job.b;
+        long lsda = 0, lscl = 0, laddr = 0;
+        if (purr_scan_int(&fp, 10, &lsda) != 0 || purr_scan_int(&fp, 10, &lscl) != 0 || purr_scan_int(&fp, 0, &laddr) != 0) {
             snprintf(m, mc, "Give the driver name, two pin numbers and an address like 0x55.");
             return -1;
         }
+        int sda = (int)lsda, scl = (int)lscl, addr = (int)laddr;
         return purr_hwsetup_add_manual(s_job.a, sda, scl, addr, m, mc) == 0 ? 0 : -1;
     }
     if (strcmp(w, "read") == 0) {

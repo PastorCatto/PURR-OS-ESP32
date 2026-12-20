@@ -93,8 +93,55 @@ static void test_version(void)
     CHECK(a < b);
 }
 
+static void test_scan(void)
+{
+    /* what purr_catrt_devices.c reads: "%d %d %i" */
+    const char *p = "21 22 0x55";
+    long a, b, c;
+    CHECK_EQ(purr_scan_int(&p, 10, &a), 0);
+    CHECK_EQ(purr_scan_int(&p, 10, &b), 0);
+    CHECK_EQ(purr_scan_int(&p, 0, &c), 0);
+    CHECK_EQ(a, 21); CHECK_EQ(b, 22); CHECK_EQ(c, 0x55);
+    CHECK_EQ(*p, 0);
+    p = "  -5   +7 010";
+    CHECK_EQ(purr_scan_int(&p, 10, &a), 0); CHECK_EQ(a, -5);
+    CHECK_EQ(purr_scan_int(&p, 10, &b), 0); CHECK_EQ(b, 7);
+    CHECK_EQ(purr_scan_int(&p, 0, &c), 0); CHECK_EQ(c, 8);                       /* %i: a leading 0 is octal */
+    p = "abc";
+    CHECK_EQ(purr_scan_int(&p, 10, &a), -1);
+    CHECK(strcmp(p, "abc") == 0);                                                  /* left where it started */
+    p = "";
+    CHECK_EQ(purr_scan_int(&p, 10, &a), -1);
+    p = "99999999999999999999";
+    CHECK_EQ(purr_scan_int(&p, 10, &a), -1);                                       /* does not fit a long */
+
+    /* what purr_lan_discover.c reads: "PURR-REPO! %31s %u %23s" */
+    char name[32], id[24];
+    unsigned long port;
+    p = "PURR-REPO! my-server 8080 abc123\n";
+    CHECK_EQ(purr_scan_lit(&p, "PURR-REPO!"), 0);
+    CHECK_EQ(purr_scan_word(&p, name, sizeof name), 0);
+    CHECK_EQ(purr_scan_uint(&p, &port), 0);
+    CHECK_EQ(purr_scan_word(&p, id, sizeof id), 0);
+    CHECK(strcmp(name, "my-server") == 0 && port == 8080 && strcmp(id, "abc123") == 0);
+    p = "PURR-REPO! x -1 y";
+    purr_scan_lit(&p, "PURR-REPO!"); purr_scan_word(&p, name, sizeof name);
+    CHECK_EQ(purr_scan_uint(&p, &port), -1);                                       /* a minus sign is refused, not wrapped */
+    p = "OTHER! x 1 y";
+    CHECK_EQ(purr_scan_lit(&p, "PURR-REPO!"), -1);
+    char small[4];
+    p = "toolong";
+    CHECK_EQ(purr_scan_word(&p, small, sizeof small), -1);                         /* refused, not cut */
+    p = "abc";
+    CHECK_EQ(purr_scan_word(&p, small, sizeof small), 0);
+    CHECK(strcmp(small, "abc") == 0);
+    p = "   ";
+    CHECK_EQ(purr_scan_word(&p, small, sizeof small), -1);
+}
+
 int main(void)
 {
+    test_scan();
     test_crc();
     test_sha256();
     test_version();

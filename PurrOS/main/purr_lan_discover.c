@@ -10,6 +10,7 @@
 #include "lwip/sockets.h"
 
 #include "purr_repo.h"
+#include "purr_util.h"
 
 static const char *TAG = "lan";
 
@@ -76,16 +77,17 @@ static void take(int s, purr_lan_server_t *out, int max, int *found)
         ip = 0x0A000202u;           /* the VM's user-mode network hands a host reply back as loopback: the host is 10.0.2.2 */
     }
     char name[32], id[24];
-    unsigned port;
-    if (!purr_repo_ip_is_local(ip) || sscanf(buf, "PURR-REPO! %31s %u %23s", name, &port, id) != 3 || port == 0 ||
-        port > 65535) {
+    unsigned long port = 0;
+    const char *bp = buf;
+    if (!purr_repo_ip_is_local(ip) || purr_scan_lit(&bp, "PURR-REPO!") != 0 || purr_scan_word(&bp, name, sizeof(name)) != 0 ||
+        purr_scan_uint(&bp, &port) != 0 || purr_scan_word(&bp, id, sizeof(id)) != 0 || port == 0 || port > 65535) {
         return;                                          /* not ours, or not local: ignored */
     }
     purr_lan_server_t sv;
     snprintf(sv.name, sizeof(sv.name), "%s", name);
     snprintf(sv.id, sizeof(sv.id), "%s", id);
     snprintf(sv.base, sizeof(sv.base), "http://%u.%u.%u.%u:%u", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 255),
-             (unsigned)((ip >> 8) & 255), (unsigned)(ip & 255), port);
+             (unsigned)((ip >> 8) & 255), (unsigned)(ip & 255), (unsigned)port);
     for (int k = 0; k < *found; k++) {
         if (strcmp(out[k].base, sv.base) == 0) {
             return;                                      /* heard already (a probe reply and an announcement) */
