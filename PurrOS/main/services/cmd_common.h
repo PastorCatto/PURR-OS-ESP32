@@ -4,6 +4,12 @@
 
 #include <stdint.h>
 
+#include "purr_abi.h"
+#include "purr_cfg.h"
+#include "purr_cli.h"
+
 int fs_allowed(const char *path, uint8_t need);       /* may the signed-in user reach this path (purr_fs_* permission mode need) */
+int load_cfg(purr_cli_t *cli, purr_flash_t *fl, purr_cfg_t *cfg);   /* open purrcfg and read it (0 read, 1 blank, -1 error) */
+int purr_bl_read_file(const char *path, uint8_t **out, uint32_t *len);   /* a small file into a malloc'd buffer (services/bootswap.c) */
 
 #endif
