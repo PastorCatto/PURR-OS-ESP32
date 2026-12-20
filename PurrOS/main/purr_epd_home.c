@@ -193,7 +193,7 @@ void epd_home_draw(void)
         s_ops->status(&st);
         title("About");
         int y = TITLE_H + 6;
-        snprintf(buf, sizeof(buf), "PURR OS %s", st.version[0] ? st.version : "1.2");
+        snprintf(buf, sizeof(buf), "PURR OS %s", st.version[0] ? st.version : "1.3");
         mini_draw_text(10, y, &mini_font_row, buf, K, W);
         y += 22;
         line(y, "Waveshare ESP32-S3-ePaper-1.54", K);     /* this device (the home is only built for this board) */
