@@ -33,7 +33,7 @@
 extern "C" {
 #endif
 
-#define PURR_DRIVER_BUS_ABI_VERSION 10u
+#define PURR_DRIVER_BUS_ABI_VERSION 11u
 /* The oldest bus table layout this kernel still serves. The table only ever grows at the end (see Drivers/SPEC.md section 4.1), so a driver
  * built against any version from this one up to the current works unchanged: the driver's version is independent of the OS's. Raise this
  * only if a slot is ever moved, which the append-only rule forbids. */
@@ -147,6 +147,17 @@ typedef struct {
     int (*net_saved_get)(const char *ssid, char pass[65]);
     /* Saves a network a paired device handed over (marked as handed over by the link, so Settings can list it). 0 or < 0. */
     int (*net_saved_add)(const char *ssid, const char *pass, const uint8_t peer_id[8]);
+
+    /* ABI 11: I2S, for audio codecs. One handle is one I2S port running as the clock master, 16-bit stereo, Philips (standard) format, with the master clock at
+     * 256 x the sample rate on `mclk_pin` (PURR_PIN_NONE for none). `dout_pin` carries sound to the codec and `din_pin` sound from it; PURR_PIN_NONE for a direction the
+     * board does not wire, and that direction is then not opened. The pins must be ones the driver's device claimed. Ports 0 and 1; 0 is returned on failure
+     * (a port already open, a bad pin, a rate outside 8000 to 96000). The buffers are small on purpose (about 3 KB of internal RAM for each direction), so open it when
+     * sound is wanted and close it when it is not. Frames are interleaved left, right, as int16_t pairs. */
+    uint32_t (*i2s_open)(int port, int mclk_pin, int bclk_pin, int ws_pin, int dout_pin, int din_pin, uint32_t rate_hz);
+    int (*i2s_write)(uint32_t handle, const int16_t *frames, size_t frame_count, uint32_t timeout_ms);   /* frames taken (all of them unless the timeout hit), or < 0 */
+    int (*i2s_read)(uint32_t handle, int16_t *frames, size_t frame_count, uint32_t timeout_ms);          /* frames returned (0 if none arrived in time), or < 0 */
+    int (*i2s_set_rate)(uint32_t handle, uint32_t rate_hz);                                             /* 0 or < 0; the codec's own clock settings are the driver's job */
+    void (*i2s_close)(uint32_t handle);
 } purr_driver_bus_table_t;
 
 /* core -> module direction (Modules/SPEC.md section 6, scoped to drivers): called once per

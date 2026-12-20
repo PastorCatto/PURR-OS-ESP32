@@ -30,9 +30,10 @@ extern "C" {
 #define PURR_DRV_CLASS_BLOCK  6     /* a block device: an SD card, an eMMC, a flash chip with sectors */
 #define PURR_DRV_CLASS_ETHERNET 7   /* a wired network chip that moves raw Ethernet frames (the kernel's own TCP/IP stack sits on top) */
 #define PURR_DRV_CLASS_LINK   9     /* the proximity link: pairing, nearby devices, secure sessions (Modules/drivers/proximity_module.c) */
+#define PURR_DRV_CLASS_AUDIO  10    /* an audio codec on I2S: speaker output and, when the board has one, a microphone (Modules/drivers/es8311_module.c) */
 #define PURR_DRV_CLASS_GAMEPAD 8    /* a gamepad module: nine buttons and a light for each (the Playtime board's input module) */
 
-const char *purr_drv_class_name(uint32_t class_id);   /* "gnss", "lora", "modem", "wifi", "hci", "block", "none", "?" */
+const char *purr_drv_class_name(uint32_t class_id);   /* "gnss", "lora", "modem", "wifi", "hci", "block", "audio", "none", "?" */
 
 /* ---------------------------------------------------------------- GNSS (GPS) */
 
@@ -182,6 +183,25 @@ typedef struct {
     int (*send_frame)(void *h, const uint8_t *frame, size_t len);              /* one frame, 14 to PURR_ETH_MAX_FRAME bytes, sent before it returns; 0 or < 0 */
     int (*recv_frame)(void *h, uint8_t *buf, size_t cap, uint32_t timeout_ms); /* one frame (its length), 0 if none arrived in time, < 0 on a chip error. A longer frame is cut to cap */
 } purr_eth_ops_t;
+
+/* ---------------------------------------------------------------- audio codec */
+
+#define PURR_AUDIO_CAP_PLAY    0x01     /* a speaker or headphone output */
+#define PURR_AUDIO_CAP_CAPTURE 0x02     /* a microphone: only ever opened for an app holding the "mic" permission (the OS checks, never the driver) */
+
+typedef struct {
+    uint32_t version;                                       /* 1 */
+    uint32_t caps;                                          /* PURR_AUDIO_CAP_* */
+    int (*power)(void *h, int on);                          /* the codec's supply and the amplifier; 0 or < 0. Off is the state at start: nothing draws current */
+    /* Opens the codec and the I2S port at `rate_hz` (8000 to 48000) for playback, capture or both (PURR_AUDIO_CAP_* bits). Sound is 16-bit: `channels` is 1 or 2 for
+     * playback (a mono stream is played on both sides). 0 or < 0. Only one open at a time; close() before opening again. */
+    int (*open)(void *h, uint32_t what, uint32_t rate_hz, int channels);
+    int (*close)(void *h);                                  /* stops both directions, mutes, closes the port; 0 */
+    int (*write)(void *h, const int16_t *pcm, size_t frames, uint32_t timeout_ms);   /* frames played (interleaved when channels is 2), or < 0 */
+    int (*read)(void *h, int16_t *pcm, size_t frames, uint32_t timeout_ms);          /* mono frames recorded, 0 if none arrived in time, or < 0 */
+    int (*set_volume)(void *h, int percent);                /* 0 to 100; 0 is silence; 0 or < 0 */
+    int (*set_mic_gain)(void *h, int db);                   /* 0, 6, 12 ... 42, rounded down; 0 or < 0 */
+} purr_audio_ops_t;
 
 /* ---------------------------------------------------------------- gamepad */
 

@@ -49,4 +49,13 @@ menu "PURR OS"
             panel life has not been validated). Fast is the default mode, Settings > Display and the first-run setup change it, and a key held at power-up forces the
             panel's standard refresh for that start.
 
+    # I2S for audio codecs in the driver bus table (bus ABI 11): about 18 KB of kernel flash, so only boards with a codec have it (the Waveshare e-paper board's ES8311). The table's
+    # entries are NULL without it and the "es8311" driver then reports "no driver". A board with a codec elsewhere turns it on here.
+    config PURR_BUS_I2S
+        bool "I2S in the driver bus (audio codecs)"
+        default y if PURR_BOARD_WAVESHARE154
+        default n
+        help
+            Adds i2s_open, i2s_write, i2s_read, i2s_set_rate and i2s_close to the bus table drivers use (purr_driver_bus.h, ABI 11).
+
 endmenu

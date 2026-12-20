@@ -6,6 +6,9 @@
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#if CONFIG_PURR_BUS_I2S
+#include "driver/i2s_std.h"
+#endif
 #include "driver/ledc.h"
 #include "driver/spi_master.h"
 #include "driver/uart.h"
@@ -564,6 +567,140 @@ static void bus_uart_close(uint32_t h)
     }
 }
 
+#if CONFIG_PURR_BUS_I2S
+/* I2S for audio codecs (bus ABI 11): ports 0 and 1, the chip as clock master, 16-bit stereo Philips, MCLK at 256 x the rate. A handle is the port number plus one.
+ * The DMA buffers are internal RAM (about 3 KB a direction), so a driver opens the port only while sound is wanted. */
+#define I2S_DESC_NUM   4
+#define I2S_FRAME_NUM  192
+static struct { uint8_t used; i2s_chan_handle_t tx, rx; int mclk, bclk, ws, dout, din; } s_i2s[2];
+
+static int i2s_pin_ok(int pin)
+{
+    return pin == PURR_PIN_NONE || purr_pin_drivable(pin);
+}
+
+static int i2s_apply(int port, uint32_t rate_hz, int first)
+{
+    i2s_std_config_t sc = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(rate_hz),       /* master clock at 256 x the rate */
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = s_i2s[port].mclk == PURR_PIN_NONE ? I2S_GPIO_UNUSED : (gpio_num_t)s_i2s[port].mclk,
+            .bclk = (gpio_num_t)s_i2s[port].bclk, .ws = (gpio_num_t)s_i2s[port].ws,
+            .dout = s_i2s[port].dout == PURR_PIN_NONE ? I2S_GPIO_UNUSED : (gpio_num_t)s_i2s[port].dout,
+            .din = s_i2s[port].din == PURR_PIN_NONE ? I2S_GPIO_UNUSED : (gpio_num_t)s_i2s[port].din,
+        },
+    };
+    i2s_chan_handle_t ch[2] = {s_i2s[port].tx, s_i2s[port].rx};
+    for (int i = 0; i < 2; i++) {
+        if (ch[i] == NULL) {
+            continue;
+        }
+        if (!first) {
+            if (i2s_channel_disable(ch[i]) != ESP_OK) {
+                return -1;
+            }
+            if (i2s_channel_reconfig_std_clock(ch[i], &sc.clk_cfg) != ESP_OK) {
+                return -1;
+            }
+        } else if (i2s_channel_init_std_mode(ch[i], &sc) != ESP_OK) {
+            return -1;
+        }
+        if (i2s_channel_enable(ch[i]) != ESP_OK) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static uint32_t bus_i2s_open(int port, int mclk_pin, int bclk_pin, int ws_pin, int dout_pin, int din_pin, uint32_t rate_hz)
+{
+    if (port < 0 || port > 1 || s_i2s[port].used || rate_hz < 8000 || rate_hz > 96000 || bclk_pin == PURR_PIN_NONE || ws_pin == PURR_PIN_NONE ||
+        (dout_pin == PURR_PIN_NONE && din_pin == PURR_PIN_NONE) || !i2s_pin_ok(mclk_pin) || !i2s_pin_ok(bclk_pin) || !i2s_pin_ok(ws_pin) ||
+        !i2s_pin_ok(dout_pin) || !i2s_pin_ok(din_pin)) {
+        return 0;
+    }
+    i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG((i2s_port_t)port, I2S_ROLE_MASTER);
+    cc.dma_desc_num = I2S_DESC_NUM;
+    cc.dma_frame_num = I2S_FRAME_NUM;
+    cc.auto_clear = true;                                       /* silence, not a repeat of the last buffer, when the driver is late */
+    s_i2s[port].tx = s_i2s[port].rx = NULL;
+    s_i2s[port].mclk = mclk_pin;
+    s_i2s[port].bclk = bclk_pin;
+    s_i2s[port].ws = ws_pin;
+    s_i2s[port].dout = dout_pin;
+    s_i2s[port].din = din_pin;
+    if (i2s_new_channel(&cc, dout_pin == PURR_PIN_NONE ? NULL : &s_i2s[port].tx, din_pin == PURR_PIN_NONE ? NULL : &s_i2s[port].rx) != ESP_OK) {
+        return 0;
+    }
+    s_i2s[port].used = 1;
+    if (i2s_apply(port, rate_hz, 1) != 0) {
+        if (s_i2s[port].tx) {
+            i2s_del_channel(s_i2s[port].tx);
+        }
+        if (s_i2s[port].rx) {
+            i2s_del_channel(s_i2s[port].rx);
+        }
+        s_i2s[port].tx = s_i2s[port].rx = NULL;
+        s_i2s[port].used = 0;
+        return 0;
+    }
+    return (uint32_t)(port + 1);
+}
+
+static int bus_i2s_write(uint32_t h, const int16_t *frames, size_t frame_count, uint32_t timeout_ms)
+{
+    if (h < 1 || h > 2 || !s_i2s[h - 1].used || s_i2s[h - 1].tx == NULL || frames == NULL) {
+        return -1;
+    }
+    size_t done = 0;
+    if (i2s_channel_write(s_i2s[h - 1].tx, frames, frame_count * 4, &done, timeout_ms) != ESP_OK && done == 0) {
+        return -1;
+    }
+    return (int)(done / 4);
+}
+
+static int bus_i2s_read(uint32_t h, int16_t *frames, size_t frame_count, uint32_t timeout_ms)
+{
+    if (h < 1 || h > 2 || !s_i2s[h - 1].used || s_i2s[h - 1].rx == NULL || frames == NULL) {
+        return -1;
+    }
+    size_t done = 0;
+    esp_err_t e = i2s_channel_read(s_i2s[h - 1].rx, frames, frame_count * 4, &done, timeout_ms);
+    if (e != ESP_OK && e != ESP_ERR_TIMEOUT) {
+        return -1;
+    }
+    return (int)(done / 4);
+}
+
+static int bus_i2s_set_rate(uint32_t h, uint32_t rate_hz)
+{
+    if (h < 1 || h > 2 || !s_i2s[h - 1].used || rate_hz < 8000 || rate_hz > 96000) {
+        return -1;
+    }
+    return i2s_apply((int)(h - 1), rate_hz, 0);
+}
+
+static void bus_i2s_close(uint32_t h)
+{
+    if (h < 1 || h > 2 || !s_i2s[h - 1].used) {
+        return;
+    }
+    int p = (int)(h - 1);
+    if (s_i2s[p].tx) {
+        i2s_channel_disable(s_i2s[p].tx);
+        i2s_del_channel(s_i2s[p].tx);
+    }
+    if (s_i2s[p].rx) {
+        i2s_channel_disable(s_i2s[p].rx);
+        i2s_del_channel(s_i2s[p].rx);
+    }
+    s_i2s[p].tx = s_i2s[p].rx = NULL;
+    s_i2s[p].used = 0;
+}
+
+#endif /* CONFIG_PURR_BUS_I2S */
+
 /* A bus of a device's own (ABI 8). Hosts 1 and 2 are ESP-IDF's SPI2 and SPI3; host 0 is the flash's and the board's shared host is the kernel's. Asking again
  * for the same host with the same pins is fine (a driver probed twice); different pins on a started host are refused. */
 static struct { int used, sclk, mosi, miso; } s_own_bus[3];
@@ -631,6 +768,13 @@ static const purr_driver_bus_table_t s_bus_table = {
     .net_info = purr_link_bus_net_info,
     .net_saved_get = purr_link_bus_net_saved_get,
     .net_saved_add = purr_link_bus_net_saved_add,
+#if CONFIG_PURR_BUS_I2S
+    .i2s_open = bus_i2s_open,
+    .i2s_write = bus_i2s_write,
+    .i2s_read = bus_i2s_read,
+    .i2s_set_rate = bus_i2s_set_rate,
+    .i2s_close = bus_i2s_close,
+#endif
 };
 
 const purr_driver_bus_table_t *purr_driver_bus_table(void)

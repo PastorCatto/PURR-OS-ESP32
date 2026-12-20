@@ -50,6 +50,14 @@ static const purr_epd_cfg_t s_epd_cfg = {
     .spi_hz = 40 * 1000 * 1000,         /* confirmed against the vendor BSP: 40MHz, mode 0 */
 };
 
+/* The audio codec (an ES8311 with the speaker amplifier and a microphone), pins as the vendor's own XiaoZhi firmware for this board has them
+ * (waveshareteam/ESP32-S3-ePaper-1.54, 02_Example/XiaoZhi, boards/waveshare-s3-epaper-1.54/config.h, V1 and V2 agree): I2C SDA 47 and SCL 48, address 0x18 (24),
+ * I2S MCLK 14, BCLK 15, WS 38, data to the codec 45, data from it 16, the amplifier's enable 46 (high = on), the codec's supply switch 42 (low = on). The device's
+ * extra_pins hold six pins, so the five I2S lines and the amplifier are claimed here; the I2C pair and the supply switch are only named in the config. The
+ * driver ("es8311", a signed module) switches the supply and the amplifier on only while sound plays or records. Optional: with no driver it is simply absent. */
+static const purr_kv_cfg_t s_codec_cfg = {.count = 12, .kv = {{"sda", 47}, {"scl", 48}, {"addr", 24}, {"i2s", 0}, {"mclk", 14}, {"bclk", 15},
+                                                             {"ws", 38}, {"dout", 45}, {"din", 16}, {"pa", 46}, {"pwr", 42}, {"pwron", 0}}};
+
 static const purr_device_t s_devices[] = {
     {
         .name = "display", .compatible = "epd1in54", .priority = PURR_PRI_REQUIRED,
@@ -58,6 +66,11 @@ static const purr_device_t s_devices[] = {
          * other device claiming GPIO11 is caught, same as st7789's own list. */
         .extra_pins = {11, 10, 9, 8, 6, PURR_PIN_NONE},
         .cfg = &s_epd_cfg,
+    },
+    {
+        .name = "codec0", .compatible = "es8311", .priority = PURR_PRI_OPTIONAL,
+        .extra_pins = {14, 15, 38, 45, 16, 46},
+        .cfg = &s_codec_cfg,
     },
 };
 

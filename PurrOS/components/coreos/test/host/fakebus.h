@@ -164,6 +164,43 @@ static int fb_lock_depth;
 static void fb_spi_lock(void) { fb_lock_depth++; }
 static void fb_spi_unlock(void) { fb_lock_depth--; }
 
+/* ---- I2S (ABI 11): what open() was asked for, every frame written, and a script of frames to read */
+static int fb_i2s_open_calls, fb_i2s_closed, fb_i2s_port, fb_i2s_mclk, fb_i2s_bclk, fb_i2s_ws, fb_i2s_dout, fb_i2s_din, fb_i2s_fail;
+static uint32_t fb_i2s_rate;
+static int16_t fb_i2s_out[32768], fb_i2s_in[32768];
+static size_t fb_i2s_out_frames, fb_i2s_in_frames, fb_i2s_in_pos;
+static uint32_t fb_i2s_open(int port, int mclk, int bclk, int ws, int dout, int din, uint32_t rate)
+{
+    fb_i2s_open_calls++;
+    fb_i2s_port = port;
+    fb_i2s_mclk = mclk;
+    fb_i2s_bclk = bclk;
+    fb_i2s_ws = ws;
+    fb_i2s_dout = dout;
+    fb_i2s_din = din;
+    fb_i2s_rate = rate;
+    return fb_i2s_fail ? 0 : 3;
+}
+static int fb_i2s_write(uint32_t h, const int16_t *f, size_t n, uint32_t ms)
+{
+    (void)h;
+    (void)ms;
+    memcpy(fb_i2s_out + fb_i2s_out_frames * 2, f, n * 4);
+    fb_i2s_out_frames += n;
+    return (int)n;
+}
+static int fb_i2s_read(uint32_t h, int16_t *f, size_t n, uint32_t ms)
+{
+    (void)h;
+    (void)ms;
+    size_t have = fb_i2s_in_frames - fb_i2s_in_pos, take = have < n ? have : n;
+    memcpy(f, fb_i2s_in + fb_i2s_in_pos * 2, take * 4);
+    fb_i2s_in_pos += take;
+    return (int)take;
+}
+static int fb_i2s_set_rate(uint32_t h, uint32_t r) { (void)h; fb_i2s_rate = r; return 0; }
+static void fb_i2s_close(uint32_t h) { (void)h; fb_i2s_closed++; }
+
 static purr_driver_bus_table_t fb_table(void)
 {
     purr_driver_bus_table_t t;
@@ -191,6 +228,11 @@ static purr_driver_bus_table_t fb_table(void)
     t.spi_open_bus = fb_spi_open_bus;
     t.spi_lock = fb_spi_lock;
     t.spi_unlock = fb_spi_unlock;
+    t.i2s_open = fb_i2s_open;
+    t.i2s_write = fb_i2s_write;
+    t.i2s_read = fb_i2s_read;
+    t.i2s_set_rate = fb_i2s_set_rate;
+    t.i2s_close = fb_i2s_close;
     return t;
 }
 
