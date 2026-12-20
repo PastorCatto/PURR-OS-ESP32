@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""ram_budget.py: the internal-RAM budget of one build, from its link map (plan1.md D23 item 8, plan6.md "Internal RAM audit").
+"""ram_budget.py: the internal-RAM and flash budget of one build, from its link map (plan1.md D23 item 8, D25, plan6.md "Internal RAM audit").
 
-    python3 tools/ram_budget.py <build dir> [--board NAME] [--top N] [--budget spec/ram_budget.toml]
+    python3 tools/ram_budget.py <build dir> [--board NAME] [--top N] [--budget spec/ram_budget.toml] [--write-flash-baseline]
 
-Prints the biggest objects by fast-RAM data+bss and the static D/IRAM use, and exits 1 when an object is over its limit or
-the whole image is over the board's ceiling. Needs the IDF environment (esp_idf_size)."""
+Prints the biggest objects by fast-RAM data+bss and the static D/IRAM use, then the flash use of the image and of each component (library), and exits 1 when an
+object is over its limit, the image is over the board's ceilings, or a component grew past its limit in [boards.<board>.flash]. --write-flash-baseline prints a
+[boards.<board>.flash] table from this build (the limit of each component is its size plus 3%, rounded up to 1 KB) to paste into the budget file after a deliberate
+change. Needs the IDF environment (esp_idf_size)."""
 import argparse
 import json
 import os
@@ -31,6 +33,7 @@ def main():
     ap.add_argument("--board")
     ap.add_argument("--top", type=int, default=12)
     ap.add_argument("--budget", default=os.path.join(ROOT, "spec", "ram_budget.toml"))
+    ap.add_argument("--write-flash-baseline", action="store_true")
     a = ap.parse_args()
     board = a.board or os.path.basename(os.path.normpath(a.build)).replace("f_", "")
     with open(a.budget, "rb") as f:
@@ -73,7 +76,42 @@ def main():
             line += " (ceiling %d%s)" % (ceil, ", OVER" if stat > ceil else "")
             bad += 1 if stat > ceil else 0
         print(line)
+    bad += flash_report(a, board, bud)
     sys.exit(1 if bad else 0)
+
+
+def flash_report(a, board, bud):
+    """The flash side: the image size against the slot, and every component against its limit. Returns the number of problems."""
+    arch = size_json(a.build, ["--archives"])
+    comps = sorted(((v.get("flash_total", 0), n) for n, v in arch.items() if v.get("flash_total", 0)), reverse=True)
+    tot = size_json(a.build, [])
+    image = tot.get("total_size")
+    if a.write_flash_baseline:
+        print("\n[boards.%s.flash.components]" % board)
+        for n, name in comps:
+            if n >= 2048:
+                print('"%s" = %d' % (name, -(-int(n * 1.03) // 1024) * 1024))
+        return 0
+    fb = bud.get("boards", {}).get(board, {}).get("flash", {})
+    comp_lim = fb.get("components", {})
+    bad = 0
+    print("flash: image %s bytes" % image, end="")
+    if fb.get("image_max") and image:
+        over = image > fb["image_max"]
+        print(" (limit %d, %d free%s)" % (fb["image_max"], fb["image_max"] - image, ", OVER" if over else ""), end="")
+        bad += 1 if over else 0
+    print("; biggest components:")
+    for n, name in comps[:10]:
+        lim = comp_lim.get(name)
+        over = lim is not None and n > lim
+        bad += 1 if over else 0
+        print("  %8d  %s%s" % (n, name, "" if lim is None else "  (limit %d%s)" % (lim, ", OVER" if over else "")))
+    for n, name in comps[10:]:
+        lim = comp_lim.get(name)
+        if lim is not None and n > lim:
+            print("  %8d  %s  OVER %d" % (n, name, lim))
+            bad += 1
+    return bad
 
 
 if __name__ == "__main__":
