@@ -1035,3 +1035,5 @@ Candidates built unsigned in scratch (`/home/user/tmp/c_tdtest` = `-Os` + nano p
   | Heltec V3 | 1,403,488 | 1,255,776 | 147,712 | 313 KB | 201,807 to 196,315 |
 
   The T-Deck Plus test build with the console is 2,021,984. `libesp_app_format.a` in the size tool is the merged string pool (see above), so `ram_budget.py` no longer limits it; the image total is the check. Other budget limits can be tightened once the candidate is adopted.
+
+- **commands.c split, first piece (commit 19ad62f7):** the bootloader swap and the pending-update swap (about 320 lines, KittenOS's side) now live in `PurrOS/main/services/bootswap.c`; `commands.c` is 6,803 lines (was 7,125). `load_cfg` and the small file reader (`purr_bl_read_file`) are shared through `services/cmd_common.h`. No behaviour change; the T-Deck Plus release candidate links (2,020,048 bytes, +1 KB for two small duplicated readers). Not run on a device. Next groups to move: the driver modules (about 900 lines at the end) and the net install.
