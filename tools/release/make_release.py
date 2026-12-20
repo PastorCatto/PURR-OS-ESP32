@@ -110,6 +110,7 @@ def main():
     ap.add_argument("--drivers-abi", type=int, default=0, help="the driver bus ABI those drivers need (default: this tree's PURR_DRIVER_BUS_ABI_VERSION)")
     ap.add_argument("--blank-image", action="store_true", help="also build the whole-flash fresh-device image of this board (needs --bootloader, the raw bootloader.bin) "
                     "into <out>/Flash/, with the offsets and the steps for https://esptool.spacehuhn.com/ and tools/flash/purr_flash.py --fresh")
+    ap.add_argument("--blank-image-no-drivers", dest="no_drivers_ok", action="store_true", help="allow --blank-image without --drivers (a test image that boots without display or input)")
     ap.add_argument("--partition-table", default=os.path.join(ROOT, "out", "stdfull", "partition_table", "partition-table.bin"),
                     help="the partition-table.bin of the build whose layout this release uses (for --blank-image)")
     ap.add_argument("--key-id", default="3", help="the id of the boot key (default 3: the rotated key of 1.1 and later; the old key 1 is deprecated)")
@@ -225,6 +226,9 @@ def main():
     if a.blank_image:
         if not a.bootloader:
             sys.exit("--blank-image needs --bootloader (the raw bootloader.bin of this release)")
+        if not a.drivers and not a.no_drivers_ok:
+            sys.exit("--blank-image needs --drivers (tools/release/make_drivers_partition.py): without the drivers partition a fresh device boots with no display, "
+                     "keyboard or touch driver. --blank-image-no-drivers builds it anyway (for a test).")
         fl = os.path.join(out, "Flash")
         os.makedirs(fl)
         tb = os.path.join(fl, "purrcfg.tmp")
