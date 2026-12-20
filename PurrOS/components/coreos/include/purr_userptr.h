@@ -18,7 +18,7 @@ void purr_up_init(purr_up_set_t *s);
 int purr_up_add(purr_up_set_t *s, const void *base, size_t len, uint8_t mode);
 /* Remove a grant added with exactly this base. 0, or -1 when it is not there. */
 int purr_up_remove(purr_up_set_t *s, const void *base);
-/* 1 when [p, p+len) lies wholly inside ONE range that has every bit of `need` (PURR_UP_R / PURR_UP_W). len 0 is ok for any non-NULL p. NULL, wrap-around and ranges that span two adjacent ranges give 0 (a span is refused on purpose: two ranges may differ in mode). */
+/* 1 when [p, p+len) lies wholly inside ONE range that has every bit of `need` (PURR_UP_R / PURR_UP_W). len 0 still has to point into a range with the access (the check is the same for every length; NULL is never ok). NULL, wrap-around and ranges that span two adjacent ranges give 0 (a span is refused on purpose: two ranges may differ in mode). */
 int purr_up_ok(const purr_up_set_t *s, const void *p, size_t len, uint8_t need);
 /* 1 when a NUL-terminated string starting at p ends inside one readable range within max bytes (NUL included). Never reads outside the set. */
 int purr_up_str_ok(const purr_up_set_t *s, const char *p, size_t max);
