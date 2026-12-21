@@ -1111,3 +1111,13 @@ Method: each item's named artifacts and counts were looked up in the tree (`chec
 | **D26** text UI | `purr_tui` grid, cp437 cells, themes, diff, ANSI backend, Unscii font tables, cell-to-RGB565 renderer, previews (this session, 487 host checks) | widgets, pointer, panel and e-paper backends, loader screens, KittenOS 2 screens, the LVGL-free profiles | a device or VM to test the backends |
 **Cross-cutting facts:** the committed 1.2 kernel has 1.5 KB free in its slot; the `-Os` plus nano candidate has about 205 KB (T-Deck Plus); the task-manager heap corruption (suspect: an app task's PSRAM stack overflowing into the block below) is open and needs a signed test build; signing waits for the owner's passphrase.
 **Order that follows from the dependencies (host-only first):** (1) finish D26, because the loader and KittenOS 2 are where the LVGL weight leaves; (2) D18's small leftovers (network permission, isolation 3 -> 0, the module-loader split); (3) D19 step 2 and `conformance.toml`; (4) D22's hook table (a small core table, host-testable) before more catcalls land; (5) D23's tier field and the Store's buffers; (6) D24 step (ii), the written protocol; D21 step 0 last, because it touches every file and needs three builds.
+
+
+### 2026-12-21: D22 started, and what was decided on the way
+
+- **Core landed (host-tested, 55 checks):** `purr_audit.[ch]`, a hook table plus a ring (append-only when sealed) and five rules (mic in the background, catcall flood, refused again and again, grant used at once, crash loop). It records and reports; it never blocks.
+- **Wired on the device:** permission decisions (`purr_catrt_perm_gate`), grants, microphone open/refuse/close, app start and stop (a forced delete is reported as KILLED). The ring lives in PSRAM (`purr_mem` BULK) and is off on a device with no PSRAM. New admin command `audit [log [n] | clear]`; `clear` is refused on a hardened device.
+- **Not wired, and why:** the CATCALL event kind. This plan assumed a catcall dispatcher; there is none. App catcalls are direct function-table calls, and `purr_catrt_caller` is also hit every frame by `ui` and `game`, so a hook there would flag games. It needs a per-catcall id and operation first.
+- **Network permission: deferred.** No catcall gives an app network access today (store, messaging, link and devices have their own permissions), so a network permission would gate nothing. Decide it with the first catcall that exposes the network.
+- **Isolation 3 to 0: deferred.** It needs the Playtime path and the iPod shell reworked and built; the iPod shell is not built in on any board.
+- **Baseline build (T-Deck Plus, full, -Os, nano printf):** purros.bin 1,928,960 bytes before the Auditor.
