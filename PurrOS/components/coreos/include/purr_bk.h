@@ -1,0 +1,116 @@
+/*
+ * purr_bk.h - the Broken Kitty screens (the recovery loader's text UI, plan1.md D26 "decisions").
+ *
+ * Broken Kitty is basic: why you are here, restore over Wi-Fi (or the wired network), restore from the SD card, harden the device (loader only), start
+ * KittenOS, reboot. KittenOS has the control (purr_kitten.h). This file is a state machine over purr_tui widgets and a small table of calls into the system
+ * (purr_bk_ops_t), so it runs the same on the device and in a host test with a mock system. Slow work is a job: started, then polled from purr_bk_tick(),
+ * never blocking. No heap, no LVGL, no display: purr_bk_draw() paints a purr_tui grid and the caller flushes it (purr_tui_panel.h).
+ */
+#ifndef PURR_BK_H
+#define PURR_BK_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "purr_tui.h"
+#include "purr_tui_ui.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PURR_BK_MAX_AP 8
+#define PURR_BK_MAX_IMG 4
+
+typedef struct { char ssid[33]; int rssi; int secure; } purr_bk_ap_t;
+typedef struct { char name[16]; char version[12]; } purr_bk_img_t;
+
+typedef struct {
+    int found;                          /* a card with a /purr-recovery folder */
+    int card_mb;
+    int n;
+    purr_bk_img_t img[PURR_BK_MAX_IMG];
+    int all_signed;                     /* every image verifies against the boot key */
+} purr_bk_sd_t;
+
+typedef enum {
+    PURR_BK_LOCK_NONE = 0,              /* no lock block found */
+    PURR_BK_LOCK_FOUND,                 /* a lock block that PURR signed (the check ran: the signature and the never-weaken rule) */
+    PURR_BK_LOCK_ALREADY                /* the device is hardened already */
+} purr_bk_lock_t;
+
+typedef enum {
+    PURR_BK_JOB_SCAN,                   /* list the Wi-Fi networks */
+    PURR_BK_JOB_CONNECT,                /* a = ssid, b = password (empty for an open network) */
+    PURR_BK_JOB_RESTORE_NET,            /* restore from the release channel (or the dev server) over the network */
+    PURR_BK_JOB_RESTORE_SD,             /* restore from the SD card */
+    PURR_BK_JOB_LOCK_FETCH,             /* fetch the lock block over the network (the glue connects with the remembered network first) */
+    PURR_BK_JOB_HARDEN                  /* write the checked lock block */
+} purr_bk_job_t;
+
+typedef struct {
+    const char *(*reason)(void *ctx);                           /* "Boot failed 3 times: watchdog", or NULL */
+    int (*wired)(void *ctx);                                    /* 1 on a wired network: no Wi-Fi pages */
+    void (*sd_status)(void *ctx, purr_bk_sd_t *out);
+    purr_bk_lock_t (*lock_status)(void *ctx);
+    int (*scan_results)(void *ctx, purr_bk_ap_t *out, int max);
+    int (*job_start)(void *ctx, purr_bk_job_t kind, const char *a, const char *b);                 /* 0 = started */
+    int (*job_poll)(void *ctx, purr_bk_job_t kind, char *msg, size_t cap, int *per_mille);          /* -1 running, 0 done, 1 failed (msg says why) */
+    void (*start_kitten)(void *ctx);
+    void (*reboot)(void *ctx);
+} purr_bk_ops_t;
+
+typedef enum {
+    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR
+} purr_bk_screen_t;
+
+/* The attributes the screens use (themes give the colours; see purr_tui.h for PURR_TUI_ATTR). */
+typedef struct {
+    uint8_t desk, bar, dlg, dlg_title, hot, warn, key, keyhot;
+} purr_bk_style_t;
+
+extern const purr_bk_style_t purr_bk_style_dos;
+extern const purr_bk_style_t purr_bk_style_phosphor;
+extern const purr_bk_style_t purr_bk_style_paper;
+
+typedef struct {
+    const purr_bk_ops_t *ops;
+    void *ctx;
+    const purr_bk_style_t *style;
+    int cols, rows;                     /* the grid it draws on */
+    int small;                          /* the 25 x 25 e-paper layout: shorter labels, two-row items */
+    purr_bk_screen_t screen, back;      /* back: where Back goes from the pages below the home screen */
+    purr_tui_menu_t home, wifi;
+    purr_tui_buttons_t btn;
+    purr_tui_field_t pass, confirm;
+    char pass_buf[64], confirm_buf[16];
+    purr_bk_ap_t ap[PURR_BK_MAX_AP];
+    int n_ap, chosen;
+    char label[PURR_BK_MAX_AP][40];     /* the Wi-Fi list rows */
+    const char *item[PURR_BK_MAX_AP];
+    const char *home_item[5];
+    int hfocus;                         /* the harden page: 0 the confirmation field, 1 the buttons */
+    char note[48];                      /* a one-line hint on the current page */
+    purr_bk_sd_t sd;
+    purr_bk_lock_t lock;
+    purr_bk_job_t job;                  /* the running job, while screen is SCANNING or RUN */
+    int job_running;
+    int per_mille;
+    char msg[64];                       /* what the job reports, or why it failed */
+    char title[24];                     /* the RUN page's heading */
+    int after_connect;                  /* a CONNECT job finishes into the restore (or the lock fetch) */
+    int lock_net;                       /* the connect was for the lock fetch, not the restore */
+    int result_restart;                 /* DONE: a restore finished, so the device restarts */
+    int reboot_wait_ms;
+} purr_bk_t;
+
+void purr_bk_init(purr_bk_t *bk, const purr_bk_ops_t *ops, void *ctx, const purr_bk_style_t *style, int cols, int rows, int small);
+void purr_bk_event(purr_bk_t *bk, const purr_tui_event_t *ev);
+void purr_bk_tick(purr_bk_t *bk, uint32_t dt_ms);               /* polls the running job */
+void purr_bk_draw(const purr_bk_t *bk, purr_tui_t *t);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* PURR_BK_H */

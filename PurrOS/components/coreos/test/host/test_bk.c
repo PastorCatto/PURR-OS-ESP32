@@ -1,0 +1,392 @@
+/* The Broken Kitty screens (purr_bk.c) driven by scripted keys over a mock system: every flow the mock-ups show, and the failures. */
+#include <stdio.h>
+#include <string.h>
+
+#include "testkit.h"
+#include "purr_bk.h"
+
+typedef struct {
+    int wired;
+    purr_bk_sd_t sd;
+    purr_bk_lock_t lock;
+    purr_bk_ap_t aps[3];
+    int n_aps;
+    purr_bk_job_t started[8];
+    char a[8][40], b[8][40];
+    int n_started;
+    int polls_left;                     /* a job reports "running" this many times, then finishes */
+    int result;                         /* 0 done, 1 failed */
+    char fail_msg[40];
+    int reboots, kitten;
+    int lock_after_fetch;               /* what lock_status says after a fetch */
+} mock_t;
+
+static const char *m_reason(void *c) { (void)c; return "Boot failed 3 times: watchdog"; }
+static int m_wired(void *c) { return ((mock_t *)c)->wired; }
+static void m_sd(void *c, purr_bk_sd_t *o) { *o = ((mock_t *)c)->sd; }
+static purr_bk_lock_t m_lock(void *c) { return ((mock_t *)c)->lock; }
+static int m_scan(void *c, purr_bk_ap_t *o, int max)
+{
+    mock_t *m = c;
+    int n = m->n_aps < max ? m->n_aps : max;
+    memcpy(o, m->aps, (size_t)n * sizeof(o[0]));
+    return n;
+}
+static int m_start(void *c, purr_bk_job_t k, const char *a, const char *b)
+{
+    mock_t *m = c;
+    snprintf(m->a[m->n_started], sizeof(m->a[0]), "%s", a != NULL ? a : "");
+    snprintf(m->b[m->n_started], sizeof(m->b[0]), "%s", b != NULL ? b : "");
+    m->started[m->n_started++] = k;
+    m->polls_left = 2;
+    return 0;
+}
+static int m_poll(void *c, purr_bk_job_t k, char *msg, size_t cap, int *pm)
+{
+    mock_t *m = c;
+    (void)k;
+    if (m->polls_left > 0) {
+        m->polls_left--;
+        *pm = m->polls_left == 1 ? 300 : 700;
+        snprintf(msg, cap, "working");
+        return -1;
+    }
+    if (m->result == 1) {
+        snprintf(msg, cap, "%s", m->fail_msg);
+        return 1;
+    }
+    if (k == PURR_BK_JOB_LOCK_FETCH) {
+        m->lock = (purr_bk_lock_t)m->lock_after_fetch;
+    }
+    return 0;
+}
+static void m_kitten(void *c) { ((mock_t *)c)->kitten++; }
+static void m_reboot(void *c) { ((mock_t *)c)->reboots++; }
+
+static const purr_bk_ops_t ops = {m_reason, m_wired, m_sd, m_lock, m_scan, m_start, m_poll, m_kitten, m_reboot};
+
+static purr_tui_cell_t front[PURR_TUI_MAX_COLS * PURR_TUI_MAX_ROWS], shown[PURR_TUI_MAX_COLS * PURR_TUI_MAX_ROWS];
+
+static void key(purr_bk_t *bk, int k)
+{
+    purr_tui_event_t ev = {PURR_TUI_EV_KEY, k, 0, 0};
+    purr_bk_event(bk, &ev);
+}
+
+static void typeit(purr_bk_t *bk, const char *s)
+{
+    for (; *s; s++) {
+        key(bk, *s);
+    }
+}
+
+static void run_job(purr_bk_t *bk)
+{
+    for (int i = 0; i < 6; i++) {
+        purr_bk_tick(bk, 100);
+    }
+}
+
+static int screen_has(purr_bk_t *bk, int small, const char *text)
+{
+    purr_tui_t t;
+    purr_tui_init(&t, small ? 25 : 40, small ? 25 : 15, front, shown);
+    purr_bk_draw(bk, &t);
+    size_t n = strlen(text);
+    for (int y = 0; y < t.rows; y++) {
+        for (int x = 0; x + (int)n <= t.cols; x++) {
+            int ok = 1;
+            for (size_t i = 0; i < n && ok; i++) {
+                ok = t.front[y * t.cols + x + (int)i].ch == (uint8_t)text[i];
+            }
+            if (ok) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static void base(mock_t *m)
+{
+    memset(m, 0, sizeof(*m));
+    m->sd.found = 1;
+    m->sd.card_mb = 14000;
+    m->sd.n = 3;
+    snprintf(m->sd.img[0].name, sizeof(m->sd.img[0].name), "KittenOS");
+    snprintf(m->sd.img[0].version, sizeof(m->sd.img[0].version), "1.3");
+    snprintf(m->sd.img[1].name, sizeof(m->sd.img[1].name), "Kernel");
+    snprintf(m->sd.img[2].name, sizeof(m->sd.img[2].name), "Loader");
+    m->sd.all_signed = 1;
+    snprintf(m->aps[0].ssid, sizeof(m->aps[0].ssid), "HomeNet");
+    m->aps[0].rssi = -50;
+    m->aps[0].secure = 1;
+    snprintf(m->aps[1].ssid, sizeof(m->aps[1].ssid), "CoffeeShop");
+    m->aps[1].rssi = -80;
+    m->aps[1].secure = 0;
+    m->n_aps = 2;
+}
+
+static void test_home_draws(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    for (int small = 0; small < 2; small++) {
+        purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, small ? 25 : 40, small ? 25 : 15, small);
+        CHECK(screen_has(&bk, small, "Broken Kitty"));
+        CHECK(screen_has(&bk, small, small ? "Wi-Fi restore" : "Restore over Wi-Fi"));
+        CHECK(screen_has(&bk, small, small ? "Harden" : "Harden this device"));
+        if (!small) {
+            CHECK(screen_has(&bk, small, "Boot failed 3 times"));
+        }
+    }
+    m.wired = 1;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    CHECK(screen_has(&bk, 0, "Restore over the network"));
+}
+
+static void test_sd_restore(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_SD);
+    CHECK(screen_has(&bk, 0, "Card found: 14000 MB"));
+    CHECK(screen_has(&bk, 0, "All signed by PURR."));
+    key(&bk, PURR_TUI_K_ENTER);                                   /* Restore */
+    CHECK_EQ(bk.screen, PURR_BK_RUN);
+    CHECK_EQ(m.started[0], PURR_BK_JOB_RESTORE_SD);
+    purr_bk_tick(&bk, 100);
+    CHECK(bk.per_mille >= 0);
+    CHECK(screen_has(&bk, 0, "Do not switch off."));
+    key(&bk, PURR_TUI_K_ESC);                                     /* nothing to cancel with while it writes */
+    CHECK_EQ(bk.screen, PURR_BK_RUN);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_DONE);
+    CHECK_EQ(m.reboots, 0);
+    for (int i = 0; i < 50; i++) {
+        purr_bk_tick(&bk, 100);
+    }
+    CHECK_EQ(m.reboots, 1);                                       /* it restarts by itself, once */
+}
+
+static void test_sd_problems(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    m.sd.found = 0;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK(screen_has(&bk, 0, "No SD card found."));
+    m.sd.found = 1;
+    key(&bk, PURR_TUI_K_ENTER);                                   /* Retry finds it */
+    CHECK(screen_has(&bk, 0, "Card found"));
+    key(&bk, PURR_TUI_K_ESC);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+    m.sd.all_signed = 0;                                          /* an image that is not signed by PURR cannot be restored */
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK(screen_has(&bk, 0, "Not signed by PURR."));
+    CHECK_EQ(bk.btn.n, 1);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+    CHECK_EQ(m.n_started, 0);
+}
+
+static void test_wifi_restore(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_ENTER);                                   /* Restore over Wi-Fi */
+    CHECK_EQ(bk.screen, PURR_BK_SCANNING);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_WIFI);
+    CHECK(screen_has(&bk, 0, "HomeNet"));
+    CHECK(screen_has(&bk, 0, "CoffeeShop"));
+    key(&bk, PURR_TUI_K_ENTER);                                   /* HomeNet is secure */
+    CHECK_EQ(bk.screen, PURR_BK_PASSWORD);
+    key(&bk, PURR_TUI_K_ENTER);                                   /* an empty password does nothing */
+    CHECK_EQ(bk.screen, PURR_BK_PASSWORD);
+    typeit(&bk, "hunter2");
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_RUN);
+    CHECK_EQ(m.started[1], PURR_BK_JOB_CONNECT);
+    CHECK(strcmp(m.a[1], "HomeNet") == 0 && strcmp(m.b[1], "hunter2") == 0);
+    run_job(&bk);
+    CHECK_EQ(m.started[2], PURR_BK_JOB_RESTORE_NET);              /* connected: the restore starts by itself */
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_DONE);
+
+    base(&m);                                                     /* an open network goes straight to connecting */
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(m.started[1], PURR_BK_JOB_CONNECT);
+    CHECK(strcmp(m.a[1], "CoffeeShop") == 0 && m.b[1][0] == '\0');
+
+    base(&m);                                                     /* a wired network skips all of it */
+    m.wired = 1;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(m.started[0], PURR_BK_JOB_RESTORE_NET);
+}
+
+static void test_failures_and_cancel(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    m.result = 1;
+    snprintf(m.fail_msg, sizeof(m.fail_msg), "wrong password");
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_ERROR);                           /* the scan itself failed */
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+    m.result = 0;
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    key(&bk, PURR_TUI_K_ENTER);
+    typeit(&bk, "x");
+    m.result = 1;
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_ERROR);
+    CHECK(screen_has(&bk, 0, "wrong password"));
+    CHECK(screen_has(&bk, 0, "Could not connect"));
+    key(&bk, PURR_TUI_K_ESC);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+
+    m.result = 0;                                                 /* Esc while scanning gives the job up */
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_SCANNING);
+    key(&bk, PURR_TUI_K_ESC);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+    CHECK_EQ(bk.job_running, 0);
+
+    m.n_aps = 0;                                                  /* no networks at all */
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_ERROR);
+    CHECK(screen_has(&bk, 0, "No networks found"));
+}
+
+static void test_harden(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    m.lock = PURR_BK_LOCK_ALREADY;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_HARDEN);
+    CHECK(screen_has(&bk, 0, "Already hardened."));
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+    CHECK_EQ(m.n_started, 0);
+
+    m.lock = PURR_BK_LOCK_NONE;                                   /* no lock block anywhere */
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK(screen_has(&bk, 0, "No lock block found."));
+    key(&bk, PURR_TUI_K_ENTER);                                   /* SD card: look again, still not there */
+    CHECK(screen_has(&bk, 0, "Not on the SD card."));
+    m.wired = 1;                                                  /* a wired device fetches it over the network */
+    key(&bk, PURR_TUI_K_RIGHT);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(m.started[0], PURR_BK_JOB_LOCK_FETCH);
+    m.lock_after_fetch = PURR_BK_LOCK_FOUND;
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_HARDEN);                          /* fetched and checked: the confirmation page */
+    CHECK(screen_has(&bk, 0, "Type HARDEN to go on:"));
+    CHECK_EQ(bk.btn.focus, 1);                                    /* Cancel is the default */
+
+    typeit(&bk, "HARD");                                          /* a wrong confirmation does not harden */
+    key(&bk, PURR_TUI_K_ENTER);
+    key(&bk, PURR_TUI_K_LEFT);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(m.n_started, 1);
+    CHECK(screen_has(&bk, 0, "Type HARDEN first."));
+    CHECK_EQ(bk.hfocus, 0);
+    typeit(&bk, "EN");
+    key(&bk, PURR_TUI_K_ENTER);                                   /* to the buttons */
+    CHECK_EQ(bk.hfocus, 1);
+    key(&bk, PURR_TUI_K_ENTER);                                   /* Enter alone is Cancel */
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+    CHECK_EQ(m.n_started, 1);
+
+    for (int i = 0; i < 5; i++) {                                 /* once more, and this time through (the highlight stays where it was) */
+        key(&bk, PURR_TUI_K_UP);
+    }
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_DOWN);
+    m.lock = PURR_BK_LOCK_FOUND;
+    key(&bk, PURR_TUI_K_ENTER);
+    typeit(&bk, "HARDEN");
+    key(&bk, PURR_TUI_K_TAB);
+    key(&bk, PURR_TUI_K_LEFT);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(m.started[1], PURR_BK_JOB_HARDEN);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_DONE);
+    CHECK(screen_has(&bk, 0, "This device is hardened."));
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);                            /* hardening does not restart the device */
+    CHECK_EQ(m.reboots, 0);
+}
+
+static void test_kitten_and_reboot(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    for (int i = 0; i < 3; i++) {
+        key(&bk, PURR_TUI_K_DOWN);
+    }
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(m.kitten, 1);
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(m.reboots, 1);
+}
+
+static void test_pointer(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    purr_tui_t t;
+    purr_tui_init(&t, 40, 15, front, shown);
+    purr_bk_draw(&bk, &t);
+    /* a click on the second item (the SD card) needs a press and a release on it */
+    purr_tui_event_t down = {PURR_TUI_EV_PTR_DOWN, 0, 10, 6}, up = {PURR_TUI_EV_PTR_UP, 0, 10, 6};
+    purr_bk_event(&bk, &down);
+    purr_bk_event(&bk, &up);
+    CHECK_EQ(bk.screen, PURR_BK_SD);
+}
+
+int main(void)
+{
+    test_home_draws();
+    test_sd_restore();
+    test_sd_problems();
+    test_wifi_restore();
+    test_failures_and_cancel();
+    test_harden();
+    test_kitten_and_reboot();
+    test_pointer();
+    TK_DONE("test_bk");
+}
