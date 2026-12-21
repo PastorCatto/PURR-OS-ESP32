@@ -77,6 +77,7 @@ typedef struct {
     const purr_bk_ops_t *ops;
     void *ctx;
     const purr_bk_style_t *style;
+    const char *app_title;              /* the bar's title: "Broken Kitty", or KittenOS's own when it runs the Wi-Fi pages */
     int cols, rows;                     /* the grid it draws on */
     int small;                          /* the 25 x 25 e-paper layout: shorter labels, two-row items */
     purr_bk_screen_t screen, back;      /* back: where Back goes from the pages below the home screen */
@@ -101,10 +102,14 @@ typedef struct {
     int after_connect;                  /* a CONNECT job finishes into the restore (or the lock fetch) */
     int lock_net;                       /* the connect was for the lock fetch, not the restore */
     int result_restart;                 /* DONE: a restore finished, so the device restarts */
+    int embedded;                       /* KittenOS runs the Wi-Fi pages: a finished connection is the end (no restore), and leaving sets `exited` */
+    int exited;
     int reboot_wait_ms;
 } purr_bk_t;
 
 void purr_bk_init(purr_bk_t *bk, const purr_bk_ops_t *ops, void *ctx, const purr_bk_style_t *style, int cols, int rows, int small);
+/* KittenOS's "Wi-Fi and dev server": scan, pick, password, connect, then `exited` is set (also on Esc). */
+void purr_bk_open_wifi(purr_bk_t *bk);
 void purr_bk_event(purr_bk_t *bk, const purr_tui_event_t *ev);
 void purr_bk_tick(purr_bk_t *bk, uint32_t dt_ms);               /* polls the running job */
 void purr_bk_draw(const purr_bk_t *bk, purr_tui_t *t);

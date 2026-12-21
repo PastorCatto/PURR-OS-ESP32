@@ -70,6 +70,9 @@ static void set_msg(purr_bk_t *bk, const char *s)
 
 static void go_home(purr_bk_t *bk)
 {
+    if (bk->embedded) {
+        bk->exited = 1;                                  /* KittenOS takes the screen back */
+    }
     bk->screen = PURR_BK_HOME;
     bk->job_running = 0;
     bk->after_connect = 0;
@@ -269,6 +272,15 @@ static void event_harden(purr_bk_t *bk, const purr_tui_event_t *ev)
     }
 }
 
+void purr_bk_open_wifi(purr_bk_t *bk)
+{
+    bk->embedded = 1;
+    bk->exited = 0;
+    bk->after_connect = 0;
+    bk->lock_net = 0;
+    open_wifi_scan(bk);
+}
+
 void purr_bk_event(purr_bk_t *bk, const purr_tui_event_t *ev)
 {
     switch (bk->screen) {
@@ -366,7 +378,11 @@ static void job_finished(purr_bk_t *bk, int failed)
         }
         break;
     case PURR_BK_JOB_CONNECT:
-        if (bk->lock_net) {
+        if (bk->embedded) {
+            set_msg(bk, "Connected.");
+            bk->result_restart = 0;
+            bk->screen = PURR_BK_DONE;
+        } else if (bk->lock_net) {
             start(bk, PURR_BK_JOB_LOCK_FETCH, NULL, NULL, "Fetching", "Fetching the lock block");
         } else {
             start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", "Reading KittenOS");
@@ -427,7 +443,7 @@ static void frame(const purr_bk_t *bk, purr_tui_t *t)
     const purr_bk_style_t *st = bk->style;
     purr_tui_clear(t, st->desk);
     purr_tui_fill(t, (purr_tui_rect_t){0, 0, t->cols, 1}, ' ', st->bar);
-    purr_tui_text(t, 1, 0, "Broken Kitty", st->bar);
+    purr_tui_text(t, 1, 0, bk->app_title != NULL ? bk->app_title : "Broken Kitty", st->bar);
 }
 
 static void keys(const purr_bk_t *bk, purr_tui_t *t, const char *a, const char *b)
