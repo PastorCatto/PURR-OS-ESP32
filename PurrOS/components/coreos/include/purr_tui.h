@@ -54,6 +54,7 @@ typedef struct {
 extern const purr_tui_theme_t purr_tui_theme_dos;       /* the PC text-mode palette */
 extern const purr_tui_theme_t purr_tui_theme_amber;     /* one-colour phosphor, in shades */
 extern const purr_tui_theme_t purr_tui_theme_green;
+extern const purr_tui_theme_t purr_tui_theme_paper;     /* black on white, for the e-paper panel */
 
 /* Box and line characters (code page 437). */
 enum {

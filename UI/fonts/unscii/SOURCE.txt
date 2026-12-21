@@ -1,0 +1,22 @@
+Unscii 8 and Unscii 16 (bitmap fonts), for the text UI (plan1.md D26)
+=====================================================================
+
+Upstream:   https://github.com/viznut/unscii (home: http://viznut.fi/unscii/), by Viznut
+Files:      fontfiles/unscii-8.hex  (8x8 glyphs, 73,409 bytes)
+              sha256 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f776c
+            fontfiles/unscii-16.hex (8x16 glyphs, 134,136 bytes)
+              sha256 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
+Taken from: raw.githubusercontent.com/viznut/unscii/master/fontfiles/ (upstream commit 257b4dfeb50651510fe8b9cf4f151a148a4490e4, 2021-02-24)
+Downloaded: 2026-12-21
+
+Licence:    Public Domain / CC0. The upstream README says: "You can consider it Public Domain (or CC-0) except for the
+            files derived from or containing parts of Roman Czyborra's Unifont project (unifont.hex, hex2bdf.pl,
+            unscii-16-full.*) which fall under GPL." The upstream repository has no separate licence file; this is the
+            README's statement. Only unscii-8.hex and unscii-16.hex are used here. NEVER vendor unscii-16-full.* or
+            unifont.hex: they are GPL.
+
+Format:     one glyph per line, "codepoint:bitmap", the bitmap as hex, one byte per row, top row first, the high bit is
+            the leftmost pixel; 16 hex digits = 8x8, 32 = 8x16, 64 = a 16x16 double-width glyph (not used).
+
+Used by:    tools/tui/gen_font.py picks the 256 code page 437 glyphs and writes
+            PurrOS/components/coreos/src/purr_tui_font.c (8 bytes and 16 bytes per glyph: 2 KB and 4 KB).

@@ -25,6 +25,12 @@ const purr_tui_theme_t purr_tui_theme_green = {
      SHADE(51, 255, 51, 6), SHADE(51, 255, 51, 9), SHADE(51, 255, 51, 11), SHADE(51, 255, 51, 12), SHADE(51, 255, 51, 10), SHADE(51, 255, 51, 12), SHADE(51, 255, 51, 14), SHADE(51, 255, 51, 15)},
 };
 
+/* Ink on paper (the e-paper panel): the dark half of the colours is white and the light half black, so the usual light-on-dark attributes come out as dark text on a white page. */
+const purr_tui_theme_t purr_tui_theme_paper = {
+    "paper",
+    {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000},
+};
+
 /* ---- the grid ---- */
 
 int purr_tui_init(purr_tui_t *t, int cols, int rows, purr_tui_cell_t *front, purr_tui_cell_t *shown)

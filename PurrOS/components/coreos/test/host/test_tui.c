@@ -4,6 +4,8 @@
 
 #include "testkit.h"
 #include "purr_tui.h"
+#include "purr_tui_font.h"
+#include "purr_tui_render.h"
 
 #define A(fg, bg) PURR_TUI_ATTR(fg, bg)
 
@@ -199,6 +201,88 @@ int main(void)
     CHECK(purr_tui_theme_amber.rgb565[PURR_TUI_WHITE] > purr_tui_theme_amber.rgb565[PURR_TUI_LGREY]);
     CHECK(purr_tui_theme_green.rgb565[PURR_TUI_WHITE] != purr_tui_theme_green.rgb565[PURR_TUI_BLACK]);
     CHECK(strcmp(purr_tui_theme_green.name, "green") == 0);
+
+    /* the fonts: sizes, and glyphs that must be what the PC had */
+    CHECK(purr_tui_font_8x8.w == 8 && purr_tui_font_8x8.h == 8 && purr_tui_font_8x16.w == 8 && purr_tui_font_8x16.h == 16);
+    const purr_tui_font_t *fonts[2] = {&purr_tui_font_8x8, &purr_tui_font_8x16};
+    for (int f = 0; f < 2; f++) {
+        const purr_tui_font_t *ft = fonts[f];
+        int ink_space = 0, ink_a = 0, ink_full = 0;
+        for (int row = 0; row < ft->h; row++) {
+            ink_space += ft->glyphs[' ' * ft->h + row];
+            ink_a += ft->glyphs['A' * ft->h + row] != 0;
+            ink_full += ft->glyphs[PURR_TUI_FULL * ft->h + row] == 0xFF;
+        }
+        CHECK_EQ(ink_space, 0);                                                    /* a space is empty */
+        CHECK(ink_a >= 5);                                                         /* an A has ink on most rows */
+        CHECK_EQ(ink_full, ft->h);                                                 /* the full block is solid */
+        int hline_rows = 0, vline_ok = 1;
+        for (int row = 0; row < ft->h; row++) {
+            hline_rows += ft->glyphs[PURR_TUI_HLINE * ft->h + row] == 0xFF;       /* a horizontal line has one solid row */
+            if (ft->glyphs[PURR_TUI_VLINE * ft->h + row] == 0) {
+                vline_ok = 0;                                                      /* a vertical line is inked on every row, so lines join */
+            }
+        }
+        CHECK(hline_rows >= 1 && vline_ok);
+        for (int c = 0x20; c < 0x7F; c++) {                                        /* all printable ASCII has a glyph */
+            int any = 0;
+            for (int row = 0; row < ft->h; row++) {
+                any |= ft->glyphs[c * ft->h + row];
+            }
+            CHECK(c == ' ' || any);
+        }
+        for (int c = 0xB0; c <= 0xDF; c++) {                                       /* every box and block character has one */
+            int any = 0;
+            for (int row = 0; row < ft->h; row++) {
+                any |= ft->glyphs[c * ft->h + row];
+            }
+            CHECK(any);
+        }
+        static const uint8_t k_blank[] = {0x0F, 0x20, 0x7F, 0xA9, 0xFF};        /* the glyphs Unscii lacks, the space and the no-break space: exactly these are empty */
+        int nb = 0, unexpected = 0;
+        for (int c = 1; c < 256; c++) {
+            int any = 0, listed = 0;
+            for (int row = 0; row < ft->h; row++) {
+                any |= ft->glyphs[c * ft->h + row];
+            }
+            for (size_t i = 0; i < sizeof(k_blank); i++) {
+                listed |= k_blank[i] == c;
+            }
+            nb += !any;
+            unexpected += (!any) != listed;
+        }
+        CHECK_EQ(nb, 5);
+        CHECK_EQ(unexpected, 0);
+    }
+
+    /* rendering: pixels come out in the cell's colours */
+    {
+        static uint16_t px[8 * 16 * 3 * 2];
+        purr_tui_cell_t cells[3] = {{PURR_TUI_FULL, A(PURR_TUI_WHITE, PURR_TUI_BLUE)}, {' ', A(PURR_TUI_WHITE, PURR_TUI_BLUE)}, {PURR_TUI_FULL, A(PURR_TUI_BLACK, PURR_TUI_RED)}};
+        purr_tui_render_run(&purr_tui_font_8x16, &purr_tui_theme_dos, cells, 3, px);
+        int ok = 1, stride = 24;
+        for (int row = 0; row < 16; row++) {
+            for (int col = 0; col < 8; col++) {
+                ok &= px[row * stride + col] == 0xFFFF;                           /* the full block is all foreground */
+                ok &= px[row * stride + 8 + col] == 0x0015;                       /* the space is all background (DOS blue) */
+                ok &= px[row * stride + 16 + col] == 0x0000;                      /* black ink on red: the block takes the foreground */
+            }
+        }
+        CHECK(ok);
+        purr_tui_t g;
+        static purr_tui_cell_t gf[6], gs[6];
+        purr_tui_init(&g, 3, 2, gf, gs);
+        purr_tui_clear(&g, A(PURR_TUI_WHITE, PURR_TUI_BLUE));
+        purr_tui_put(&g, 2, 1, PURR_TUI_FULL, A(PURR_TUI_YELLOW, PURR_TUI_BLUE));
+        purr_tui_render_all(&g, &purr_tui_font_8x8, &purr_tui_theme_dos, px);     /* 24 x 16 pixels */
+        CHECK_EQ(px[0], 0x0015);                                                   /* a blank cell, top left */
+        CHECK_EQ(px[15 * 24 + 23], purr_tui_theme_dos.rgb565[PURR_TUI_YELLOW]);   /* the yellow block's last pixel, bottom right */
+        CHECK_EQ(px[8 * 24 + 16], purr_tui_theme_dos.rgb565[PURR_TUI_YELLOW]);    /* and its first, row 8 column 16 */
+        CHECK_EQ(px[7 * 24 + 16], 0x0015);                                         /* the pixel above it belongs to a blank cell */
+    }
+    CHECK_EQ(purr_tui_theme_paper.rgb565[PURR_TUI_BLACK], 0xFFFF);                  /* paper: the usual light-on-dark attribute is dark ink on white */
+    CHECK_EQ(purr_tui_theme_paper.rgb565[PURR_TUI_LGREY], 0x0000);
+    CHECK(strcmp(purr_tui_theme_paper.name, "paper") == 0);
 
     TK_DONE("test_tui");
 }
