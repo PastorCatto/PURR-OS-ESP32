@@ -1,5 +1,5 @@
-/* Paints mock-up screens of the text UI (plan1.md D26) with the real grid, font and renderer, and writes them as PPM files.
- * The screens are drawn with the primitives only: the widgets and the loader's real screens do not exist yet, so this shows the look, not the product.
+/* Paints mock-up screens of the text UI (plan1.md D26) with the real grid, font, renderer, input model and widgets (purr_tui_ui.c), and writes them as PPM files.
+ * The screens are mock-ups: the loader's real screens do not exist yet, so this shows the look and the widgets, not the loader.
  * Built and run by preview.py; usage: tui_preview <outdir> */
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +8,7 @@
 #include "purr_tui.h"
 #include "purr_tui_font.h"
 #include "purr_tui_render.h"
+#include "purr_tui_ui.h"
 
 typedef struct {
     uint8_t desk, bar, dlg, dlg_title, hot, warn, key, keyhot, bar_ok;
@@ -26,32 +27,6 @@ static const style_t k_paper = {PURR_TUI_ATTR(PURR_TUI_LGREY, PURR_TUI_BLACK), P
                                 PURR_TUI_ATTR(PURR_TUI_LGREY, PURR_TUI_BLACK), PURR_TUI_ATTR(PURR_TUI_BLACK, PURR_TUI_LGREY), PURR_TUI_ATTR(PURR_TUI_LGREY, PURR_TUI_BLACK),
                                 PURR_TUI_ATTR(PURR_TUI_BLACK, PURR_TUI_LGREY), PURR_TUI_ATTR(PURR_TUI_BLACK, PURR_TUI_LGREY), PURR_TUI_ATTR(PURR_TUI_LGREY, PURR_TUI_BLACK)};
 
-static void centered(purr_tui_t *t, int x, int w, int y, const char *s, uint8_t attr)
-{
-    int n = (int)strlen(s);
-    purr_tui_text(t, x + (w - n) / 2, y, s, attr);
-}
-
-static void dialog(purr_tui_t *t, purr_tui_rect_t r, const char *title, const style_t *st)
-{
-    purr_tui_shadow(t, r);
-    purr_tui_fill(t, r, ' ', st->dlg);
-    purr_tui_box(t, r, 1, st->dlg);
-    char tt[48];
-    snprintf(tt, sizeof(tt), " %s ", title);
-    centered(t, r.x, r.w, r.y, tt, st->dlg_title);
-}
-
-static void keybar(purr_tui_t *t, int y, const style_t *st, const char *const *keys, const char *const *labels, int n)
-{
-    purr_tui_fill(t, (purr_tui_rect_t){0, y, t->cols, 1}, ' ', st->key);
-    int x = 1;
-    for (int i = 0; i < n; i++) {
-        x += purr_tui_text(t, x, y, keys[i], st->keyhot) + 1;
-        x += purr_tui_text(t, x, y, labels[i], st->key) + 1;
-    }
-}
-
 /* The loader's front screen: why you are here, and what you can do. */
 static void screen_menu(purr_tui_t *t, const style_t *st, int small)
 {
@@ -63,27 +38,22 @@ static void screen_menu(purr_tui_t *t, const style_t *st, int small)
     purr_tui_text(t, 1, 0, small ? "PURR OS Loader" : "PURR OS Recovery Loader", st->bar);
     purr_tui_text(t, t->cols - 4, 0, "1.3", st->bar);
     purr_tui_rect_t d = small ? (purr_tui_rect_t){1, 2, t->cols - 3, 19} : (purr_tui_rect_t){2, 1, t->cols - 4, 12};
-    dialog(t, d, "Why you are here", st);
+    purr_tui_dialog(t, d, "Why you are here", st->dlg, st->dlg_title);
     purr_tui_text(t, d.x + 2, d.y + 2, small ? "Boot failed x3" : "Boot failed 3 times: watchdog", st->warn);
-    int y0 = d.y + (small ? 5 : 4);
-    for (int i = 0; i < 7; i++) {
-        int sel = i == 1;
-        int row = y0 + i * (small ? 2 : 1);      /* a finger needs two rows on the small screen */
-        if (sel) {
-            purr_tui_fill(t, (purr_tui_rect_t){d.x + 2, row, d.w - 4, 1}, ' ', st->hot);
-        }
-        purr_tui_text(t, d.x + 3, row, items[i], sel ? st->hot : st->dlg);
-        if (sel) {
-            purr_tui_put(t, d.x + d.w - 4, row, PURR_TUI_RIGHT, st->hot);
-        }
-    }
+    purr_tui_menu_t m;
+    purr_tui_menu_init(&m, items, 7);
+    m.sel = 1;
+    purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+    purr_tui_rect_t mr = {d.x + 1, d.y + (small ? 5 : 4), d.w - 2, small ? 14 : 7};
+    purr_tui_menu_draw(t, &m, mr, small ? 2 : 1, look);
+    purr_tui_text(t, mr.x + mr.w - 3, mr.y + (small ? 2 : 1), "\x1A", st->hot);        /* the arrow on the highlighted row */
     if (small) {
         const char *k[2] = {"Next", "Pick"}, *l[2] = {" ", " "};
-        keybar(t, t->rows - 1, st, k, l, 2);
+        purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 2);
         purr_tui_text(t, 2, t->rows - 3, "Slot A ok  Slot B ok", st->desk);
     } else {
         const char *k[4] = {"Enter", "Esc", "\x18\x19", "F1"}, *l[4] = {"Select", "Back", "Move", "Help"};
-        keybar(t, t->rows - 1, st, k, l, 4);
+        purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 4);
     }
 }
 
@@ -95,7 +65,7 @@ static void screen_install(purr_tui_t *t, const style_t *st)
     purr_tui_text(t, 1, 0, "PURR OS Recovery Loader", st->bar);
     purr_tui_text(t, t->cols - 4, 0, "1.3", st->bar);
     purr_tui_rect_t d = {2, 2, t->cols - 4, 11};
-    dialog(t, d, "Reinstalling", st);
+    purr_tui_dialog(t, d, "Reinstalling", st->dlg, st->dlg_title);
     purr_tui_text(t, d.x + 2, d.y + 2, "Fetching KittenOS 1.3 from the", st->dlg);
     purr_tui_text(t, d.x + 2, d.y + 3, "release channel", st->dlg);
     purr_tui_hbar(t, d.x + 2, d.y + 5, d.w - 10, 62, 100, st->dlg_title);
@@ -103,7 +73,7 @@ static void screen_install(purr_tui_t *t, const style_t *st)
     purr_tui_text(t, d.x + 2, d.y + 7, "\xFB verify \xFB erase > write . boot", st->dlg);
     purr_tui_text(t, d.x + 2, d.y + 8, "Do not switch off.", st->warn);
     const char *k[2] = {"Esc", "F2"}, *l[2] = {"Cancel", "Show log"};
-    keybar(t, t->rows - 1, st, k, l, 2);
+    purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 2);
 }
 
 static int write_ppm(const char *dir, const char *name, const purr_tui_t *t, const purr_tui_font_t *f, const purr_tui_theme_t *th)
@@ -145,6 +115,13 @@ int main(int argc, char **argv)
     for (int i = 0; i < 3; i++) {
         purr_tui_init(&t, 40, 15, front, shown);
         screen_menu(&t, i == 0 ? &k_dos : &k_phos, 0);
+        if (i == 0) {                                   /* the pointer, as it is drawn over the screen: an inverted cell */
+            purr_tui_input_t in;
+            purr_tui_in_init(&in, 40, 15, 8, 16);
+            purr_tui_in_trackball(&in, 0, 0, 0);
+            purr_tui_in_touch(&in, 20 * 8 + 3, 7 * 16 + 5, 1);
+            purr_tui_in_overlay(&t, &in);
+        }
         snprintf(name, sizeof(name), "tdeck-menu-%s", themes[i]->name);
         if (write_ppm(argv[1], name, &t, &purr_tui_font_8x16, themes[i]) != 0) {
             return 1;
