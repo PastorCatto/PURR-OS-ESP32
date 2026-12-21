@@ -313,7 +313,7 @@ static void kbd_draw_rows(const purr_menu_t *m, const kview_t *v, const purr_men
     ui_clear_rect(v->rows_y, UI_ROW_PITCH * 4);
     int row = 0;
     for (int i = 0; i < m->count; i++, row++) {
-        const char *lab = m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Internet recovery");
+        const char *lab = m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Recovery loader");
         ui_menu_row(v->rows_y + row * UI_ROW_PITCH, display_name(lab, v->problem), i == m->default_sel ? "default" : "", 1, i == m->selected, 1);
     }
     for (int p = 0; p < nparts && row < 4; p++) {                     /* what is not bootable, listed but never selectable */
@@ -333,6 +333,9 @@ static void kbd_draw_desc(const purr_boot_services_t *svc, const purr_menu_t *m,
         l2 = svc->detail2;
     } else if (m->entries[m->selected].part == -2) {
         l1 = "Restarts the device.";
+    } else if (m->entries[m->selected].part == -1) {
+        l1 = "Starts the recovery loader.";
+        l2 = "Restore from Wi-Fi or an SD card.";
     } else if (m->entries[m->selected].part >= 0) {
         const char *lab = m->entries[m->selected].label;
         if (is_kittenos(lab)) {
@@ -384,6 +387,7 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
     if (v.problem) {
         purr_menu_add_restart(&m);
     }
+    purr_menu_add_loader(&m);
     ui_chip_t chips[5];
     ui_frame_small();
     s_frame = 1;
@@ -445,7 +449,7 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
 
 static const char *entry_label(const purr_menu_t *m, int i)
 {
-    return m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Internet recovery");
+    return m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Recovery loader");
 }
 
 static void fb_upper(char *dst, const char *src)
@@ -467,9 +471,9 @@ static void fb_draw_choice(const purr_menu_t *m, int problem)
         col = UI_WARN;
         d1 = "Restarts the device.";
     } else if (m->entries[m->selected].part < 0) {
-        fb_upper(big, "Internet recovery");
+        fb_upper(big, "Recovery loader");
         col = UI_ORANGE;
-        d1 = "Starts internet recovery.";
+        d1 = "Starts the recovery loader.";
     } else if (is_kittenos(lab)) {
         fb_upper(big, problem ? "Start recovery" : lab);
         col = UI_ORANGE;
@@ -540,6 +544,7 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
     if (problem) {
         purr_menu_add_restart(&m);
     }
+    purr_menu_add_loader(&m);
     ui_frame_small();
     s_frame = 1;
     if (problem) {
@@ -627,6 +632,7 @@ int purr_pkg_entry(const purr_boot_services_t *svc, const purr_boot_part_t *part
         purr_menu_t m;
         purr_menu_init(&m, mp, n, preferred);
         m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;     /* see kbd_menu() */
+        purr_menu_add_loader(&m);
         menu_view_t view = {mp, preferred};
         ui_chip_t chips[5];
         hw_key();

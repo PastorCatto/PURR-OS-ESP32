@@ -63,6 +63,30 @@ static void test_restart_entry(void)
     CHECK_EQ(purr_menu_step(&m, 10, PURR_KEY_ENTER).action, PURR_MENU_ACT_RESTART);
 }
 
+static void test_loader_entry(void)
+{
+    purr_menu_t m;
+    purr_menu_init(&m, two, 2, 0);
+    purr_menu_add_restart(&m);
+    purr_menu_add_loader(&m);
+    CHECK_EQ(m.count, 4);                         /* kernel, KittenOS, Restart, then the loader at the bottom */
+    CHECK_EQ(m.entries[3].part, -1);
+    CHECK(m.entries[3].label[0] == 'R' && m.entries[3].label[9] == 'l');
+    purr_menu_add_loader(&m);
+    CHECK_EQ(m.count, 4);                         /* not twice */
+    CHECK_EQ(m.default_sel, 0);                   /* never the default */
+    CHECK_EQ(purr_menu_step(&m, 20000, PURR_KEY_NONE).action, PURR_MENU_ACT_BOOT);   /* left alone, the default boots, never the loader */
+    purr_menu_init(&m, two, 2, 0);
+    purr_menu_add_loader(&m);
+    CHECK_EQ(m.count, 3);                         /* no Restart on the normal menu: the loader is just last */
+    purr_menu_step(&m, 10, PURR_KEY_DOWN);
+    purr_menu_step(&m, 10, PURR_KEY_DOWN);
+    CHECK_EQ(purr_menu_step(&m, 10, PURR_KEY_ENTER).action, PURR_MENU_ACT_INTERNET_RECOVERY);
+    purr_menu_init(&m, two, 0, 0);                /* nothing to boot: the only entry is the loader already */
+    purr_menu_add_loader(&m);
+    CHECK_EQ(m.count, 1);
+}
+
 static void test_keys(void)
 {
     purr_menu_t m;
@@ -134,5 +158,6 @@ int main(void)
     test_custom_timeout();
     test_wasd();
     test_nothing_to_boot();
+    test_loader_entry();
     TK_DONE("test_menu");
 }

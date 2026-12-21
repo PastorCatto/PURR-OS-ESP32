@@ -11,7 +11,7 @@
  *  - With something to boot, an idle timer runs. If it reaches zero with nobody pressing a key, the DEFAULT entry (the one selected first) is booted,
  *    whatever has been highlighted since. Any key restarts the timer.
  *  - With nothing to boot, the menu waits PURR_MENU_EMPTY_DELAY_MS, then offers
- *    "Internet recovery" as its only entry. It never boots by itself in that case.
+ *    "Recovery loader" as its only entry. It never boots by itself in that case.
  */
 #ifndef PURR_MENU_H
 #define PURR_MENU_H
@@ -85,6 +85,10 @@ purr_menu_result_t purr_menu_step(purr_menu_t *m, uint32_t dt_ms, purr_menu_key_
 
 /* Adds a "Restart" entry at the end (only if there is room). Its choice is PURR_MENU_ACT_RESTART. */
 void purr_menu_add_restart(purr_menu_t *m);
+
+/* Adds a "Recovery loader" entry at the end, after Restart if there is one (only if there is room, and not twice, and not when the one entry is already the loader).
+ * Its choice is PURR_MENU_ACT_INTERNET_RECOVERY, which the bootloader answers by starting the loader slot. It is never the default, so the idle timer never starts it. */
+void purr_menu_add_loader(purr_menu_t *m);
 
 /* What to draw: false until the recovery entry has appeared. */
 int purr_menu_visible(const purr_menu_t *m);

@@ -41,7 +41,7 @@ void purr_menu_init(purr_menu_t *m, const purr_menu_part_t *parts, int nparts, i
     m->timeout_ms = PURR_MENU_TIMEOUT_MS;
     if (m->count == 0) {
         m->no_boot_options = 1;
-        add_entry(m, "Internet recovery", -1);
+        add_entry(m, "Recovery loader", -1);
     } else {
         m->counting = 1;
         m->default_sel = m->selected;
@@ -52,6 +52,21 @@ void purr_menu_add_restart(purr_menu_t *m)
 {
     if (m->count < PURR_MENU_MAX_ENTRIES) {
         add_entry(m, "Restart", -2);
+    }
+}
+
+void purr_menu_add_loader(purr_menu_t *m)
+{
+    if (m->no_boot_options) {
+        return;                                 /* the one entry there is already the recovery loader */
+    }
+    for (int i = 0; i < m->count; i++) {
+        if (m->entries[i].part == -1) {
+            return;
+        }
+    }
+    if (m->count < PURR_MENU_MAX_ENTRIES) {
+        add_entry(m, "Recovery loader", -1);
     }
 }
 
