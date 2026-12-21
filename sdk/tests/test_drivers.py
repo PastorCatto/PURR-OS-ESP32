@@ -61,7 +61,7 @@ class Kernel(unittest.TestCase):
         text = _read("PurrOS", "main", "commands.c")
         self.assertIn("purr_drvpart_each(plant_slot_cb, &pd)", text)
         self.assertIn("purr_drvpart_each(load_slot_cb, &ld)", text)                         # the loader and KittenOS have no file system: straight from the slots
-        self.assertIn("if (purr_drvpart_has_file(file)) {", text)                           # a planted essential driver is never held back or set aside
+        self.assertIn("if (purr_drvpart_has_file(file)) {", _read("PurrOS", "main", "services", "drvguard.c"))  # a planted essential driver is never held back or set aside (moved out of commands.c with the drvguard split)
         self.assertIn('"purr_drvpart_plat.c"', _read("PurrOS", "main", "CMakeLists.txt"))
         self.assertIn('"src/purr_drvpart.c"', _read("PurrOS", "components", "coreos", "CMakeLists.txt"))
 
