@@ -636,8 +636,8 @@ int purr_pkg_entry(const purr_boot_services_t *svc, const purr_boot_part_t *part
         purr_menu_t m;
         purr_menu_init(&m, mp, n, preferred);
         if (!m.no_boot_options) {
-        m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;
-    }     /* see kbd_menu() */
+            m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;     /* see kbd_menu() */
+        }
         purr_menu_add_loader(&m);
         menu_view_t view = {mp, preferred};
         ui_chip_t chips[5];
