@@ -3302,7 +3302,11 @@ static const temp_module_asset_t s_temp_drivers[] = {
 static int temp_driver_wanted(const char *filename)
 {
     if (strcmp(filename, "w5500.cat") == 0) {
+#if CONFIG_PURR_NET_ETH_W5500
+        return 0;       /* the built-in wired backend owns the chip: the module would open the VM's Ethernet bus first and the backend could not start (purr_net_eth.c) */
+#else
         return purr_vm_info()->present;
+#endif
     }
     return 1;
 }
