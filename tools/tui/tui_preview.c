@@ -106,15 +106,15 @@ static void list_menu(purr_tui_t *t, const style_t *st, purr_tui_rect_t r, const
 /* Loader, front: the reason, and only the choices a person in trouble needs. */
 static void v2_loader_home(purr_tui_t *t, const style_t *st, int small)
 {
-    static const char *const full[4] = {"Restore over Wi-Fi", "Restore from the SD card", "More control (KittenOS)", "Reboot"};
-    static const char *const brief[4] = {"Wi-Fi restore", "SD card restore", "KittenOS", "Reboot"};
+    static const char *const full[5] = {"Restore over Wi-Fi", "Restore from the SD card", "Harden this device", "More control (KittenOS)", "Reboot"};
+    static const char *const brief[5] = {"Wi-Fi restore", "SD card restore", "Harden", "KittenOS", "Reboot"};
     frame(t, st, small ? "PURR OS Loader" : "PURR OS Recovery Loader");
     purr_tui_rect_t d = small ? (purr_tui_rect_t){1, 2, t->cols - 3, 17} : (purr_tui_rect_t){2, 1, t->cols - 4, 12};
     purr_tui_dialog(t, d, "Restore PURR OS", st->dlg, st->dlg_title);
     purr_tui_text(t, d.x + 2, d.y + 2, small ? "Boot failed x3" : "Boot failed 3 times: watchdog", st->warn);
-    list_menu(t, st, (purr_tui_rect_t){d.x + 1, d.y + (small ? 4 : 4), d.w - 2, small ? 8 : 4}, small ? brief : full, 4, 0, small ? 2 : 1);
+    list_menu(t, st, (purr_tui_rect_t){d.x + 1, d.y + 4, d.w - 2, small ? 10 : 5}, small ? brief : full, 5, 0, small ? 2 : 1);
     if (!small) {
-        purr_tui_text(t, d.x + 2, d.y + 9, "Your files are kept.", st->dlg);
+        purr_tui_text(t, d.x + 2, d.y + 10, "Your files are kept.", st->dlg);
     }
     if (small) {
         const char *k[2] = {"Next", "Pick"}, *l[2] = {" ", " "};
@@ -259,6 +259,43 @@ static void v2_kitten_wipe(purr_tui_t *t, const style_t *st)
     keys4(t, st, "Select", "Back");
 }
 
+/* Loader only: harden the device with a lock block that PURR signed. The loader checks the signature; it holds no key. */
+static void v2_loader_harden(purr_tui_t *t, const style_t *st, int found)
+{
+    frame(t, st, "PURR OS Recovery Loader");
+    purr_tui_rect_t d = {1, 1, t->cols - 2, 13};
+    purr_tui_dialog(t, d, "Harden this device", st->dlg, st->dlg_title);
+    if (found) {
+        purr_tui_text(t, d.x + 2, d.y + 1, "\xFB Lock block found, signed by PURR", st->dlg);
+        purr_tui_text(t, d.x + 2, d.y + 3, "Developer mode is locked out for", st->warn);
+        purr_tui_text(t, d.x + 2, d.y + 4, "good. Only a reflash undoes it.", st->warn);
+        purr_tui_text(t, d.x + 2, d.y + 6, "Type HARDEN to go on:", st->dlg);
+        char buf[16] = "HARD";
+        purr_tui_field_t f;
+        purr_tui_field_init(&f, buf, sizeof(buf), 0);
+        f.len = (int)strlen(buf);
+        f.cur = f.len;
+        purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+        purr_tui_field_draw(t, &f, d.x + 2, d.y + 7, 12, 1, look);
+        const char *b[2] = {"Harden", "Cancel"};
+        purr_tui_buttons_t bt;
+        purr_tui_buttons_init(&bt, b, 2);
+        bt.focus = 1;
+        purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + 9, look);
+    } else {
+        purr_tui_text(t, d.x + 2, d.y + 1, "No lock block found.", st->warn);
+        purr_tui_text(t, d.x + 2, d.y + 3, "Put it on an SD card in", st->dlg);
+        purr_tui_text(t, d.x + 2, d.y + 4, "/purr-recovery/lock.blk, or", st->dlg);
+        purr_tui_text(t, d.x + 2, d.y + 5, "connect to Wi-Fi to fetch it.", st->dlg);
+        const char *b[3] = {"SD card", "Wi-Fi", "Back"};
+        purr_tui_buttons_t bt;
+        purr_tui_buttons_init(&bt, b, 3);
+        purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+        purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + 8, look);
+    }
+    keys4(t, st, "Select", "Back");
+}
+
 static int write_ppm(const char *dir, const char *name, const purr_tui_t *t, const purr_tui_font_t *f, const purr_tui_theme_t *th)
 {
     int w = t->cols * f->w, h = t->rows * f->h;
@@ -332,6 +369,8 @@ int main(int argc, char **argv)
     V2("7-kitten-menu", v2_kitten_menu(&t, &k_dos));
     V2("8-kitten-source", v2_kitten_source(&t, &k_dos));
     V2("9-kitten-wipe", v2_kitten_wipe(&t, &k_dos));
+    V2("a-loader-harden", v2_loader_harden(&t, &k_dos, 1));
+    V2("b-loader-harden-nolock", v2_loader_harden(&t, &k_dos, 0));
     purr_tui_init(&t, 25, 25, front, shown);
     v2_loader_home(&t, &k_paper, 1);
     if (write_ppm(argv[1], "waveshare-v2-1-loader-home", &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0) {
