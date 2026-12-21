@@ -382,6 +382,13 @@ void app_main(void)
             rs_end();                           /* a text login needs the console */
             run_login();
         }
+#if CONFIG_PURR_PROFILE_RECOVERY && CONFIG_PURR_TUI_RECOVERY
+        if (recovery_app_start() == 0) {        /* the text UI draws the screen itself: no LVGL (it hosts the install jobs and does not return) */
+            for (;;) {
+                vTaskDelay(pdMS_TO_TICKS(1000));
+            }
+        }
+#endif
         if (purr_lvgl_init() == ESP_OK) {
             /* Best-effort: a missing/corrupt ui_assets partition just means "image"
              * properties in the config can't be found (purr_ui_assets.h's own comment) --

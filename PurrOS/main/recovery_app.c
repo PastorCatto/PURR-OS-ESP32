@@ -14,7 +14,7 @@ int recovery_gate_open_for(uint16_t reasons)
     return (reasons & (PURR_RR_DAMAGED | PURR_RR_NO_SYSTEM | PURR_RR_CONFIG | PURR_RR_REPEATED)) != 0;
 }
 
-#if CONFIG_PURR_PROFILE_RECOVERY && (CONFIG_PURR_BOARD_COLOR_LCD)
+#if CONFIG_PURR_PROFILE_RECOVERY && (CONFIG_PURR_BOARD_COLOR_LCD) && !CONFIG_PURR_TUI_RECOVERY
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -597,7 +597,7 @@ int recovery_app_start(void)
     return purr_ui_service_run(build_cb, NULL, NULL) == ESP_OK ? 0 : -1;
 }
 
-#else
+#elif !(CONFIG_PURR_PROFILE_RECOVERY && (CONFIG_PURR_BOARD_COLOR_LCD) && CONFIG_PURR_TUI_RECOVERY)
 
 int recovery_app_start(void) { return -1; }
 

@@ -40,7 +40,7 @@ PT=${PT_FROM:-$BUILD/partition_table/partition-table.bin}
 mkdir -p $W ${OUT:h}
 ps bootpkg build --board tdeck_plus >/dev/null
 sign_slot --image bootpkg/build/tdeck_plus/bootpkg.bin --out $W/bootpkg.signed >/dev/null
-ps coreos package-component --component kernel --file $BUILD/purros.bin --version 1.0.0 --board tdeck_plus --out $W/kernel.cat >/dev/null
+ps coreos package-component --component kernel --file $BUILD/purros.bin --version ${IMG_VERSION:-1.3} --board tdeck_plus --out $W/kernel.cat >/dev/null
 sign_slot --image $W/kernel.cat >/dev/null
 ps coreos slot-image --file $W/kernel.cat --board tdeck_plus --slot kernel --out $W/kernel_slot.bin >/dev/null
 # SCENARIO=normal (default): boots the OS. recover: the recovery loader starts once (as if asked), the system untouched.
@@ -59,7 +59,7 @@ PURRSTRAP_KEY_PASSWORD=${PURRSTRAP_TRUST_PASSWORD:-$PURRSTRAP_KEY_PASSWORD} ps k
 # The recovery loader and KittenOS slots are rebuilt too when their builds exist (out/vmmin, out/vmrec).
 LOADER=$ROOT/out/vmmin/purros.bin; KITTEN=$ROOT/out/vmrec/purros.bin
 if [[ -f $LOADER && -f $KITTEN ]]; then
-  ps coreos package-component --component loader --file $LOADER --version 1.0.0 --board tdeck_plus --out $W/loader.cat >/dev/null
+  ps coreos package-component --component loader --file $LOADER --version ${IMG_VERSION:-1.3} --board tdeck_plus --out $W/loader.cat >/dev/null
   sign_slot --image $W/loader.cat >/dev/null
   ps coreos slot-image --file $W/loader.cat --board tdeck_plus --slot loader --out $W/loader_slot.bin >/dev/null
   $PY - "$W" "$KITTEN" <<'PYEOF'
@@ -67,7 +67,7 @@ import sys
 sys.path[:0]=["purrstrap","purrstrap/scripts","purrstrap/lib"]
 from coreos import pimg, CHIP_IDS, BOARDS, PACKAGE_KIND
 t,name=PACKAGE_KIND["recovery"]
-open(sys.argv[1]+"/kittenos.kitt","wb").write(pimg.make_image(name,"1.0.0",t,0,open(sys.argv[2],"rb").read(),CHIP_IDS[BOARDS["tdeck_plus"]]))
+open(sys.argv[1]+"/kittenos.kitt","wb").write(pimg.make_image(name,__import__("os").environ.get("IMG_VERSION","1.3"),t,0,open(sys.argv[2],"rb").read(),CHIP_IDS[BOARDS["tdeck_plus"]]))
 PYEOF
   sign_slot --image $W/kittenos.kitt >/dev/null
   ps coreos slot-image --file $W/kittenos.kitt --board tdeck_plus --slot kittenos --out $W/kittenos_slot.bin >/dev/null
