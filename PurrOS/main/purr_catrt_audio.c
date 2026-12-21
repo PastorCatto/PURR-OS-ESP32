@@ -9,6 +9,8 @@
 #include "freertos/semphr.h"
 
 #include "purr_app_abi.h"
+#include "purr_audit.h"
+#include "purr_audit_plat.h"
 #include "purr_catcalls.h"
 #include "purr_catrt.h"
 #include "purr_catrt_power.h"
@@ -57,6 +59,9 @@ static void end_stream(void)
     const purr_audio_ops_t *ops = audio_ops(&h);
     if (ops != NULL && s_dir != DIR_NONE) {
         ops->close(h);
+    }
+    if (s_dir == DIR_REC && purr_audit_active()) {
+        purr_audit_mic(purr_audit_plat_ms(), s_holder, PURR_PERM_MIC, 0, purr_audit_plat_flags(s_holder));
     }
     s_holder[0] = '\0';
     s_dir = DIR_NONE;
@@ -250,11 +255,17 @@ static int cc_mic_open(uint32_t rate_hz, int gain_db)
     if (g != 0) {
         if (g == PURR_AUDIO_DENIED) {
             s_rec_refused++;
+            if (purr_audit_active()) {
+                purr_audit_mic(purr_audit_plat_ms(), app, PURR_PERM_MIC, -1, purr_audit_plat_flags(app));
+            }
         }
         return g;
     }
     if (!app_in_front(app)) {
         s_rec_refused++;
+        if (purr_audit_active()) {
+            purr_audit_mic(purr_audit_plat_ms(), app, PURR_PERM_MIC, -1, purr_audit_plat_flags(app));
+        }
         return PURR_AUDIO_BACKGROUND;
     }
     void *h;
@@ -269,6 +280,9 @@ static int cc_mic_open(uint32_t rate_hz, int gain_db)
     if (rc == PURR_AUDIO_OK) {
         purr_catrt_perm_use(PURR_PERM_MIC);             /* a grant for one use is spent here, as the recording starts */
         s_rec_opened++;
+        if (purr_audit_active()) {
+            purr_audit_mic(purr_audit_plat_ms(), app, PURR_PERM_MIC, 1, purr_audit_plat_flags(app));
+        }
         ESP_LOGI(TAG, "%s is recording at %u Hz", app, (unsigned)rate_hz);
     }
     return rc;

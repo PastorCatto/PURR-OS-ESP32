@@ -15,6 +15,8 @@
 #include "purr_catrt.h"
 #include "purr_cli.h"
 #include "purr_fs.h"
+#include "purr_audit.h"
+#include "purr_audit_plat.h"
 #include "purr_perm.h"
 #include "purr_power.h"
 #include "purr_trust_os.h"
@@ -140,12 +142,18 @@ static int gate(int perm, int *slot_out)
         }
         int denials = purr_perm_denials(&s_perm, name, perm);
         unlock();
+        if (purr_audit_active()) {
+            purr_audit_perm(purr_audit_plat_ms(), name, perm, PURR_PERM_PROMPT, purr_audit_plat_flags(name));
+        }
         if (first) {
             s_show(name, perm, denials);
         }
         return queued ? PURR_POWER_ASK : PURR_POWER_DENIED;      /* the queue is full: refuse rather than wait */
     }
     unlock();
+    if (purr_audit_active()) {
+        purr_audit_perm(purr_audit_plat_ms(), name, perm, d, purr_audit_plat_flags(name));
+    }
     return rc;
 }
 
@@ -189,6 +197,9 @@ int purr_catrt_perm_answer(int answer, char *next_app, size_t cap, int *next_per
             purr_perm_deny(&s_perm, p.app, p.perm);
         }
         purr_catrt_post_event(purr_catrt_slot_of(p.app), PURR_APPEV_PERM, allowed, purr_perm_name(p.perm));
+        if (allowed && purr_audit_active()) {
+            purr_audit_grant(purr_audit_plat_ms(), p.app, p.perm, purr_audit_plat_flags(p.app));
+        }
         if (s_npend > 0) {
             snprintf(next_app, cap, "%s", s_pend[0].app);
             *next_perm = s_pend[0].perm;

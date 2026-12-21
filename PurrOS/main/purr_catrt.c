@@ -6,6 +6,8 @@
  * return (with a timeout); an app never waits for the manager, so the two cannot deadlock.
  */
 #include "esp_attr.h"
+#include "purr_audit.h"
+#include "purr_audit_plat.h"
 #include "purr_catrt.h"
 #include "purr_compat.h"
 #include "purr_userptr.h"
@@ -498,6 +500,9 @@ static int host_load(void *ctx, const char *name, purr_rt_app_t *out)
     out->internal_needed = ext ? APP_INTERNAL_EXT : APP_STACK_BYTES + APP_INTERNAL_EXTRA;
     out->kind = d->t2.kind;
     out->flags = d->t2.flags;
+    if (purr_audit_active()) {
+        purr_audit_app(purr_audit_plat_ms(), d->name, 1, 0, purr_audit_plat_flags(d->name));
+    }
     return 0;
 }
 
@@ -528,6 +533,10 @@ static void teardown(rtdev_t *d)
         xQueueSend(d->q, &m, pdMS_TO_TICKS(100));       /* d->closing is set: nobody else posts, so this is the last message */
         for (int i = 0; i < 200 && d->task; i++) {      /* it was told to destroy and answered, so this is normally instant; a forced delete */
             vTaskDelay(pdMS_TO_TICKS(10));              /* can leave a file system or UI lock held, so give a straggler 2 s */
+        }
+        if (purr_audit_active()) {              /* ended by the system when it had to be forced */
+            purr_audit_app(purr_audit_plat_ms(), d->name, 0, d->task ? PURR_AUDIT_STOP_KILLED : PURR_AUDIT_STOP_NORMAL,
+                           purr_audit_plat_flags(d->name));
         }
         if (d->task) {                          /* stuck in a callback: force it (SPEC section 9) */
             if (d->ext_stack && !d->task_in_fast) {

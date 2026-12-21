@@ -74,6 +74,7 @@
 #include "purr_shell.h"                /* purr_shell_notify: a notification from any task (it hops onto the UI task; purr_notify_add builds widgets and is for the UI task only) */
 #endif
 #include "purr_recovery_src.h"
+#include "purr_audit_plat.h"
 #include "purr_catrt_power.h"
 #include "purr_catrt_audio.h"
 #include "purr_catrt_media.h"
@@ -3815,6 +3816,7 @@ static const purr_cmd_t s_cmds[] = {
     {"settings", "settings [list] | get <key> | set <key> <value>: the same settings as the Settings app",
      purr_settings_cmd},
     {"perms", "perms [app | reset <app>]: what apps are allowed to do (admin to change)", purr_perms_cmd},
+    {"audit", "audit [log [n] | clear]: what looks unusual in what apps did (admin)", purr_audit_cmd},
     {"grant", "grant <app> <permission>: allow keep-awake or wake-alarm (admin)", purr_perms_cmd},
     {"revoke", "revoke <app> <permission>: the app asks again (admin)", purr_perms_cmd},
 #if CONFIG_PURR_PROFILE_FULL
@@ -5073,6 +5075,7 @@ void purr_catrt_setup(purr_cli_t *cli)
     purr_catrt_link_init();                 /* the `link` catcall: the Nodes app (plan1.md "Pivot") */
     purr_catrt_settings_init();             /* the `settings` catcall: an app asks for a page of Settings */
 #endif
+    purr_audit_plat_start();                         /* record what apps do (D22); it only records */
     esp_err_t e = purr_catrt_start(&plat);
     purr_cli_printf(cli, "apps: runtime %s\n", e == ESP_OK ? "up" : "did not start");
 }
