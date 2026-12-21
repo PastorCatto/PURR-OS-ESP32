@@ -477,6 +477,28 @@ static void test_reboot_item(void)
     CHECK_EQ(m.reboots, 1);
 }
 
+static void test_wasd_keys(void)
+{
+    mock_t m;
+    purr_kitten_t kt;
+    open(&kt, &m, 0);
+    key(&kt, 's');                                                /* the T-Deck has no arrow keys: W and S move, D picks, A goes back */
+    key(&kt, 'd');
+    CHECK_EQ(kt.screen, PURR_KT_CONFIRM);
+    CHECK(has(&kt, 0, "Repair the part"));
+    key(&kt, 'd');                                                /* in the buttons D moves on to Cancel */
+    key(&kt, ' ');                                                /* space picks it */
+    CHECK_EQ(kt.screen, PURR_KT_HOME);
+    CHECK_EQ(m.n_started, 0);
+    key(&kt, 'w');
+    key(&kt, 'w');                                                /* up from the top stays on the first item */
+    key(&kt, 'd');
+    CHECK_EQ(kt.screen, PURR_KT_CONFIRM);
+    key(&kt, PURR_TUI_K_ESC);
+    key(&kt, 'a');                                                /* A on a menu goes back: nothing above home */
+    CHECK_EQ(kt.screen, PURR_KT_HOME);
+}
+
 int main(void)
 {
     test_home_draws();
@@ -499,5 +521,6 @@ int main(void)
     test_wipe_asks_for_an_admin_when_not_damaged();
     test_wifi_pages_are_embedded();
     test_reboot_item();
+    test_wasd_keys();
     TK_DONE("test_kitten");
 }

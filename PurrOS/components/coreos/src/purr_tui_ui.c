@@ -260,13 +260,17 @@ int purr_tui_menu_event(purr_tui_menu_t *m, purr_tui_rect_t r, int pitch, const 
     switch (ev->type) {
     case PURR_TUI_EV_KEY:
         switch (ev->key) {
+        case 'w': case 'W':                                 /* the T-Deck keyboard has no arrow keys: W and S move, D or space picks, A goes back (a menu has no text input) */
         case PURR_TUI_K_UP: m->sel--; break;
+        case 's': case 'S':
         case PURR_TUI_K_DOWN: m->sel++; break;
         case PURR_TUI_K_PGUP: m->sel -= vis; break;
         case PURR_TUI_K_PGDN: m->sel += vis; break;
         case PURR_TUI_K_HOME: m->sel = 0; break;
         case PURR_TUI_K_END: m->sel = m->n - 1; break;
+        case 'd': case 'D': case ' ':
         case PURR_TUI_K_ENTER: return PURR_TUI_ACT_ACTIVATED;
+        case 'a': case 'A':
         case PURR_TUI_K_ESC: return PURR_TUI_ACT_CANCEL;
         default: return PURR_TUI_ACT_NONE;
         }
@@ -361,9 +365,12 @@ int purr_tui_buttons_event(purr_tui_buttons_t *b, int x, int y, const purr_tui_e
     switch (ev->type) {
     case PURR_TUI_EV_KEY:
         switch (ev->key) {
+        case 'a': case 'A':                                 /* A and D move between buttons, space picks (no arrow keys on the T-Deck) */
         case PURR_TUI_K_LEFT: b->focus = clampi(b->focus - 1, 0, b->n - 1); break;
+        case 'd': case 'D':
         case PURR_TUI_K_RIGHT: b->focus = clampi(b->focus + 1, 0, b->n - 1); break;
         case PURR_TUI_K_TAB: b->focus = (b->focus + 1) % b->n; break;
+        case ' ':
         case PURR_TUI_K_ENTER: return PURR_TUI_ACT_ACTIVATED;
         case PURR_TUI_K_ESC: return PURR_TUI_ACT_CANCEL;
         default: return PURR_TUI_ACT_NONE;
