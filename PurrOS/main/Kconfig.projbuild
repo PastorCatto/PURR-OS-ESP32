@@ -110,6 +110,13 @@ endmenu
 
 menu "PURR OS user interface"
 
+    config PURR_TUI_RECOVERY
+        bool "Broken Kitty: the text UI for the recovery loader (instead of the LVGL setup wizard)"
+        default n
+        help
+            The loader shows the MS-DOS-style text screens (purr_bk) over the same restore jobs, with no LVGL. Off keeps the wizard. The SD card restore and
+            Harden are not available yet in the loader (the screens say so).
+
     config PURR_UI_DEFAULT_MODE
         string "Shell planted in /ui/mode.conf on first boot"
         default "android"

@@ -30,6 +30,10 @@
 #include "purr_crypto_mbedtls.h"
 #include "purr_fetch.h"
 #include "oobe_job.h"
+#if CONFIG_PURR_TUI_RECOVERY
+#include "purr_bk.h"
+#include "purr_tui_dev.h"
+#endif
 #include "oobe_ui.h"
 #include "purr_oobe.h"
 #include "purr_recovery_src.h"
@@ -1242,7 +1246,7 @@ static void op_finish(void)
     xTaskCreatePinnedToCore(restart_task, "restart", 2048, NULL, 3, NULL, 0);   /* core 0: see park_app_cpu() in the bootloader */
 }
 
-static const purr_oobe_ops_t k_ops = {
+static const purr_oobe_ops_t k_ops __attribute__((unused)) = {   /* unused when the text UI replaces the wizard */
     .reasons = op_reasons, .legal = op_legal, .dev_recovery = op_dev_recovery, .server_results = op_server_results,
     .use_server = op_use_server, .wired = op_wired, .remembered_ssid = op_remembered,
     .job_start = op_job_start, .job_poll = op_job_poll, .scan_results = op_scan_results, .background = NULL,
@@ -1250,6 +1254,91 @@ static const purr_oobe_ops_t k_ops = {
 };
 
 #endif /* colour T-Deck */
+
+#if CONFIG_PURR_BOARD_COLOR_LCD && CONFIG_PURR_TUI_RECOVERY
+/* ---- Broken Kitty: the text UI over the same jobs (plan1.md D26). purr_bk.c holds the screens; this maps its calls onto the loader's own. Jobs the
+ * loader cannot do yet (no SD driver here, no lock-block check) say so instead of pretending: the SD card reads as absent and Harden as unavailable. */
+
+static const char *bk_reason(void *c)
+{
+    static char text[40];
+    (void)c;
+    uint16_t r = op_reasons();
+    if (r == 0) {
+        return NULL;
+    }
+    snprintf(text, sizeof(text), "Recovery needed (code %04X)", (unsigned)r);
+    return text;
+}
+static int bk_wired(void *c) { (void)c; return purr_net_wired(); }
+static void bk_sd(void *c, purr_bk_sd_t *o) { (void)c; memset(o, 0, sizeof(*o)); }          /* no SD driver in the loader yet */
+static purr_bk_lock_t bk_lock(void *c) { (void)c; return PURR_BK_LOCK_NONE; }              /* the lock-block check is not written yet */
+static int bk_scan_results(void *c, purr_bk_ap_t *out, int max)
+{
+    (void)c;
+    int n = s_nap < max ? s_nap : max;
+    for (int i = 0; i < n; i++) {
+        snprintf(out[i].ssid, sizeof(out[i].ssid), "%s", s_aps[i].ssid);
+        out[i].rssi = s_aps[i].rssi;
+        out[i].secure = s_aps[i].secure;
+    }
+    return n;
+}
+static int bk_job_start(void *c, purr_bk_job_t kind, const char *a, const char *b)
+{
+    (void)c;
+    switch (kind) {
+    case PURR_BK_JOB_SCAN: return op_job_start(PURR_OOBE_JOB_SCAN, a, b);
+    case PURR_BK_JOB_CONNECT: return op_job_start(PURR_OOBE_JOB_CONNECT, a, b);
+    case PURR_BK_JOB_RESTORE_NET: return op_job_start(PURR_OOBE_JOB_RESTORE, a, b);
+    default: return -1;
+    }
+}
+static int bk_job_poll(void *c, purr_bk_job_t kind, char *msg, size_t cap, int *pm)
+{
+    (void)c;
+    (void)kind;
+    return oobe_job_poll(s_job, msg, cap, pm);
+}
+static void bk_kitten(void *c)
+{
+    (void)c;
+    ESP_LOGW(TAG, "KittenOS from Broken Kitty: restarting (the slot choice is not wired yet)");
+    op_finish();
+}
+static void bk_reboot(void *c) { (void)c; op_finish(); }
+
+static const purr_bk_ops_t k_bk_ops = {bk_reason, bk_wired, bk_sd, bk_lock, bk_scan_results, bk_job_start, bk_job_poll, bk_kitten, bk_reboot};
+static purr_bk_t s_bk;
+
+static void bk_draw(void *c, purr_tui_t *t) { purr_bk_draw(c, t); }
+static void bk_event(void *c, const purr_tui_event_t *ev) { purr_bk_event(c, ev); }
+static void bk_tick(void *c, uint32_t dt) { purr_bk_tick(c, dt); }
+
+static void bk_task(void *arg)
+{
+    (void)arg;
+    static const purr_tui_dev_screen_t scr = {bk_draw, bk_event, bk_tick, NULL, &s_bk};
+    purr_tui_dev_run(&scr);
+    vTaskDelete(NULL);
+}
+
+/* 0 when the screens are up (the caller then hosts the install jobs and never returns), -1 when the text UI could not start. */
+static int bk_start(void)
+{
+    if (purr_tui_dev_open(0) != 0) {
+        return -1;
+    }
+    s_wizard = 1;                                       /* the jobs report through the job object, not the console */
+    s_auto = 0;
+    s_job = oobe_job_new();
+    purr_bk_init(&s_bk, &k_bk_ops, &s_bk, &purr_bk_style_dos, purr_tui_dev_cols(), purr_tui_dev_rows(), purr_tui_dev_small());
+    if (xTaskCreatePinnedToCore(bk_task, "bk-ui", 8192, NULL, 4, NULL, 1) != pdPASS) {
+        return -1;
+    }
+    return 0;
+}
+#endif /* CONFIG_PURR_TUI_RECOVERY */
 
 /* ------------------------------------------------------------ entry point */
 
@@ -1328,7 +1417,12 @@ void purr_recovery_loader_main(void)
         halt(net_start_failed_text());
     }
 
-#if CONFIG_PURR_BOARD_COLOR_LCD
+#if CONFIG_PURR_BOARD_COLOR_LCD && CONFIG_PURR_TUI_RECOVERY
+    if (wizard && bk_start() == 0) {
+        purr_console_set_muted(1);
+        oobe_job_host_run();                            /* the main task runs the install jobs; the screens run on their own task */
+    }
+#elif CONFIG_PURR_BOARD_COLOR_LCD
     if (wizard) {
         /* The wizard: "something went wrong" (or "first time?"), Wi-Fi, the legal text, restoring. Unattended, it opens on the
          * restoring page and joins the saved network by itself. It does not return unless LVGL could not start. */
