@@ -313,7 +313,7 @@ static void kbd_draw_rows(const purr_menu_t *m, const kview_t *v, const purr_men
     ui_clear_rect(v->rows_y, UI_ROW_PITCH * 4);
     int row = 0;
     for (int i = 0; i < m->count; i++, row++) {
-        const char *lab = m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Recovery loader");
+        const char *lab = m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Broken Kitty");
         ui_menu_row(v->rows_y + row * UI_ROW_PITCH, display_name(lab, v->problem), i == m->default_sel ? "default" : "", 1, i == m->selected, 1);
     }
     for (int p = 0; p < nparts && row < 4; p++) {                     /* what is not bootable, listed but never selectable */
@@ -334,7 +334,7 @@ static void kbd_draw_desc(const purr_boot_services_t *svc, const purr_menu_t *m,
     } else if (m->entries[m->selected].part == -2) {
         l1 = "Restarts the device.";
     } else if (m->entries[m->selected].part == -1) {
-        l1 = "Starts the recovery loader.";
+        l1 = "Starts Broken Kitty.";
         l2 = "Restore from Wi-Fi or an SD card.";
     } else if (m->entries[m->selected].part >= 0) {
         const char *lab = m->entries[m->selected].label;
@@ -383,7 +383,9 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
     purr_menu_init(&m, mp, n, preferred);
     /* A bootloader older than services version 4 shows this menu on EVERY start (it has no idea the menu is now only for trouble), so it must not wait
      * 20 seconds each time: it keeps the old three. A current bootloader says how long (menu_idle_ms). */
-    m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;
+    if (!m.no_boot_options) {
+        m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;
+    }
     if (v.problem) {
         purr_menu_add_restart(&m);
     }
@@ -441,7 +443,7 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
         return r.index;
     }
     svc->log("bootpkg: starting internet recovery");
-    stage_splash(svc, "Starting recovery loader");
+    stage_splash(svc, "Starting Broken Kitty");
     return PURR_PKG_CHOICE_INTERNET_RECOVERY;
 }
 
@@ -449,7 +451,7 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
 
 static const char *entry_label(const purr_menu_t *m, int i)
 {
-    return m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Recovery loader");
+    return m->entries[i].part >= 0 ? m->entries[i].label : (m->entries[i].part == -2 ? "Restart" : "Broken Kitty");
 }
 
 static void fb_upper(char *dst, const char *src)
@@ -471,9 +473,9 @@ static void fb_draw_choice(const purr_menu_t *m, int problem)
         col = UI_WARN;
         d1 = "Restarts the device.";
     } else if (m->entries[m->selected].part < 0) {
-        fb_upper(big, "Recovery loader");
+        fb_upper(big, "Broken Kitty");
         col = UI_ORANGE;
-        d1 = "Starts the recovery loader.";
+        d1 = "Starts Broken Kitty.";
     } else if (is_kittenos(lab)) {
         fb_upper(big, problem ? "Start recovery" : lab);
         col = UI_ORANGE;
@@ -540,7 +542,9 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
     int problem = reason == PURR_MENU_WHY_NO_VERIFY;
     purr_menu_t m;
     purr_menu_init(&m, mp, n, preferred);
-    m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;     /* see the other look's menu: an old bootloader shows this every start */
+    if (!m.no_boot_options) {
+        m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;
+    }     /* see the other look's menu: an old bootloader shows this every start */
     if (problem) {
         purr_menu_add_restart(&m);
     }
@@ -588,7 +592,7 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
         return r.index;
     }
     svc->log("bootpkg: starting internet recovery");
-    stage_splash(svc, "Starting recovery loader");
+    stage_splash(svc, "Starting Broken Kitty");
     return PURR_PKG_CHOICE_INTERNET_RECOVERY;
 }
 #endif
@@ -631,7 +635,9 @@ int purr_pkg_entry(const purr_boot_services_t *svc, const purr_boot_part_t *part
 
         purr_menu_t m;
         purr_menu_init(&m, mp, n, preferred);
-        m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;     /* see kbd_menu() */
+        if (!m.no_boot_options) {
+        m.timeout_ms = svc->version >= 4 && svc->menu_idle_ms >= 1000 ? svc->menu_idle_ms : 3000;
+    }     /* see kbd_menu() */
         purr_menu_add_loader(&m);
         menu_view_t view = {mp, preferred};
         ui_chip_t chips[5];
@@ -682,7 +688,7 @@ int purr_pkg_entry(const purr_boot_services_t *svc, const purr_boot_part_t *part
             return r.index;
         }
         svc->log("bootpkg: starting internet recovery");
-        draw_handoff(svc, "Starting recovery loader");
+        draw_handoff(svc, "Starting Broken Kitty");
         return PURR_PKG_CHOICE_INTERNET_RECOVERY;
     }
 #endif /* BOARD_HAS_KEYBOARD */

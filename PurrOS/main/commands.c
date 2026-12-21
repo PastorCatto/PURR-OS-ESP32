@@ -1426,7 +1426,7 @@ static void kernel_table_reboot_system(purr_cli_t *cli, const char *target)
         what = "recovery";
     } else if (target != NULL && strcmp(target, "loader") == 0) {
         flag = PURR_CFGF_FORCE_LOADER;
-        what = "the recovery loader";
+        what = "Broken Kitty";
     }
     /* F-10: a plain `reboot` is harmless (any user can already power-cycle the device), but
      * forcing recovery or the loader can hand the device to a from-scratch reinstall. */

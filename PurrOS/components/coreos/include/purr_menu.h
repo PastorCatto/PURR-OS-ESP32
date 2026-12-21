@@ -11,7 +11,8 @@
  *  - With something to boot, an idle timer runs. If it reaches zero with nobody pressing a key, the DEFAULT entry (the one selected first) is booted,
  *    whatever has been highlighted since. Any key restarts the timer.
  *  - With nothing to boot, the menu waits PURR_MENU_EMPTY_DELAY_MS, then offers
- *    "Recovery loader" as its only entry. It never boots by itself in that case.
+ *    "Broken Kitty" (the recovery loader) as its only entry and starts it by itself after PURR_MENU_EMPTY_AUTO_MS: when everything else is broken it is
+ *    the only thing left to start, and it asks before it changes anything.
  */
 #ifndef PURR_MENU_H
 #define PURR_MENU_H
@@ -26,6 +27,7 @@ extern "C" {
 #define PURR_MENU_LABEL_LEN        20
 #define PURR_MENU_TIMEOUT_MS       20000u
 #define PURR_MENU_EMPTY_DELAY_MS   2000u
+#define PURR_MENU_EMPTY_AUTO_MS    5000u   /* with nothing to boot, Broken Kitty starts itself this long after it appears */
 
 typedef enum {
     PURR_MENU_ACT_NONE = 0,       /* nothing chosen yet */
@@ -86,7 +88,7 @@ purr_menu_result_t purr_menu_step(purr_menu_t *m, uint32_t dt_ms, purr_menu_key_
 /* Adds a "Restart" entry at the end (only if there is room). Its choice is PURR_MENU_ACT_RESTART. */
 void purr_menu_add_restart(purr_menu_t *m);
 
-/* Adds a "Recovery loader" entry at the end, after Restart if there is one (only if there is room, and not twice, and not when the one entry is already the loader).
+/* Adds a "Broken Kitty" (the recovery loader) entry at the end, after Restart if there is one (only if there is room, and not twice, and not when the one entry is already the loader).
  * Its choice is PURR_MENU_ACT_INTERNET_RECOVERY, which the bootloader answers by starting the loader slot. It is never the default, so the idle timer never starts it. */
 void purr_menu_add_loader(purr_menu_t *m);
 

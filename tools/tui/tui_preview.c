@@ -35,7 +35,7 @@ static void screen_menu(purr_tui_t *t, const style_t *st, int small)
     const char *const *items = small ? brief : full;
     purr_tui_clear(t, st->desk);
     purr_tui_fill(t, (purr_tui_rect_t){0, 0, t->cols, 1}, ' ', st->bar);
-    purr_tui_text(t, 1, 0, small ? "PURR OS Loader" : "PURR OS Recovery Loader", st->bar);
+    purr_tui_text(t, 1, 0, "Broken Kitty", st->bar);
     purr_tui_text(t, t->cols - 4, 0, "1.3", st->bar);
     purr_tui_rect_t d = small ? (purr_tui_rect_t){1, 2, t->cols - 3, 19} : (purr_tui_rect_t){2, 1, t->cols - 4, 12};
     purr_tui_dialog(t, d, "Why you are here", st->dlg, st->dlg_title);
@@ -62,7 +62,7 @@ static void screen_install(purr_tui_t *t, const style_t *st)
 {
     purr_tui_clear(t, st->desk);
     purr_tui_fill(t, (purr_tui_rect_t){0, 0, t->cols, 1}, ' ', st->bar);
-    purr_tui_text(t, 1, 0, "PURR OS Recovery Loader", st->bar);
+    purr_tui_text(t, 1, 0, "Broken Kitty", st->bar);
     purr_tui_text(t, t->cols - 4, 0, "1.3", st->bar);
     purr_tui_rect_t d = {2, 2, t->cols - 4, 11};
     purr_tui_dialog(t, d, "Reinstalling", st->dlg, st->dlg_title);
@@ -108,7 +108,7 @@ static void v2_loader_home(purr_tui_t *t, const style_t *st, int small)
 {
     static const char *const full[5] = {"Restore over Wi-Fi", "Restore from the SD card", "Harden this device", "More control (KittenOS)", "Reboot"};
     static const char *const brief[5] = {"Wi-Fi restore", "SD card restore", "Harden", "KittenOS", "Reboot"};
-    frame(t, st, small ? "PURR OS Loader" : "PURR OS Recovery Loader");
+    frame(t, st, "Broken Kitty");
     purr_tui_rect_t d = small ? (purr_tui_rect_t){1, 2, t->cols - 3, 17} : (purr_tui_rect_t){2, 1, t->cols - 4, 12};
     purr_tui_dialog(t, d, "Restore PURR OS", st->dlg, st->dlg_title);
     purr_tui_text(t, d.x + 2, d.y + 2, small ? "Boot failed x3" : "Boot failed 3 times: watchdog", st->warn);
@@ -127,7 +127,7 @@ static void v2_loader_home(purr_tui_t *t, const style_t *st, int small)
 /* Loader, SD card: what was found on the card, and one button. */
 static void v2_loader_sd(purr_tui_t *t, const style_t *st, int small, int found)
 {
-    frame(t, st, small ? "PURR OS Loader" : "PURR OS Recovery Loader");
+    frame(t, st, "Broken Kitty");
     purr_tui_rect_t d = small ? (purr_tui_rect_t){1, 2, t->cols - 3, 17} : (purr_tui_rect_t){2, 1, t->cols - 4, 12};
     purr_tui_dialog(t, d, "From the SD card", st->dlg, st->dlg_title);
     int y = d.y + 2;
@@ -167,7 +167,7 @@ static void v2_loader_sd(purr_tui_t *t, const style_t *st, int small, int found)
 static void v2_loader_wifi(purr_tui_t *t, const style_t *st)
 {
     static const char *const nets[4] = {"HomeNet       \xFE\xFE\xFE\xFE", "Neighbour-5G  \xFE\xFE\xFE", "CoffeeShop    \xFE\xFE", "Other network..."};
-    frame(t, st, "PURR OS Recovery Loader");
+    frame(t, st, "Broken Kitty");
     purr_tui_rect_t d = {2, 1, t->cols - 4, 13};
     purr_tui_dialog(t, d, "Wi-Fi", st->dlg, st->dlg_title);
     list_menu(t, st, (purr_tui_rect_t){d.x + 1, d.y + 1, d.w - 2, 4}, nets, 4, 0, 1);
@@ -189,7 +189,7 @@ static void v2_loader_wifi(purr_tui_t *t, const style_t *st)
 /* The work screen, shared by both sources: the same steps, a different first line. */
 static void v2_run(purr_tui_t *t, const style_t *st, const char *from, int pct)
 {
-    frame(t, st, "PURR OS Recovery Loader");
+    frame(t, st, "Broken Kitty");
     purr_tui_rect_t d = {2, 2, t->cols - 4, 11};
     purr_tui_dialog(t, d, "Restoring", st->dlg, st->dlg_title);
     purr_tui_text(t, d.x + 2, d.y + 2, "Reading KittenOS 1.3", st->dlg);
@@ -262,7 +262,7 @@ static void v2_kitten_wipe(purr_tui_t *t, const style_t *st)
 /* Loader only: harden the device with a lock block that PURR signed. The loader checks the signature; it holds no key. */
 static void v2_loader_harden(purr_tui_t *t, const style_t *st, int found)
 {
-    frame(t, st, "PURR OS Recovery Loader");
+    frame(t, st, "Broken Kitty");
     purr_tui_rect_t d = {1, 1, t->cols - 2, 13};
     purr_tui_dialog(t, d, "Harden this device", st->dlg, st->dlg_title);
     if (found) {

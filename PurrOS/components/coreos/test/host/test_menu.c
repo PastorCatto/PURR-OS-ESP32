@@ -71,7 +71,7 @@ static void test_loader_entry(void)
     purr_menu_add_loader(&m);
     CHECK_EQ(m.count, 4);                         /* kernel, KittenOS, Restart, then the loader at the bottom */
     CHECK_EQ(m.entries[3].part, -1);
-    CHECK(m.entries[3].label[0] == 'R' && m.entries[3].label[9] == 'l');
+    CHECK(m.entries[3].label[0] == 'B' && m.entries[3].label[7] == 'K');
     purr_menu_add_loader(&m);
     CHECK_EQ(m.count, 4);                         /* not twice */
     CHECK_EQ(m.default_sel, 0);                   /* never the default */
@@ -130,7 +130,7 @@ static void test_nothing_to_boot(void)
     CHECK_EQ(m.no_boot_options, 1);
     CHECK_EQ(m.count, 1);
     CHECK_EQ(purr_menu_visible(&m), 0);
-    CHECK_EQ(purr_menu_seconds_left(&m), -1);   /* never auto-boots */
+    CHECK_EQ(m.counting, 1);                    /* Broken Kitty starts by itself: nothing else can */
 
     /* Hidden for two seconds, and keys are ignored meanwhile. */
     CHECK_EQ(purr_menu_step(&m, 1000, PURR_KEY_ENTER).action, PURR_MENU_ACT_NONE);
@@ -140,8 +140,15 @@ static void test_nothing_to_boot(void)
     CHECK_EQ(purr_menu_step(&m, 1, PURR_KEY_NONE).action, PURR_MENU_ACT_NONE);
     CHECK_EQ(purr_menu_visible(&m), 1);
 
-    /* Shown, and waits for a choice however long it takes. */
-    CHECK_EQ(purr_menu_step(&m, 600000, PURR_KEY_NONE).action, PURR_MENU_ACT_NONE);
+    /* Shown with a 5 s countdown; a key press starts it over, and Enter starts it at once. */
+    CHECK_EQ(purr_menu_seconds_left(&m), 5);
+    CHECK_EQ(purr_menu_step(&m, 4000, PURR_KEY_NONE).action, PURR_MENU_ACT_NONE);
+    CHECK_EQ(purr_menu_step(&m, 10, PURR_KEY_DOWN).action, PURR_MENU_ACT_NONE);
+    CHECK_EQ(purr_menu_seconds_left(&m), 7);
+    CHECK_EQ(purr_menu_step(&m, 6999, PURR_KEY_NONE).action, PURR_MENU_ACT_NONE);
+    CHECK_EQ(purr_menu_step(&m, 1, PURR_KEY_NONE).action, PURR_MENU_ACT_INTERNET_RECOVERY);   /* left alone: it starts */
+    purr_menu_init(&m, none, 2, -1);
+    purr_menu_step(&m, 2000, PURR_KEY_NONE);
     CHECK_EQ(purr_menu_step(&m, 10, PURR_KEY_ENTER).action, PURR_MENU_ACT_INTERNET_RECOVERY);
 
     /* No partitions at all is the same case. */

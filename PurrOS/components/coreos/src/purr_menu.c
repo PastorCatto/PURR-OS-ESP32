@@ -41,7 +41,10 @@ void purr_menu_init(purr_menu_t *m, const purr_menu_part_t *parts, int nparts, i
     m->timeout_ms = PURR_MENU_TIMEOUT_MS;
     if (m->count == 0) {
         m->no_boot_options = 1;
-        add_entry(m, "Recovery loader", -1);
+        add_entry(m, "Broken Kitty", -1);
+        m->counting = 1;                         /* nothing else can start: Broken Kitty starts by itself after a short wait (a key press starts the wait over) */
+        m->default_sel = 0;
+        m->timeout_ms = PURR_MENU_EMPTY_DELAY_MS + PURR_MENU_EMPTY_AUTO_MS;
     } else {
         m->counting = 1;
         m->default_sel = m->selected;
@@ -66,7 +69,7 @@ void purr_menu_add_loader(purr_menu_t *m)
         }
     }
     if (m->count < PURR_MENU_MAX_ENTRIES) {
-        add_entry(m, "Recovery loader", -1);
+        add_entry(m, "Broken Kitty", -1);
     }
 }
 
