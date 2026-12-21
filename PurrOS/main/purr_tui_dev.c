@@ -85,6 +85,7 @@ static int next_event(purr_tui_event_t *ev)
     memset(ev, 0, sizeof(*ev));
     char c = purr_kernel_key();
     if (c != 0) {
+        ESP_LOGI(TAG, "key 0x%02x", (unsigned char)c);
         int k = map_char(c);
         if (k != 0) {
             ev->type = PURR_TUI_EV_KEY;
@@ -97,6 +98,9 @@ static int next_event(purr_tui_event_t *ev)
         if (purr_device_read("trackball", b, sizeof(b)) >= 3) {
             int dx = (int8_t)b[0], dy = (int8_t)b[1], click = b[2] != 0;
             int k = 0;
+            if (dx != 0 || dy != 0 || click) {
+                ESP_LOGI(TAG, "trackball %d %d click %d", dx, dy, click);
+            }
             if (click && !s_tb_prev_click) {
                 k = PURR_TUI_K_ENTER;
             } else if (abs(dy) >= abs(dx) && dy != 0) {
@@ -121,6 +125,7 @@ static int next_event(purr_tui_event_t *ev)
             if (s_touch_down && cx == s_touch_cx && cy == s_touch_cy) {
                 return 0;                                    /* the finger has not left its cell */
             }
+            ESP_LOGI(TAG, "touch cell %d,%d", cx, cy);
             ev->cx = s_touch_cx = cx;
             ev->cy = s_touch_cy = cy;
             s_touch_down = 1;
@@ -138,6 +143,7 @@ static int next_event(purr_tui_event_t *ev)
 
 void purr_tui_dev_run(const purr_tui_dev_screen_t *s)
 {
+    ESP_LOGI(TAG, "input loop up: keyboard device %d, trackball device %d", (int)purr_device_state("keyboard"), (int)purr_device_state("trackball"));
     uint32_t last = xTaskGetTickCount(), drawn = 0;
     purr_tui_invalidate(&s_t);
     for (;;) {
