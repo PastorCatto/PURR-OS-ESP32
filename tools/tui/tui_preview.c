@@ -76,6 +76,189 @@ static void screen_install(purr_tui_t *t, const style_t *st)
     purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 2);
 }
 
+
+/* ---- v2: the split the owner asked for (2026-12-21). The loader is basic: restore from Wi-Fi or from an SD card, nothing else. KittenOS has the control. ---- */
+
+static void frame(purr_tui_t *t, const style_t *st, const char *title)
+{
+    purr_tui_clear(t, st->desk);
+    purr_tui_fill(t, (purr_tui_rect_t){0, 0, t->cols, 1}, ' ', st->bar);
+    purr_tui_text(t, 1, 0, title, st->bar);
+    purr_tui_text(t, t->cols - 4, 0, "1.3", st->bar);
+}
+
+static void keys4(purr_tui_t *t, const style_t *st, const char *a, const char *b)
+{
+    const char *k[4] = {"Enter", "Esc", "\x18\x19", "F1"}, *l[4] = {a, b, "Move", "Help"};
+    purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 4);
+}
+
+static void list_menu(purr_tui_t *t, const style_t *st, purr_tui_rect_t r, const char *const *items, int n, int sel, int pitch)
+{
+    purr_tui_menu_t m;
+    purr_tui_menu_init(&m, items, n);
+    m.sel = sel;
+    purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+    purr_tui_menu_draw(t, &m, r, pitch, look);
+    purr_tui_text(t, r.x + r.w - 3, r.y + sel * pitch, "\x1A", st->hot);
+}
+
+/* Loader, front: the reason, and only the choices a person in trouble needs. */
+static void v2_loader_home(purr_tui_t *t, const style_t *st, int small)
+{
+    static const char *const full[4] = {"Restore over Wi-Fi", "Restore from the SD card", "More control (KittenOS)", "Reboot"};
+    static const char *const brief[4] = {"Wi-Fi restore", "SD card restore", "KittenOS", "Reboot"};
+    frame(t, st, small ? "PURR OS Loader" : "PURR OS Recovery Loader");
+    purr_tui_rect_t d = small ? (purr_tui_rect_t){1, 2, t->cols - 3, 17} : (purr_tui_rect_t){2, 1, t->cols - 4, 12};
+    purr_tui_dialog(t, d, "Restore PURR OS", st->dlg, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 2, small ? "Boot failed x3" : "Boot failed 3 times: watchdog", st->warn);
+    list_menu(t, st, (purr_tui_rect_t){d.x + 1, d.y + (small ? 4 : 4), d.w - 2, small ? 8 : 4}, small ? brief : full, 4, 0, small ? 2 : 1);
+    if (!small) {
+        purr_tui_text(t, d.x + 2, d.y + 9, "Your files are kept.", st->dlg);
+    }
+    if (small) {
+        const char *k[2] = {"Next", "Pick"}, *l[2] = {" ", " "};
+        purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 2);
+    } else {
+        keys4(t, st, "Select", "Back");
+    }
+}
+
+/* Loader, SD card: what was found on the card, and one button. */
+static void v2_loader_sd(purr_tui_t *t, const style_t *st, int small, int found)
+{
+    frame(t, st, small ? "PURR OS Loader" : "PURR OS Recovery Loader");
+    purr_tui_rect_t d = small ? (purr_tui_rect_t){1, 2, t->cols - 3, 17} : (purr_tui_rect_t){2, 1, t->cols - 4, 12};
+    purr_tui_dialog(t, d, "From the SD card", st->dlg, st->dlg_title);
+    int y = d.y + 2;
+    if (found) {
+        purr_tui_text(t, d.x + 2, y++, small ? "Card: 14 GB" : "Card found: 14 GB", st->dlg);
+        y++;
+        purr_tui_text(t, d.x + 2, y++, "\xFB KittenOS   1.3", st->dlg);
+        purr_tui_text(t, d.x + 2, y++, "\xFB Kernel     1.3", st->dlg);
+        purr_tui_text(t, d.x + 2, y++, "\xFB Loader     1.3", st->dlg);
+        y++;
+        purr_tui_text(t, d.x + 2, y++, small ? "All signed." : "All signed by PURR.", st->dlg_title);
+        const char *b[2] = {"Restore", "Back"};
+        purr_tui_buttons_t bt;
+        purr_tui_buttons_init(&bt, b, 2);
+        purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+        purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + d.h - 3, look);
+    } else {
+        purr_tui_text(t, d.x + 2, y++, small ? "No card found." : "No SD card found.", st->warn);
+        y++;
+        purr_tui_text(t, d.x + 2, y++, small ? "Put in a card with" : "Put in a card that has the", st->dlg);
+        purr_tui_text(t, d.x + 2, y++, small ? "/purr-recovery" : "/purr-recovery folder.", st->dlg);
+        const char *b[2] = {"Retry", "Back"};
+        purr_tui_buttons_t bt;
+        purr_tui_buttons_init(&bt, b, 2);
+        purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+        purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + d.h - 3, look);
+    }
+    if (small) {
+        const char *k[2] = {"Next", "Pick"}, *l[2] = {" ", " "};
+        purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 2);
+    } else {
+        keys4(t, st, "Select", "Back");
+    }
+}
+
+/* Loader, Wi-Fi: pick a network, type the password. */
+static void v2_loader_wifi(purr_tui_t *t, const style_t *st)
+{
+    static const char *const nets[4] = {"HomeNet       \xFE\xFE\xFE\xFE", "Neighbour-5G  \xFE\xFE\xFE", "CoffeeShop    \xFE\xFE", "Other network..."};
+    frame(t, st, "PURR OS Recovery Loader");
+    purr_tui_rect_t d = {2, 1, t->cols - 4, 13};
+    purr_tui_dialog(t, d, "Wi-Fi", st->dlg, st->dlg_title);
+    list_menu(t, st, (purr_tui_rect_t){d.x + 1, d.y + 1, d.w - 2, 4}, nets, 4, 0, 1);
+    purr_tui_text(t, d.x + 2, d.y + 6, "Password", st->dlg);
+    char buf[32] = "hunter2hunter2";
+    purr_tui_field_t f;
+    purr_tui_field_init(&f, buf, sizeof(buf), 1);
+    f.len = (int)strlen(buf);
+    f.cur = f.len;
+    purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+    purr_tui_field_draw(t, &f, d.x + 2, d.y + 7, d.w - 6, 1, look);
+    const char *b[2] = {"Connect", "Back"};
+    purr_tui_buttons_t bt;
+    purr_tui_buttons_init(&bt, b, 2);
+    purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + d.h - 3, look);
+    keys4(t, st, "Select", "Back");
+}
+
+/* The work screen, shared by both sources: the same steps, a different first line. */
+static void v2_run(purr_tui_t *t, const style_t *st, const char *from, int pct)
+{
+    frame(t, st, "PURR OS Recovery Loader");
+    purr_tui_rect_t d = {2, 2, t->cols - 4, 11};
+    purr_tui_dialog(t, d, "Restoring", st->dlg, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 2, "Reading KittenOS 1.3", st->dlg);
+    purr_tui_text(t, d.x + 2, d.y + 3, from, st->dlg);
+    purr_tui_hbar(t, d.x + 2, d.y + 5, d.w - 10, pct, 100, st->dlg_title);
+    char n[8];
+    snprintf(n, sizeof(n), "%3d%%", pct);
+    purr_tui_text(t, d.x + d.w - 7, d.y + 5, n, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 7, "\xFB verify \xFB erase > write . boot", st->dlg);
+    purr_tui_text(t, d.x + 2, d.y + 8, "Do not switch off.", st->warn);
+    const char *k[1] = {"F2"}, *l[1] = {"Show log"};
+    purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 1);
+}
+
+/* KittenOS: the full set of recovery tools. */
+static void v2_kitten_menu(purr_tui_t *t, const style_t *st)
+{
+    static const char *const items[9] = {"Reinstall (keep my files)", "Repair the broken part", "Choose version or channel", "Choose the source",
+                                         "Wi-Fi and dev server", "Browse the SD card", "Show the log", "Wipe everything...", "Reboot"};
+    frame(t, st, "KittenOS 2  Recovery");
+    purr_tui_rect_t d = {1, 1, t->cols - 2, 13};
+    purr_tui_dialog(t, d, "What do you want to do?", st->dlg, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 1, "Boot failed 3 times: watchdog", st->warn);
+    list_menu(t, st, (purr_tui_rect_t){d.x + 1, d.y + 2, d.w - 2, 9}, items, 9, 1, 1);
+    keys4(t, st, "Select", "Back");
+}
+
+/* KittenOS: where the restore comes from. */
+static void v2_kitten_source(purr_tui_t *t, const style_t *st)
+{
+    frame(t, st, "KittenOS 2  Recovery");
+    purr_tui_rect_t d = {2, 1, t->cols - 4, 13};
+    purr_tui_dialog(t, d, "Where from?", st->dlg, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 2, "(\x07) Release channel, over Wi-Fi", st->dlg);
+    purr_tui_text(t, d.x + 2, d.y + 4, "( ) SD card  /purr-recovery", st->dlg);
+    purr_tui_text(t, d.x + 2, d.y + 6, "( ) Dev server  10.0.2.2:47801", st->dlg);
+    purr_tui_text(t, d.x + 2, d.y + 8, "Channel: release   Version: 1.3", st->dlg);
+    const char *b[2] = {"Use this", "Back"};
+    purr_tui_buttons_t bt;
+    purr_tui_buttons_init(&bt, b, 2);
+    purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+    purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + d.h - 3, look);
+    keys4(t, st, "Select", "Back");
+}
+
+/* KittenOS: the one destructive action, made hard to do by accident. */
+static void v2_kitten_wipe(purr_tui_t *t, const style_t *st)
+{
+    frame(t, st, "KittenOS 2  Recovery");
+    purr_tui_rect_t d = {2, 2, t->cols - 4, 11};
+    purr_tui_dialog(t, d, "Wipe everything?", st->dlg, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 2, "This erases your files,", st->warn);
+    purr_tui_text(t, d.x + 2, d.y + 3, "accounts and settings for good.", st->warn);
+    purr_tui_text(t, d.x + 2, d.y + 5, "Type ERASE to go on:", st->dlg);
+    char buf[16] = "ERA";
+    purr_tui_field_t f;
+    purr_tui_field_init(&f, buf, sizeof(buf), 0);
+    f.len = (int)strlen(buf);
+    f.cur = f.len;
+    purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+    purr_tui_field_draw(t, &f, d.x + 2, d.y + 6, 12, 1, look);
+    const char *b[2] = {"Wipe", "Cancel"};
+    purr_tui_buttons_t bt;
+    purr_tui_buttons_init(&bt, b, 2);
+    bt.focus = 1;
+    purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + 8, look);
+    keys4(t, st, "Select", "Back");
+}
+
 static int write_ppm(const char *dir, const char *name, const purr_tui_t *t, const purr_tui_font_t *f, const purr_tui_theme_t *th)
 {
     int w = t->cols * f->w, h = t->rows * f->h;
@@ -135,5 +318,26 @@ int main(int argc, char **argv)
     }
     purr_tui_init(&t, 25, 25, front, shown);
     screen_menu(&t, &k_paper, 1);
-    return write_ppm(argv[1], "waveshare-menu-paper", &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0;
+    if (write_ppm(argv[1], "waveshare-menu-paper", &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0) {
+        return 1;
+    }
+    /* the v2 screens: the loader is basic (Wi-Fi or SD card), KittenOS has the control */
+#define V2(name, call) do { purr_tui_init(&t, 40, 15, front, shown); call; if (write_ppm(argv[1], "tdeck-v2-" name, &t, &purr_tui_font_8x16, &purr_tui_theme_dos) != 0) return 1; } while (0)
+    V2("1-loader-home", v2_loader_home(&t, &k_dos, 0));
+    V2("2-loader-sd", v2_loader_sd(&t, &k_dos, 0, 1));
+    V2("3-loader-sd-none", v2_loader_sd(&t, &k_dos, 0, 0));
+    V2("4-loader-wifi", v2_loader_wifi(&t, &k_dos));
+    V2("5-run-from-sd", v2_run(&t, &k_dos, "from the SD card", 38));
+    V2("6-run-from-wifi", v2_run(&t, &k_dos, "from the release channel", 62));
+    V2("7-kitten-menu", v2_kitten_menu(&t, &k_dos));
+    V2("8-kitten-source", v2_kitten_source(&t, &k_dos));
+    V2("9-kitten-wipe", v2_kitten_wipe(&t, &k_dos));
+    purr_tui_init(&t, 25, 25, front, shown);
+    v2_loader_home(&t, &k_paper, 1);
+    if (write_ppm(argv[1], "waveshare-v2-1-loader-home", &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0) {
+        return 1;
+    }
+    purr_tui_init(&t, 25, 25, front, shown);
+    v2_loader_sd(&t, &k_paper, 1, 1);
+    return write_ppm(argv[1], "waveshare-v2-2-loader-sd", &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0;
 }

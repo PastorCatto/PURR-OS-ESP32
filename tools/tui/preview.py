@@ -61,30 +61,37 @@ def main(argv):
         os.remove(os.path.join(outdir, n + ".ppm"))
         shots.append((n, w, h, rgb))
         print("wrote", os.path.join(outdir, n + ".png"))
-    # the sheet: the T-Deck screens in a grid (2 across), the Waveshare one beside them
-    tdeck = [s for s in shots if s[0].startswith("tdeck")]
-    others = [s for s in shots if not s[0].startswith("tdeck")]
-    gap = 12 * k // 3
-    cols = 2
-    cw = max(s[1] for s in tdeck)
-    ch = max(s[2] for s in tdeck)
-    rows = (len(tdeck) + cols - 1) // cols
-    ow = max((s[1] for s in others), default=0)
-    W = cols * cw + (cols + 1) * gap + (ow + gap if others else 0)
-    H = max(rows * ch + (rows + 1) * gap, max((s[2] for s in others), default=0) + 2 * gap)
-    canvas = bytearray(b"\x20\x20\x20" * (W * H))
+    # the sheets: the T-Deck screens in a grid (2 across), the Waveshare ones beside them; sheet.png is the first mock-ups, sheet-v2.png the loader/KittenOS split
+    for sheet, keep in (("sheet.png", lambda n: "-v2-" not in n), ("sheet-v2.png", lambda n: "-v2-" in n)):
+        part = [s for s in shots if keep(s[0])]
+        tdeck = [s for s in part if s[0].startswith("tdeck")]
+        others = [s for s in part if not s[0].startswith("tdeck")]
+        if not tdeck:
+            continue
+        gap = 12 * k // 3
+        cols = 2
+        cw = max(s[1] for s in tdeck)
+        ch = max(s[2] for s in tdeck)
+        rows = (len(tdeck) + cols - 1) // cols
+        ow = max((s[1] for s in others), default=0)
+        W = cols * cw + (cols + 1) * gap + (ow + gap if others else 0)
+        oh = sum(s[2] + gap for s in others) + gap
+        H = max(rows * ch + (rows + 1) * gap, oh)
+        canvas = bytearray(b"\x20\x20\x20" * (W * H))
 
-    def blit(s, x0, y0):
-        _, w, h, rgb = s
-        for y in range(h):
-            canvas[((y0 + y) * W + x0) * 3:((y0 + y) * W + x0 + w) * 3] = rgb[y * w * 3:(y + 1) * w * 3]
-    for i, s in enumerate(tdeck):
-        blit(s, gap + (i % cols) * (cw + gap), gap + (i // cols) * (ch + gap))
-    for s in others:
-        blit(s, cols * cw + (cols + 1) * gap, gap)
-    with open(os.path.join(outdir, "sheet.png"), "wb") as fh:
-        fh.write(png_bytes(W, H, bytes(canvas)))
-    print("wrote", os.path.join(outdir, "sheet.png"))
+        def blit(s, x0, y0):
+            _, w, h, rgb = s
+            for y in range(h):
+                canvas[((y0 + y) * W + x0) * 3:((y0 + y) * W + x0 + w) * 3] = rgb[y * w * 3:(y + 1) * w * 3]
+        for i, s in enumerate(tdeck):
+            blit(s, gap + (i % cols) * (cw + gap), gap + (i // cols) * (ch + gap))
+        oy = gap
+        for s in others:
+            blit(s, cols * cw + (cols + 1) * gap, oy)
+            oy += s[2] + gap
+        with open(os.path.join(outdir, sheet), "wb") as fh:
+            fh.write(png_bytes(W, H, bytes(canvas)))
+        print("wrote", os.path.join(outdir, sheet))
     return 0
 
 
