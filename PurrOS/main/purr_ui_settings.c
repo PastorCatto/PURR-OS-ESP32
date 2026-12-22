@@ -89,6 +89,7 @@ typedef enum {
     PAGE_DEVELOPER,
     PAGE_ABOUT,
     PAGE_PURR,                          /* the 4.4-style shell's own page: PURR tweaks (navigation bar, scale, status bar) */
+    PAGE_UPDATES,                       /* the 4.4-style shell: SYSTEM > Updates (the system update block and the channel) */
     PAGE_SHELLS,                        /* the 4.4-style shell: Personalization > Shells and themes (the Interface choice) */
     PAGE_GROUP_DISPLAY,                 /* the Android layout: Sound & display, over Display and Appearance */
     PAGE_GROUP_APPS,                    /* the Android layout: Applications, over Manage applications and Development */
@@ -130,7 +131,7 @@ static const section_t s_sections_android[] = {
 };
 
 /* The 4.4-style shell's list, in the order of AOSP 4.4.4's settings_headers.xml: blue section headers over plain rows (a title and a summary, no pictures).
- * Update and the channel are inside About for now; they get their own row when that page is split out (plan13). */
+ * Updates (the system update and the channel) has its own row; the other layouts keep it inside About. */
 static const section_t s_sections_holo[] = {
     {"WIRELESS & NETWORKS", "",                                        NULL, PAGE_MAIN,          0, 1},
     {"Network",             "Wi-Fi and wired",                         NULL, PAGE_NETWORK,       1, 0},
@@ -143,7 +144,8 @@ static const section_t s_sections_holo[] = {
     {"Accounts",            "Users and passwords",                     NULL, PAGE_ACCOUNTS,      1, 0},
     {"SYSTEM",              "",                                        NULL, PAGE_MAIN,          0, 1},
     {"Date and time",       "Time zone and clock",                     NULL, PAGE_TIME,          1, 0},
-    {"About",               "Version, updates, storage",               NULL, PAGE_ABOUT,         1, 0},
+    {"Updates",             "System update and channel",               NULL, PAGE_UPDATES,       1, 0},
+    {"About",               "Version, security, storage",              NULL, PAGE_ABOUT,         1, 0},
 };
 
 static const section_t *sections(int *n)
@@ -2256,6 +2258,12 @@ static void about_reset_dismiss_cb(lv_event_t *e)
     say("Dismissed. Open this page again to refresh it.", 1);
 }
 
+static void page_updates(void)
+{
+    about_system_section();
+    cm_space(s_body, 8);
+}
+
 static void page_about(void)
 {
     char buf[96];
@@ -2334,7 +2342,9 @@ static void page_about(void)
     cm_text(s_body, buf);
     snprintf(buf, sizeof(buf), "Screen: %dx%d", w10m_disp_w(), w10m_disp_h());
     cm_text(s_body, buf);
-    about_system_section();
+    if (!purr_theme_holo()) {                           /* the 4.4-style shell has its own Updates page */
+        about_system_section();
+    }
     cm_space(s_body, 8);
 }
 
@@ -2480,6 +2490,7 @@ static const char *page_title(page_t p)
         case PAGE_ABOUT:         return "About";
         case PAGE_PURR:          return "Layout";
         case PAGE_SHELLS:        return "Shells and themes";
+        case PAGE_UPDATES:       return "Updates";
         default:                 break;
         }
     }
@@ -2580,6 +2591,7 @@ static void show_page(page_t page)
     case PAGE_ABOUT:     page_about(); break;
     case PAGE_PURR:      page_purr(); break;
     case PAGE_SHELLS:    page_shells(); break;
+    case PAGE_UPDATES:   page_updates(); break;
     case PAGE_GROUP_DISPLAY:
     case PAGE_GROUP_APPS: page_group(page); break;
     default:             page_main(); break;
@@ -2644,7 +2656,7 @@ static int page_of(const char *id, page_t *out)
     static const struct { const char *id; page_t page; } k[] = {
         {"wifi", PAGE_NETWORK}, {"network", PAGE_NETWORK}, {"display", PAGE_SYSTEM}, {"system", PAGE_SYSTEM}, {"devices", PAGE_DEVICES}, {"hardware", PAGE_DEVICES},
         {"battery", PAGE_DEVICES}, {"colours", PAGE_PERSONAL}, {"colors", PAGE_PERSONAL}, {"personalization", PAGE_PERSONAL}, {"apps", PAGE_APPS}, {"accounts", PAGE_ACCOUNTS},
-        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"shells", PAGE_SHELLS}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
+        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"shells", PAGE_SHELLS}, {"updates", PAGE_UPDATES}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
     };
     for (size_t i = 0; id != NULL && i < sizeof(k) / sizeof(k[0]); i++) {
         if (strcmp(k[i].id, id) == 0) {
