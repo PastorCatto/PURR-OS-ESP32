@@ -571,6 +571,29 @@ static int installed_is_older(const esp_partition_t *p, const purr_manifest_entr
     return want > have;
 }
 
+/* 1 (and the installed version text in `out`) when the slot holds an image NEWER than the one the server offers. A restore puts back what the server has, which
+ * here is a downgrade: Broken Kitty took a 1.3 device to the official 1.1 that way (owner, 2026-12-21). A good newer image is left alone; the caller checks that it verifies. */
+static int installed_is_newer(const esp_partition_t *p, const purr_manifest_entry_t *entry, char out[12])
+{
+    uint32_t want, have;
+    if (p == NULL || entry == NULL || purr_version_parse(entry->version, strlen(entry->version), &want) != 0) {
+        return 0;
+    }
+    purr_image_header_t h;
+    if (purr_slot_trailer_header(p, &h) != 0) {
+        if (esp_partition_read(p, 0, &h, sizeof(h)) != ESP_OK || h.magic != PURR_IMAGE_MAGIC) {
+            return 0;
+        }
+    }
+    size_t n = strnlen(h.version, sizeof(h.version));
+    if (purr_version_parse(h.version, n, &have) != 0 || have <= want) {
+        return 0;
+    }
+    memcpy(out, h.version, n);
+    out[n] = '\0';
+    return 1;
+}
+
 /* Whether what's already sitting in `p` verifies as image_type/subtype right now, without
  * touching the network -- so a restore only ever writes the components that actually need it.
  * Only meaningful for a component whose partition holds the WHOLE signed container (bootpkg;
@@ -858,7 +881,10 @@ static int restore_components(int include_kernel)
                                                               ESP_PARTITION_SUBTYPE_ANY, "kernel");
         const purr_manifest_entry_t *kentry = purr_manifest_find(&man, "kernel", CONFIG_IDF_TARGET,
                                                                   purr_board()->name);
-        if (kp != NULL && !purr_slot_marked_bad(kp) && partition_matches_manifest(kp, kentry) &&    /* F-14 */
+        char nv[12];
+        if (kp != NULL && !purr_slot_marked_bad(kp) && partition_trailer_ok(kp, PURR_IMG_MODULE, PURR_MOD_KERNEL) && installed_is_newer(kp, kentry, nv)) {
+            statusf("kernel: %s is installed, newer than the server's; left alone", nv);
+        } else if (kp != NULL && !purr_slot_marked_bad(kp) && partition_matches_manifest(kp, kentry) &&    /* F-14 */
             partition_trailer_ok(kp, PURR_IMG_MODULE, PURR_MOD_KERNEL) && !installed_is_older(kp, kentry)) {
             status("kernel: already good");
         } else if (fetch_and_install_module("kernel", "kernel", PURR_MOD_KERNEL, &man) != 0) {
@@ -878,7 +904,10 @@ static int restore_components(int include_kernel)
     const esp_partition_t *bp = esp_partition_find_first(ESP_PARTITION_TYPE_ANY,
                                                           ESP_PARTITION_SUBTYPE_ANY, "bootpkg");
     const purr_manifest_entry_t *bentry = purr_manifest_find(&man, "bootpkg", CONFIG_IDF_TARGET, purr_board()->name);
-    if (bp != NULL && partition_verify_in_place(bp, PURR_IMG_MODULE, PURR_MOD_BOOTPKG) && !installed_is_older(bp, bentry)) {
+    char bv[12];
+    if (bp != NULL && partition_verify_in_place(bp, PURR_IMG_MODULE, PURR_MOD_BOOTPKG) && installed_is_newer(bp, bentry, bv)) {
+        statusf("The boot menu %s is newer than the server's; left alone", bv);
+    } else if (bp != NULL && partition_verify_in_place(bp, PURR_IMG_MODULE, PURR_MOD_BOOTPKG) && !installed_is_older(bp, bentry)) {
         status("The boot menu is already good");
     } else if (fetch_and_install_module("bootpkg", "bootpkg", PURR_MOD_BOOTPKG, &man) != 0) {
         status("The boot menu couldn't be updated, carrying on without it");     /* optional: never stops the restore */
@@ -891,7 +920,10 @@ static int restore_components(int include_kernel)
                                                            "kittenos");
     const purr_manifest_entry_t *kosentry = purr_manifest_find(&man, "kittenos", CONFIG_IDF_TARGET,
                                                                  purr_board()->name);
-    if (kop != NULL && !purr_slot_marked_bad(kop) && partition_matches_manifest(kop, kosentry) &&    /* F-14 */
+    char ov[12];
+    if (kop != NULL && !purr_slot_marked_bad(kop) && partition_trailer_ok(kop, PURR_IMG_RECOVERY, 0) && installed_is_newer(kop, kosentry, ov)) {
+        statusf(PURR_BRAND_RECOVERY " %s is installed, newer than the server's; left alone", ov);
+    } else if (kop != NULL && !purr_slot_marked_bad(kop) && partition_matches_manifest(kop, kosentry) &&    /* F-14 */
         partition_trailer_ok(kop, PURR_IMG_RECOVERY, 0) && !installed_is_older(kop, kosentry)) {
         status(PURR_BRAND_RECOVERY " is already good");
     } else {
