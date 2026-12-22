@@ -99,6 +99,7 @@ typedef struct {
     const char *icon;
     page_t page;
     int available;                      /* 0 = the OS has nothing behind it yet: dimmed */
+    int hdr;                            /* 1 = a section header (WIRELESS & NETWORKS...): the title only, not a row */
 } section_t;
 
 static const section_t s_sections[] = {
@@ -127,17 +128,22 @@ static const section_t s_sections_android[] = {
     {"About phone",         "Version, security, storage",              NULL, PAGE_ABOUT,         1},
 };
 
-/* The 4.4-style shell's list: the Android one with PURR tweaks before About (custom ROMs keep their own settings the same way). */
+/* The 4.4-style shell's list, in the order of AOSP 4.4.4's settings_headers.xml: blue section headers over plain rows (a title and a summary, no pictures).
+ * Update and the channel are inside About for now; they get their own row when that page is split out (plan13). */
 static const section_t s_sections_holo[] = {
-    {"Wireless & networks", "Wi-Fi and wired",                         NULL, PAGE_NETWORK,       1},
-    {"Sound & display",     "Brightness, screen timeout, appearance", NULL, PAGE_GROUP_DISPLAY, 1},
-    {"Applications",        "Manage applications, development",       NULL, PAGE_GROUP_APPS,    1},
-    {"Accounts & sync",     "Users and passwords",                     NULL, PAGE_ACCOUNTS,      1},
-    {"Location & security", "Boot policy, security status",            NULL, PAGE_SECURITY,      1},
-    {"Date & time",         "Time zone and clock",                     NULL, PAGE_TIME,          1},
-    {"Hardware",            "Screen, input, battery",                  NULL, PAGE_DEVICES,       1},
-    {"PURR tweaks",         "Navigation bar, scale, status bar",       NULL, PAGE_PURR,          1},
-    {"About phone",         "Version, security, storage",              NULL, PAGE_ABOUT,         1},
+    {"WIRELESS & NETWORKS", "",                                        NULL, PAGE_MAIN,          0, 1},
+    {"Network",             "Wi-Fi and wired",                         NULL, PAGE_NETWORK,       1, 0},
+    {"DEVICE",              "",                                        NULL, PAGE_MAIN,          0, 1},
+    {"Personalization",     "Appearance, brightness, rotation",        NULL, PAGE_GROUP_DISPLAY, 1, 0},
+    {"Apps",                "Manage apps, development",                NULL, PAGE_GROUP_APPS,    1, 0},
+    {"Hardware",            "Screen, input, battery",                  NULL, PAGE_DEVICES,       1, 0},
+    {"PURR tweaks",         "Navigation bar, scale, status bar",       NULL, PAGE_PURR,          1, 0},
+    {"PERSONAL",            "",                                        NULL, PAGE_MAIN,          0, 1},
+    {"Security",            "Boot policy, security status",            NULL, PAGE_SECURITY,      1, 0},
+    {"Accounts",            "Users and passwords",                     NULL, PAGE_ACCOUNTS,      1, 0},
+    {"SYSTEM",              "",                                        NULL, PAGE_MAIN,          0, 1},
+    {"Date and time",       "Time zone and clock",                     NULL, PAGE_TIME,          1, 0},
+    {"About",               "Version, updates, storage",               NULL, PAGE_ABOUT,         1, 0},
 };
 
 static const section_t *sections(int *n)
@@ -346,7 +352,7 @@ static void search_changed(lv_event_t *e)
         if (s_rows[i] == NULL) {
             continue;
         }
-        int hit = q[0] == '\0' || contains_ci(secs[i].title, q) || contains_ci(secs[i].desc, q);
+        int hit = secs[i].hdr ? q[0] == '\0' : (q[0] == '\0' || contains_ci(secs[i].title, q) || contains_ci(secs[i].desc, q));
         if (hit) {
             lv_obj_remove_flag(s_rows[i], LV_OBJ_FLAG_HIDDEN);
         } else {
@@ -369,6 +375,25 @@ static void page_main(void)
     const section_t *secs = sections(&nsec);
     for (int i = 0; i < nsec; i++) {
         const section_t *sec = &secs[i];
+        if (sec->hdr) {                                 /* AOSP's category header: small blue capitals over a blue line */
+            lv_obj_t *h = lv_obj_create(s_body);
+            lv_obj_remove_style_all(h);
+            lv_obj_set_size(h, LV_PCT(100), 26);
+            lv_obj_clear_flag(h, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_t *hl = lv_label_create(h);
+            lv_label_set_text(hl, sec->title);
+            lv_obj_set_style_text_font(hl, &lv_font_montserrat_12, 0);
+            lv_obj_set_style_text_color(hl, purr_theme_accent_color(), 0);
+            lv_obj_align(hl, LV_ALIGN_BOTTOM_LEFT, 2, -3);
+            lv_obj_t *hu = lv_obj_create(h);
+            lv_obj_remove_style_all(hu);
+            lv_obj_set_size(hu, LV_PCT(100), 1);
+            lv_obj_align(hu, LV_ALIGN_BOTTOM_MID, 0, 0);
+            lv_obj_set_style_bg_color(hu, purr_theme_accent_color(), 0);
+            lv_obj_set_style_bg_opa(hu, LV_OPA_COVER, 0);
+            s_rows[i] = h;
+            continue;
+        }
         lv_obj_t *row = lv_obj_create(s_body);
         lv_obj_remove_style_all(row);
         lv_obj_set_size(row, LV_PCT(100), 40);
@@ -2424,6 +2449,18 @@ static void page_group(page_t group)
 
 static const char *page_title(page_t p)
 {
+    if (purr_theme_holo()) {                            /* the 4.4-style list: tablet and PC names, not a phone's */
+        switch (p) {
+        case PAGE_NETWORK:       return "Network";
+        case PAGE_GROUP_DISPLAY: return "Personalization";
+        case PAGE_GROUP_APPS:    return "Apps";
+        case PAGE_ACCOUNTS:      return "Accounts";
+        case PAGE_SECURITY:      return "Security";
+        case PAGE_TIME:          return "Date and time";
+        case PAGE_ABOUT:         return "About";
+        default:                 break;
+        }
+    }
     if (purr_theme_skin() == PURR_SKIN_ANDROID) {
         switch (p) {
         case PAGE_SYSTEM:        return "Display";

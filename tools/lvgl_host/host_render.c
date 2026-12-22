@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include "purr_abi.h"
 #include "purr_oobe.h"
+#include "purr_ui_widgets.h"
+#include "purr_ui_theme.h"
 #include "purr_ui_theme.h"
 
 #define W 320
@@ -158,6 +160,321 @@ static void fresh(void)
     lv_obj_clean(lv_screen_active());
 }
 
+#ifdef CONFIG_PURR_SHELL_HOLO
+/* ---- proposal mock-ups (Settings and Messages in the Holo look): the real theme and the real purr_ui_* widgets, with the proposed content ---- */
+static lv_obj_t *mock_screen(const char *title, const char *right)
+{
+    fresh();
+    lv_obj_t *sheet = lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(sheet);
+    purr_theme_apply(sheet, PURR_TH_SHEET);
+    lv_obj_set_size(sheet, W, H);
+    lv_obj_clear_flag(sheet, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *t = lv_label_create(sheet);
+    lv_label_set_text(t, title);
+    lv_obj_set_style_text_font(t, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(t, lv_color_white(), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 10, 8);
+    if (right) {
+        lv_obj_t *r = lv_label_create(sheet);
+        lv_label_set_text(r, right);
+        lv_obj_set_style_text_font(r, &lv_font_montserrat_16, 0);
+        lv_obj_set_style_text_color(r, lv_color_white(), 0);
+        lv_obj_align(r, LV_ALIGN_TOP_RIGHT, -10, 8);
+    }
+    lv_obj_t *line = lv_obj_create(sheet);
+    lv_obj_remove_style_all(line);
+    lv_obj_set_size(line, W, 2);
+    lv_obj_set_pos(line, 0, 32);
+    lv_obj_set_style_bg_color(line, purr_theme_accent_color(), 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+    lv_obj_t *body = lv_obj_create(sheet);
+    lv_obj_remove_style_all(body);
+    lv_obj_set_size(body, W, H - 34);
+    lv_obj_set_pos(body, 0, 34);
+    lv_obj_set_style_pad_hor(body, 8, 0);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    return body;
+}
+
+static void mock_hdr(lv_obj_t *body, const char *text)
+{
+    lv_obj_t *h = lv_obj_create(body);
+    lv_obj_remove_style_all(h);
+    lv_obj_set_size(h, LV_PCT(100), 24);
+    lv_obj_clear_flag(h, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *l = lv_label_create(h);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(l, purr_theme_accent_color(), 0);
+    lv_obj_align(l, LV_ALIGN_BOTTOM_LEFT, 2, -3);
+    lv_obj_t *u = lv_obj_create(h);
+    lv_obj_remove_style_all(u);
+    lv_obj_set_size(u, LV_PCT(100), 1);
+    lv_obj_align(u, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_color(u, purr_theme_accent_color(), 0);
+    lv_obj_set_style_bg_opa(u, LV_OPA_COVER, 0);
+}
+
+static void mock_check(lv_obj_t *row)
+{
+    lv_obj_t *c = lv_label_create(row);
+    lv_label_set_text(c, LV_SYMBOL_OK);
+    lv_obj_set_style_text_color(c, purr_theme_accent_color(), 0);
+    lv_obj_align(c, LV_ALIGN_RIGHT_MID, -4, 0);
+}
+
+static lv_obj_t *mock_row(lv_obj_t *body, const char *t, const char *sub, int check)
+{
+    lv_obj_t *r = purr_ui_row(body, t, sub, 1, NULL, NULL);
+    if (check) mock_check(r);
+    return r;
+}
+
+static void mock_switch_row(lv_obj_t *body, const char *t, const char *sub, int on)
+{
+    lv_obj_t *r = purr_ui_row(body, t, sub, 1, NULL, NULL);
+    lv_obj_t *sw = lv_switch_create(r);
+    lv_obj_set_size(sw, 44, 22);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -2, 0);
+    if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+}
+
+static void mock_swatches(lv_obj_t *body)
+{
+    static const uint32_t c[9] = {0xA6C800, 0x66A818, 0x00B800, 0x00AAAA, 0x1BA1E2, 0x0050EF, 0x6A00FF, 0xAA00FF, 0xF472D0};
+    lv_obj_t *r = lv_obj_create(body);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, LV_PCT(100), 34);
+    lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(r, 4, 0);
+    for (int i = 0; i < 9; i++) {
+        lv_obj_t *s = lv_obj_create(r);
+        lv_obj_remove_style_all(s);
+        lv_obj_set_size(s, 30, 28);
+        lv_obj_set_style_bg_color(s, lv_color_hex(c[i]), 0);
+        lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
+        if (i == 4) { lv_obj_set_style_border_width(s, 2, 0); lv_obj_set_style_border_color(s, lv_color_white(), 0); }
+    }
+}
+
+static void mock_thread_row(lv_obj_t *body, const char *name, const char *snip, const char *when, uint32_t tag, int unread)
+{
+    lv_obj_t *r = lv_obj_create(body);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, LV_PCT(100), 46);
+    lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *av = lv_obj_create(r);
+    lv_obj_remove_style_all(av);
+    lv_obj_set_size(av, 34, 34);
+    lv_obj_set_style_radius(av, 17, 0);
+    lv_obj_set_style_bg_color(av, lv_color_hex(tag), 0);
+    lv_obj_set_style_bg_opa(av, LV_OPA_COVER, 0);
+    lv_obj_align(av, LV_ALIGN_LEFT_MID, 2, -1);
+    lv_obj_t *avl = lv_label_create(av);
+    char ini[2] = {name[0], 0};
+    lv_label_set_text(avl, ini);
+    lv_obj_set_style_text_color(avl, lv_color_white(), 0);
+    lv_obj_center(avl);
+    lv_obj_t *n = lv_label_create(r);
+    lv_label_set_text(n, name);
+    lv_obj_set_style_text_font(n, unread ? &lv_font_montserrat_16 : &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(n, lv_color_white(), 0);
+    lv_obj_align(n, LV_ALIGN_TOP_LEFT, 44, 4);
+    lv_obj_t *sn = lv_label_create(r);
+    lv_obj_set_width(sn, 200);
+    lv_label_set_long_mode(sn, LV_LABEL_LONG_CLIP);
+    lv_label_set_text(sn, snip);
+    lv_obj_set_style_text_font(sn, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(sn, lv_color_hex(unread ? 0xDDDDDD : 0x888888), 0);
+    lv_obj_align(sn, LV_ALIGN_BOTTOM_LEFT, 44, -6);
+    lv_obj_t *w = lv_label_create(r);
+    lv_label_set_text(w, when);
+    lv_obj_set_style_text_font(w, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(w, unread ? purr_theme_accent_color() : lv_color_hex(0x888888), 0);
+    lv_obj_align(w, LV_ALIGN_BOTTOM_RIGHT, -4, -6);
+    lv_obj_t *ln = lv_obj_create(r);
+    lv_obj_remove_style_all(ln);
+    lv_obj_set_size(ln, LV_PCT(100), 1);
+    lv_obj_align(ln, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_color(ln, lv_color_hex(0x2A2A2A), 0);
+    lv_obj_set_style_bg_opa(ln, LV_OPA_COVER, 0);
+}
+
+static void mock_bubble(lv_obj_t *body, const char *text, int mine, const char *when)
+{
+    lv_obj_t *row = lv_obj_create(body);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_ver(row, 3, 0);
+    lv_obj_t *av = lv_obj_create(row);
+    lv_obj_remove_style_all(av);
+    lv_obj_set_size(av, 26, 26);
+    lv_obj_set_style_radius(av, 13, 0);
+    lv_obj_set_style_bg_color(av, mine ? lv_color_hex(0x00AAAA) : lv_color_hex(0x1BA1E2), 0);
+    lv_obj_set_style_bg_opa(av, LV_OPA_COVER, 0);
+    lv_obj_t *avl = lv_label_create(av);
+    lv_label_set_text(avl, mine ? "C" : "M");
+    lv_obj_set_style_text_font(avl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(avl, lv_color_white(), 0);
+    lv_obj_center(avl);
+    lv_obj_set_style_margin_right(av, mine ? 0 : 4, 0);
+    lv_obj_set_style_margin_left(av, mine ? 4 : 0, 0);
+    lv_obj_t *b = lv_obj_create(row);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_width(b, 200, 0);
+    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_pad_all(b, 7, 0);
+    lv_obj_set_style_pad_row(b, 2, 0);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_bg_color(b, mine ? purr_theme_accent_color() : lv_color_hex(0x2E2E2E), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_max_width(l, 184, 0);
+    lv_obj_set_width(l, LV_SIZE_CONTENT);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(l, lv_color_white(), 0);
+    lv_obj_t *w = lv_label_create(b);
+    lv_label_set_text(w, when);
+    lv_obj_set_style_text_font(w, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(w, lv_color_hex(mine ? 0xE0F2FA : 0x999999), 0);
+    if (mine) lv_obj_move_to_index(av, -1);
+}
+
+static void mock_compose(lv_obj_t *sheet_child)
+{
+    lv_obj_t *sheet = lv_obj_get_parent(sheet_child);
+    lv_obj_t *bar = lv_obj_create(sheet);
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_size(bar, W, 36);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x1A1A1A), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_t *dv = lv_obj_create(bar);
+    lv_obj_remove_style_all(dv);
+    lv_obj_set_size(dv, W, 1);
+    lv_obj_align(dv, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_style_bg_color(dv, lv_color_hex(0x3A3A3A), 0);
+    lv_obj_set_style_bg_opa(dv, LV_OPA_COVER, 0);
+    lv_obj_t *f = lv_obj_create(bar);
+    lv_obj_remove_style_all(f);
+    lv_obj_set_size(f, 240, 26);
+    lv_obj_align(f, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_set_style_border_width(f, 1, 0);
+    lv_obj_set_style_border_color(f, purr_theme_accent_color(), 0);
+    lv_obj_t *h = lv_label_create(f);
+    lv_label_set_text(h, "Type message");
+    lv_obj_set_style_text_color(h, lv_color_hex(0x777777), 0);
+    lv_obj_align(h, LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_t *b = lv_obj_create(bar);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, 56, 26);
+    lv_obj_align(b, LV_ALIGN_RIGHT_MID, -8, 0);
+    lv_obj_set_style_bg_color(b, purr_theme_accent_color(), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_t *bl = lv_label_create(b);
+    lv_label_set_text(bl, "Send");
+    lv_obj_set_style_text_color(bl, lv_color_white(), 0);
+    lv_obj_center(bl);
+}
+
+static void mock_apps(void)
+{
+    lv_obj_t *b;
+    b = mock_screen("Settings", NULL);
+    mock_hdr(b, "WIRELESS & NETWORKS");
+    mock_switch_row(b, "Wi-Fi", "Connected to HomeWifi", 1);
+    mock_row(b, "Ethernet", "Not connected", 0);
+    mock_row(b, "Radios", "LoRa and Meshtastic", 0);
+    mock_hdr(b, "DEVICE");
+    mock_row(b, "Personalization", "Appearance, layout, shells and themes", 0);
+    mock_row(b, "Storage", "1.2 GB free", 0);
+    mock_row(b, "Battery", "82%, discharging", 0);
+    mock_row(b, "Apps", "7 installed", 0);
+    mock_hdr(b, "PERSONAL");
+    mock_row(b, "Security", "Enforcing, signatures checked", 0);
+    mock_row(b, "Language and input", "English, T-Deck keyboard", 0);
+    mock_row(b, "Privacy", "App permissions", 0);
+    mock_hdr(b, "ACCOUNTS");
+    mock_row(b, "catto", "Signed in on this device", 0);
+    mock_row(b, "Add account", NULL, 0);
+    mock_hdr(b, "SYSTEM");
+    mock_row(b, "Date and time", "UTC, 24-hour clock", 0);
+    mock_row(b, "Updates", "PURR OS 1.3.0, Stable, up to date", 0);
+    mock_row(b, "Developer options", "Shown while developer mode is on", 0);
+    mock_row(b, "About", "T-Deck Plus, 1.3.0", 0);
+    run(300); snap("mock-settings-a");
+    lv_obj_scroll_to_y(b, 230, LV_ANIM_OFF);
+    run(300); snap("mock-settings-b");
+    lv_obj_scroll_to_y(b, 460, LV_ANIM_OFF);
+    run(300); snap("mock-settings-c");
+    lv_obj_scroll_to_y(b, 9999, LV_ANIM_OFF);
+    run(300); snap("mock-settings-d");
+
+    b = mock_screen("Personalization", NULL);
+    mock_row(b, "Appearance", "Dark, accent colour, wallpaper", 0);
+    mock_row(b, "Layout", "Navigation bar, home screen, status bar", 0);
+    mock_row(b, "Shells and themes", "Holo, Froyo, installed themes", 0);
+    mock_row(b, "Brightness and sleep", "Auto, screen off after 1 minute", 0);
+    mock_row(b, "Rotation", "Auto", 0);
+    run(300); snap("mock-personal");
+
+    b = mock_screen("Appearance", NULL);
+    mock_hdr(b, "COLOURS");
+    mock_swatches(b);
+    purr_ui_switch(b, "Dark mode", 1, NULL);
+    mock_hdr(b, "WALLPAPER");
+    mock_row(b, "Wallpaper", "On the start, lock and sign-in screens", 0);
+    mock_hdr(b, "EFFECTS");
+    purr_ui_switch(b, "Transparency effects", 1, NULL);
+    run(300); snap("mock-appearance");
+
+    b = mock_screen("Shells and themes", NULL);
+    mock_hdr(b, "LOOK");
+    mock_row(b, "Holo", "The 4.4 look, built in", 1);
+    mock_row(b, "Froyo", "The 2.2 look, built in (coming back)", 0);
+    mock_hdr(b, "INSTALLED THEMES");
+    mock_row(b, "Type", "Installed. Tap to use, hold to remove", 0);
+    mock_row(b, "Get more", "Open the Store", 0);
+    run(300); snap("mock-shells");
+
+    b = mock_screen("Updates", NULL);
+    mock_hdr(b, "SYSTEM");
+    mock_row(b, "PURR OS 1.3.0", "Up to date. Checked today 21:40", 0);
+    mock_row(b, "Check for updates", NULL, 0);
+    mock_hdr(b, "CHANNEL");
+    mock_row(b, "Stable", "Tested releases", 1);
+    mock_row(b, "Beta", "Developer mode only. Shows the build id", 0);
+    mock_hdr(b, "REINSTALL");
+    mock_row(b, "Reinstall PURR OS", "Keeps your files and accounts", 0);
+    run(300); snap("mock-updates");
+
+    b = mock_screen("Messages", "+");
+    mock_thread_row(b, "Mum", "Are you home for dinner?", "20:41", 0x1BA1E2, 1);
+    mock_thread_row(b, "Dev crew", "The OTA works on the T-Deck now", "19:05", 0xAA00FF, 1);
+    mock_thread_row(b, "Alex", "Sent a picture", "Mon", 0x66A818, 0);
+    mock_thread_row(b, "Mesh channel 2", "Node 4f21: weather is clear", "Sun", 0xF472D0, 0);
+    mock_thread_row(b, "Sam", "Thanks!", "Fri", 0x0050EF, 0);
+    run(300); snap("mock-msg-list");
+
+    b = mock_screen("Mum", "...");
+    mock_bubble(b, "Are you home for dinner?", 0, "20:41");
+    mock_bubble(b, "Yes, back at seven", 1, "20:43");
+    mock_bubble(b, "Good. I made the soup you like", 0, "20:44");
+    lv_obj_set_height(b, H - 34 - 36);
+    mock_compose(b);
+    run(300); snap("mock-msg-thread");
+}
+#endif
+
+
 int main(int argc, char **argv)
 {
     g_prefix = argc > 1 ? argv[1] : "";
@@ -172,6 +489,9 @@ int main(int argc, char **argv)
     purr_theme_set_holo_look(1);
 #endif
     purr_theme_init();
+#ifdef CONFIG_PURR_SHELL_HOLO
+    mock_apps();                                   /* the Settings and Messages proposals first: no wizard has been started yet, so no wizard timer is running */
+#endif
 
     char name[32];
 
