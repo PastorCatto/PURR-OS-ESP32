@@ -506,6 +506,22 @@ static void test_dev_server(void)
     CHECK(screen_has(&bk, 1, "Dev server"));
 }
 
+static void test_long_message_wraps(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_ENTER);                                   /* Restore over Wi-Fi: the scan page, then a run page below */
+    bk.screen = PURR_BK_RUN;
+    bk.job_running = 1;
+    snprintf(bk.msg, sizeof(bk.msg), "(1/4) Downloading KittenOS from your dev server");
+    CHECK(screen_has(&bk, 0, "(1/4) Downloading KittenOS"));      /* the first row ends at a space */
+    CHECK(screen_has(&bk, 0, "your dev server"));                 /* the rest is on the next row, not cut off */
+    snprintf(bk.msg, sizeof(bk.msg), "Looking for networks");
+    CHECK(screen_has(&bk, 0, "Looking for networks"));
+}
+
 int main(void)
 {
     test_home_draws();
@@ -518,5 +534,6 @@ int main(void)
     test_pointer();
     test_backspace_goes_back();
     test_dev_server();
+    test_long_message_wraps();
     TK_DONE("test_bk");
 }

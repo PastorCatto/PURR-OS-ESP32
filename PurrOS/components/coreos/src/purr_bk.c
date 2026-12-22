@@ -523,6 +523,30 @@ static void draw_menu_arrow(const purr_bk_t *bk, purr_tui_t *t, purr_tui_rect_t 
     purr_tui_text(t, r.x + r.w - 3, r.y + sel * pitch_of(bk), "\x1A", bk->style->hot);
 }
 
+/* A message longer than the line goes on a second row, broken at a space: the dialog is 32 columns wide, and "Downloading KittenOS from your dev server" is not. */
+static void text_wrapped(purr_tui_t *t, int x, int y, const char *s, int w, uint8_t attr)
+{
+    if ((int)strlen(s) <= w) {
+        purr_tui_text_n(t, x, y, s, w, attr);
+        return;
+    }
+    int cut = w;
+    while (cut > 0 && s[cut] != ' ') {
+        cut--;
+    }
+    if (cut == 0) {
+        cut = w;
+    }
+    char line[64];
+    snprintf(line, sizeof(line), "%.*s", cut, s);
+    purr_tui_text_n(t, x, y, line, w, attr);
+    s += cut;
+    while (*s == ' ') {
+        s++;
+    }
+    purr_tui_text_n(t, x, y + 1, s, w, attr);
+}
+
 void purr_bk_draw(const purr_bk_t *bk, purr_tui_t *t)
 {
     const purr_bk_style_t *st = bk->style;
@@ -551,7 +575,7 @@ void purr_bk_draw(const purr_bk_t *bk, purr_tui_t *t)
         int run = bk->screen == PURR_BK_RUN;
         purr_tui_rect_t r = bk->small ? d : (purr_tui_rect_t){2, 2, t->cols - 4, 11};
         purr_tui_dialog(t, r, run ? bk->title : "Wi-Fi", st->dlg, st->dlg_title);
-        purr_tui_text_n(t, r.x + 2, r.y + 2, bk->msg, r.w - 4, st->dlg);
+        text_wrapped(t, r.x + 2, r.y + 2, bk->msg, r.w - 4, st->dlg);
         if (run && bk->per_mille >= 0) {
             char n[16];
             int pct = bk->per_mille < 0 ? 0 : bk->per_mille > 1000 ? 100 : bk->per_mille / 10;

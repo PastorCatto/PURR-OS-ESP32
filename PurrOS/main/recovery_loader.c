@@ -748,7 +748,11 @@ static void status_step(const char *text)
 {
     if (s_wizard && s_steps > 1) {
         char b[96];
-        snprintf(b, sizeof(b), "%s · step %d of %d", text, s_step < s_steps ? s_step + 1 : s_steps, s_steps);
+#if CONFIG_PURR_TUI_RECOVERY                         /* the text UI has no middle dot (its font is CP437: the two UTF-8 bytes came out as a stray symbol) and 32 columns: "(1/4) text" */
+        snprintf(b, sizeof(b), "(%d/%d) %s", s_step < s_steps ? s_step + 1 : s_steps, s_steps, text);
+#else
+        snprintf(b, sizeof(b), "%s \xC2\xB7 step %d of %d", text, s_step < s_steps ? s_step + 1 : s_steps, s_steps);
+#endif
         status(b);
         return;
     }
