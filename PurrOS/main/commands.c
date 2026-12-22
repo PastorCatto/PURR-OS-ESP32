@@ -3305,7 +3305,10 @@ static int temp_driver_wanted(const char *filename)
 #if CONFIG_PURR_NET_ETH_W5500
         return 0;       /* the built-in wired backend owns the chip: the module would open the VM's Ethernet bus first and the backend could not start (purr_net_eth.c) */
 #else
-        return purr_vm_info()->present;
+        {   /* the wired chip is planted by itself, on its own flag: a virtual device with no Wi-Fi radio (the emulator's VM-info block, purr_vm.h). A real board, or a VM that has a radio, never gets it */
+            const purr_vm_info_t *vm = purr_vm_info();
+            return vm->present && !(vm->flags & PURR_VM_HAS_RADIO);
+        }
 #endif
     }
     return 1;

@@ -153,7 +153,7 @@ Host tests: `test_manifest` (162 checks, including withdrawal), `test_swap`, `te
 
 ## What is not finished
 
-- **Bootloader OTA is off** (`PURR_BOOTLOADER_OTA` is 0 in [commands.h](../PurrOS/main/commands.h), 2026-11-05). Bringing it back needs `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED` in the recovery profile only, a test bootloader and a USB flasher at hand ([plan3.md](../plan3.md)). The spec in [bootloader/SPEC.md](../bootloader/SPEC.md) section 9.2 still describes it as working.
+- **Bootloader OTA is on again (2026-12-21, not yet proven on a device)**: `PURR_BOOTLOADER_OTA` is 1 and `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED` is set in the recovery profile only. It was off (0) in [commands.h](../PurrOS/main/commands.h), 2026-11-05). Bringing it back needs `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED` in the recovery profile only, a test bootloader and a USB flasher at hand ([plan3.md](../plan3.md)). The spec in [bootloader/SPEC.md](../bootloader/SPEC.md) section 9.2 still describes it as working.
 - **Withdrawal, remaining steps:** words on the device and a lower-version offer; a manifest re-read before the last write; a signed manifest with a release stamp; the companion's hourly check; the Store index flag; a downgrade guard ([OTA/SPEC.md](../OTA/SPEC.md) section 8.1). The official release does not carry withdrawal yet (make_release is not wired).
 - **The system manifest in JSON** (changelog, channels) is open; only the flat text manifests exist.
 - **Not verified on a device:** the whole checked-download path, the relay path, the withdrawal handling, and a published 1.0.27. JumpingJaguar3 does not exist yet.

@@ -112,7 +112,7 @@ It listens on all interfaces. The emulated device reaches the computer at `10.0.
 
 1. The device appears as a USB serial/JTAG port (`/dev/cu.usbmodem*`). **Opening the port resets the board.** A serial capture therefore reboots the device, and whoever is using it must sign in again (about 15 seconds after boot).
 2. A full erase and flash is done with `esptool` only when asked. Write the bootloader at `0x0`, the table at `0xA000`, then the signed slots at their offsets. In zsh put `esptool` in a function, not a variable.
-3. **Bootloader over the air is off** (`PURR_BOOTLOADER_OTA 0`): erasing flash at `0x0` aborted and left the board in a boot loop with a black display. A new bootloader reaches a device by a cable flash. How to bring it back is in [plan3.md](../plan3.md).
+3. **Bootloader over the air is back on (2026-12-21, not yet proven on a device; `PURR_BOOTLOADER_OTA 1`). It had been off** (`PURR_BOOTLOADER_OTA 0`): erasing flash at `0x0` aborted and left the board in a boot loop with a black display. A new bootloader reaches a device by a cable flash. How to bring it back is in [plan3.md](../plan3.md).
 4. **A hang without a reset:** run `openocd -f board/esp32s3-builtin.cfg` in the background, then
    `xtensa-esp32s3-elf-gdb -batch out/stdfull/purros.elf -ex "target extended-remote :3333" -ex "monitor halt" -ex "thread apply all bt"`.
    Kill `openocd` afterwards. macOS has no `timeout`; use Python's `subprocess` instead.

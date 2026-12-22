@@ -111,10 +111,12 @@ int purr_preload_legal(char *buf, size_t cap);
  * count is already 0. */
 void purr_mark_boot_healthy(purr_cli_t *cli);
 
-/* Bootloader updates over the air are turned off (2026-11-05). The swap erases flash 0x0, which ESP-IDF aborts in every build
- * (CONFIG_SPI_FLASH_DANGEROUS_WRITE_ABORTS), so a staged bootloader sent KittenOS into a boot loop with the screen never coming up. A
- * bootloader reaches a device by a flash (tools/hw/make_hw_image.sh) until the swap is proven on a bench device. Set to 1 to bring it back. */
-#define PURR_BOOTLOADER_OTA 0
+/* Bootloader updates over the air are on again (owner, 2026-12-21). They were turned off on 2026-11-05: the swap erases flash 0x0, which
+ * ESP-IDF aborts (CONFIG_SPI_FLASH_DANGEROUS_WRITE_ABORTS), so a staged bootloader sent KittenOS into a boot loop. The KittenOS build
+ * (sdkconfig.profile.recovery) now sets CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED; the full system and the loader keep the abort. The swap
+ * keeps its backup, read-back, put-back and three-try limit. Not yet proven on a bench device: keep the USB flasher at hand (power lost
+ * during the sector rewrite leaves a board that needs it). Set to 0 to turn it off again. */
+#define PURR_BOOTLOADER_OTA 1
 
 /* KittenOS's side of a pending system-file update (PurrOS/SPEC.md section 6.1): swaps a staged
  * file into place, retries, or rolls back, as purr_swap_decide() says. Reboots and never

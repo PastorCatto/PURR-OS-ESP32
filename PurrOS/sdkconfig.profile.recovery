@@ -1,2 +1,7 @@
 # CoreOS profile: recovery (KittenOS)
 CONFIG_PURR_PROFILE_RECOVERY=y
+
+# KittenOS is the only build that rewrites the bootloader (bootloader_swap, with a backup and a put-back). ESP-IDF aborts any erase of
+# flash 0x0 unless this is on, so it is on here and nowhere else: the full system and the loader keep the abort (plan3.md, 2026-11-05).
+# CONFIG_SPI_FLASH_DANGEROUS_WRITE_ABORTS is not set
+CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y
