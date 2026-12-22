@@ -22,9 +22,11 @@ network and only installs from while developer mode is active.
 Standard library only.
 """
 
+import collections
 import hashlib
 import http.server
 import json
+import tempfile
 import os
 import re
 import shutil
@@ -194,8 +196,15 @@ def index(ctx, dir, name, out):
     return 0
 
 
-def list_apps(ctx, dir):
+def _dump(obj):
+    return sys.modules["json"].dumps(obj, indent=2, sort_keys=True)
+
+
+def list_apps(ctx, dir, json=False):
     idx = build_index(dir, _name(""), _repo_id(dir))
+    if json:
+        print(_dump(idx))
+        return 0
     if not idx["apps"]:
         ctx.info("no apps in %s (publish one with: dev publish --file app.cat --dir %s)" % (dir, dir))
         return 0
@@ -479,6 +488,153 @@ def recovery(ctx, dir, board, kernel, kittenos, loader, bootpkg, legal, modules,
     return 0
 
 
+# ---- what the server holds and who asked for it (the control layer a companion app reads; plan1.md D26 notes)
+
+def recovery_status(repo):
+    """What is published, read from the files (nothing is written): per board the components with their versions, sizes, hashes and signing key id,
+    the loose modules, and what is withdrawn."""
+    rdir = _recovery_dir(repo)
+    boards = {}
+    mods = []
+    if os.path.isdir(rdir):
+        for fn in sorted(os.listdir(rdir)):
+            m = re.match(r"^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)\.(cat|kitt)$", fn)
+            if m and _safe_recovery_name(fn):
+                with open(os.path.join(rdir, fn), "rb") as fh:
+                    data = fh.read()
+                if not pimg.is_purr_image(data) or len(data) < pimg.HEADER_SIZE:
+                    continue
+                f = pimg.header_fields(pimg.parse_header(data))
+                entry = {"component": m.group(1), "version": f["version"] or "0.0.0", "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                         "key_id": f["key_id"], "signed": f["key_id"] != 0}
+                if m.group(1) in RECOVERY_COMPONENTS:
+                    boards.setdefault(m.group(2), []).append(entry)
+                else:
+                    mods.append(dict(entry, board=m.group(2)))
+                continue
+            m = DRIVERS_FILE_RE.match(fn)
+            if m and _safe_recovery_name(fn):
+                size = os.path.getsize(os.path.join(rdir, fn))
+                boards.setdefault(m.group(1), []).append({"component": "drivers", "version": "", "size": size, "sha256": _sha256_file(os.path.join(rdir, fn)),
+                                                          "key_id": 0, "signed": False})
+    reason, tokens = read_withdrawn(rdir)
+    return {"boards": boards, "modules": mods, "withdrawn": {"reason": reason, "tokens": tokens}}
+
+
+def _record(handler, code):
+    """One request into the server's memory: a ring of the latest and a count per device and file."""
+    now = int(time.time())
+    path = handler.path.split("?", 1)[0]
+    ip = handler.client_address[0]
+    with _Handler.lock:
+        _Handler.total += 1
+        _Handler.recent.append({"t": now, "ip": ip, "path": path, "code": code})
+        d = _Handler.devices.setdefault(ip, {"first": now, "last": now, "count": 0, "fetched": {}})
+        d["last"] = now
+        d["count"] += 1
+        if code == 200 and path.startswith("/" + RECOVERY_DIR + "/"):
+            d["fetched"][path] = d["fetched"].get(path, 0) + 1
+
+
+def server_status(repo, name, repo_id, port=0, recent=50):
+    """The whole picture as one JSON-able dict: what is published and who has asked for what."""
+    with _Handler.lock:
+        req = {"total": _Handler.total, "devices": json.loads(json.dumps(_Handler.devices)), "recent": list(_Handler.recent)[-recent:]}
+    return {"format": FORMAT, "name": name, "id": repo_id, "port": port, "time": int(time.time()), "recovery": recovery_status(repo),
+            "apps": len(build_index(repo, name, repo_id)["apps"]), "requests": req}
+
+
+def status(ctx, dir, url="", json=False):
+    """Prints what a folder offers, or (with --url) what a running server reports it has been asked for."""
+    if url:
+        import urllib.request
+        try:
+            with urllib.request.urlopen(url.rstrip("/") + "/purr/v1/status.json", timeout=5) as r:
+                st = sys.modules["json"].loads(r.read().decode())
+        except (OSError, ValueError) as exc:
+            ctx.error("%s: %s" % (url, exc))
+            return 1
+    else:
+        st = {"format": FORMAT, "name": _name(""), "id": _repo_id(dir), "recovery": recovery_status(dir), "requests": None}
+    if json:
+        print(_dump(st))
+        return 0
+    for board, comps in sorted(st["recovery"]["boards"].items()):
+        ctx.info("%s:" % board)
+        for c in comps:
+            ctx.info("  %-10s %-8s %8d bytes  %s  %s" % (c["component"], c["version"] or "-", c["size"],
+                                                        "key %d" % c["key_id"] if c["signed"] else "unsigned", c["sha256"][:12]))
+    if not st["recovery"]["boards"]:
+        ctx.info("nothing published (dev ota ... puts a build in the folder)")
+    for t in st["recovery"]["withdrawn"]["tokens"]:
+        ctx.warn("withdrawn: %s (%s)" % (t, st["recovery"]["withdrawn"]["reason"]))
+    req = st.get("requests")
+    if req:
+        ctx.info("%d request(s) from %d device(s)" % (req["total"], len(req["devices"])))
+        for ip, d in sorted(req["devices"].items()):
+            ctx.info("  %-15s %d request(s), %d file(s) fetched" % (ip, d["count"], len(d["fetched"])))
+    return 0
+
+
+def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kittenos_bin="", bootpkg="", drivers="", drivers_abi=0, legal="", unsigned=False):
+    """A build into the folder in one step: wraps the raw binaries the build produced (kernel purros.bin, loader purros.bin, KittenOS purros.bin) as
+    PURR images at `version`, signs each with the key (one password prompt, or PURRSTRAP_KEY_PASSWORD), and hosts them with the manifests. A boot
+    package and a drivers partition image are already signed by their own tools and go in as they are. Run `dev serve` to hand it to a device."""
+    from scripts import coreos, keys as keysmod
+    if not VERSION_RE.match(version):
+        ctx.error("version %r is not like 1.3.0" % version)
+        return 1
+    todo = [(c, f) for c, f in (("kernel", kernel_bin), ("loader", loader_bin), ("kittenos", kittenos_bin)) if f]
+    if not todo and not bootpkg and not drivers:
+        ctx.error("nothing to publish: give --kernel-bin, --loader-bin, --kittenos-bin, --bootpkg or --drivers")
+        return 1
+    chip = coreos.CHIP_IDS[coreos.BOARDS[board]]
+    work = tempfile.mkdtemp(prefix="purr-ota-")
+    signed = {}
+    old_pw = os.environ.get("PURRSTRAP_KEY_PASSWORD")
+    try:
+        if todo and not unsigned:
+            pw = keysmod.get_password(ctx, "Password for %s: " % key)
+            if pw is None:
+                return 1
+            os.environ["PURRSTRAP_KEY_PASSWORD"] = pw
+        for comp, src in todo:
+            raw = os.path.join(work, comp + ".unsigned")
+            if comp == "kittenos":
+                if not os.path.isfile(src):
+                    ctx.error("%s: no such file" % src)
+                    return 1
+                with open(src, "rb") as fh:
+                    payload = fh.read()
+                with open(raw, "wb") as fh:
+                    fh.write(pimg.make_image("kittenos", version, pimg.IMG_RECOVERY, 0, payload, chip))
+                ext = ".kitt"
+            else:
+                rc = coreos.package_component(ctx, comp, src, version, board, raw)
+                if rc != 0:
+                    return rc
+                ext = ".cat"
+            out = os.path.join(work, comp + ext)
+            if unsigned:
+                shutil.copyfile(raw, out)
+            else:
+                rc = keysmod.sign(ctx, key, key_id, raw, out)
+                if rc != 0:
+                    return rc
+            signed[comp] = out
+    finally:
+        if old_pw is None:
+            os.environ.pop("PURRSTRAP_KEY_PASSWORD", None)
+        else:
+            os.environ["PURRSTRAP_KEY_PASSWORD"] = old_pw
+    rc = recovery(ctx, dir, board, signed.get("kernel", ""), signed.get("kittenos", ""), signed.get("loader", ""), bootpkg, legal, "",
+                  drivers=drivers, drivers_abi=drivers_abi)
+    shutil.rmtree(work, ignore_errors=True)
+    if rc == 0:
+        ctx.info("    next: purrstrap dev serve --dir %s   (the VM reaches it at http://10.0.2.2:%d, a T-Deck on this network finds it by itself)" % (dir, DEFAULT_PORT))
+    return rc
+
+
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 
@@ -541,12 +697,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     name = "purr-sdk"
     repo_id = ""
     quiet = False
+    port = 0
+    lock = threading.Lock()
+    total = 0
+    recent = collections.deque(maxlen=500)
+    devices = {}
 
     def log_message(self, fmt, *args):
         if not self.quiet:
             sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
     def _send(self, code, body=b"", ctype="text/plain"):
+        self._code = code
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -557,7 +719,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
 
     def do_GET(self):
+        self._code = 0
+        try:
+            self._route()
+        finally:
+            _record(self, self._code)
+
+    def _route(self):
         path = self.path.split("?", 1)[0]
+        if path == "/purr/v1/status.json":
+            body = json.dumps(server_status(self.repo, self.name, self.repo_id, self.port)).encode()
+            return self._send(200, body, "application/json")
         if path == "/purr/v1/index.json":
             body = json.dumps(build_index(self.repo, self.name, self.repo_id)).encode()
             return self._send(200, body, "application/json")
@@ -699,6 +871,7 @@ def serve(ctx, dir, port, name, bind, quiet, announce=3):
     name = _name(name)
     rid = _repo_id(dir)
     _Handler.repo, _Handler.name, _Handler.repo_id, _Handler.quiet = os.path.abspath(dir), name, rid, quiet
+    _Handler.port = port
     try:
         srv = _Server((bind, port), _Handler)
     except OSError as exc:
@@ -776,7 +949,28 @@ SCRIPT = Script(
                        Param("name", "str", default="", help="the repository's display name"),
                        Param("out", "path", default="", help="write the index here instead"))),
         Action("list", "List", list_apps, help="show what the repository offers",
-               params=(Param("dir", "path", default="rel/devrepo", help="the repository folder"),)),
+               params=(Param("dir", "path", default="rel/devrepo", help="the repository folder"),
+                       Param("json", "bool", default=False, help="print the index as JSON"))),
+        Action("ota", "Publish a build", ota,
+               help="wrap, sign and host a build's kernel, loader and KittenOS in one step (the VM and a real T-Deck update from it the same way)",
+               params=(Param("version", "str", required=True, help="the version the images are packaged as, like 1.3.0"),
+                       Param("key", "path", required=True, help="the boot key to sign with (the password is asked once, or PURRSTRAP_KEY_PASSWORD)"),
+                       Param("key_id", "int", required=True, help="the id that key is exported under"),
+                       Param("dir", "path", default="rel/devrepo", help="the repository folder"),
+                       Param("board", "str", default="tdeck_plus", help="the board these images are for"),
+                       Param("kernel_bin", "path", default="", help="the kernel build's purros.bin"),
+                       Param("loader_bin", "path", default="", help="the recovery loader build's purros.bin"),
+                       Param("kittenos_bin", "path", default="", help="the KittenOS build's purros.bin"),
+                       Param("bootpkg", "path", default="", help="a signed boot package image (.cat)"),
+                       Param("drivers", "path", default="", help="a drivers partition image (drivers-<board>.bin)"),
+                       Param("drivers_abi", "int", default=0, help="the driver bus ABI those drivers need (default: this source tree's)"),
+                       Param("legal", "path", default="", help="the legal and credits text file"),
+                       Param("unsigned", "bool", default=False, help="host the images unsigned (a device in enforce mode refuses them)"))),
+        Action("status", "Status", status,
+               help="what the folder offers, or (with --url) what a running server has been asked for; --json for a program to read",
+               params=(Param("dir", "path", default="rel/devrepo", help="the repository folder"),
+                       Param("url", "str", default="", help="a running server, like http://127.0.0.1:47801"),
+                       Param("json", "bool", default=False, help="print JSON"))),
         Action("serve", "Serve", serve,
                help="serve the folder and answer the device's discovery broadcast",
                params=(Param("dir", "path", default="rel/devrepo", help="the repository folder"),
