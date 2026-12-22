@@ -57,7 +57,7 @@ tb=(--key $TRUST_KEY --mode enforce)
 [[ -z $DEV_RECOVERY ]] || tb+=(--dev-recovery)          # DEV_RECOVERY=1: recovery may pull from a dev server (the extra setup page)
 PURRSTRAP_KEY_PASSWORD=${PURRSTRAP_TRUST_PASSWORD:-$PURRSTRAP_KEY_PASSWORD} ps keys trust-block $tb --out $W/purrcfg.bin >/dev/null
 # The recovery loader and KittenOS slots are rebuilt too when their builds exist (out/vmmin, out/vmrec).
-LOADER=$ROOT/out/vmmin/purros.bin; KITTEN=$ROOT/out/vmrec/purros.bin
+LOADER=${LOADER_BIN:-$ROOT/out/vmmin/purros.bin}; KITTEN=${KITTEN_BIN:-$ROOT/out/vmrec/purros.bin}      # LOADER_BIN / KITTEN_BIN: the unified (no VM flavor) builds
 if [[ -f $LOADER && -f $KITTEN ]]; then
   ps coreos package-component --component loader --file $LOADER --version ${IMG_VERSION:-1.3} --board tdeck_plus --out $W/loader.cat >/dev/null
   sign_slot --image $W/loader.cat >/dev/null
