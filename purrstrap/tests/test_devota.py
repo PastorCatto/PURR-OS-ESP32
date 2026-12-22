@@ -174,3 +174,23 @@ class Channels(Ota):
         self.assertEqual(self.run_ota()[0], 0)
         self.assertFalse(os.path.exists(os.path.join(self.fake_root, "OTA")))
         self.assertFalse(any(n.startswith("build-info") for n in os.listdir(self.repo)))
+
+
+class ChannelModules(Channels):
+    """The command modules and kernel modules travel with the system image into the channel folder."""
+
+    def test_modules_are_published_with_the_build(self):
+        mods = os.path.join(self.tmp, "mods")
+        os.makedirs(mods)
+        for name in ("fs", "login"):
+            with open(os.path.join(mods, name + ".cat"), "wb") as fh:
+                fh.write(pimg.make_image(name, "1.3.0", pimg.IMG_MODULE, 0, name.encode() * 64, pimg.CHIP_ANY))
+        with open(os.path.join(mods, "notes.txt"), "w") as fh:
+            fh.write("not a module")
+        rc, out = self.run_ota(channel="beta", version="1.3.0", modules=mods)
+        self.assertEqual(rc, 0, out)
+        with open(os.path.join(self.fake_root, "OTA", "channels", "beta", "recovery", "modules.manifest")) as fh:
+            text = fh.read()
+        self.assertIn("fs", text)
+        self.assertIn("login", text)
+        self.assertNotIn("notes", text)

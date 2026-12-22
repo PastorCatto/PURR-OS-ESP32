@@ -12,6 +12,10 @@ Inside a channel folder:
 - `recovery/`: `recovery.manifest`, `modules.manifest`, and the hash-named files they list (`kernel-<board>.cat`, `kittenos-<board>.kitt`, `loader-<board>.cat`, drivers, boot package). The boards are told apart by file name, not by folder.
 - `build-info-<board>.json`: which commit built it (`git`, with `-dirty` when the tree had uncommitted changes), the version, the channel and the time. A person or the status page reads it; a device does not.
 
+Modules (the command modules and kernel modules) go into the same folder with `--modules <folder or files>`, so they are updated together with the system image.
+
+A device reads these folders from the **PURR2.0** branch of the repository (`CONFIG_PURR_OTA_FROM_REPO`, off until a release is published; the branch is in `CONFIG_PURR_OTA_BASE`). The channel follows the build: a beta build reads `beta` (developer mode on), every other build reads `stable`. After the merge to main, change the branch there.
+
 Publish a build into a channel (signs with the boot key, asks for its password once):
 
 ```

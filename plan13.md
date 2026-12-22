@@ -41,12 +41,14 @@ One question per page, a progress strip across the top, Back always works, the i
 
 ## Settings, new tree (Holo)
 
-Eight groups instead of nine, named for a device and not a phone. Search stays.
+Owner (2026-12-21): the group is called **Personalization** (not "Display and theme"); the Theme area lives inside it.
+
+Eight groups instead of nine, named for a device and not a phone (the same names the Windows-era table used where they fit). Search stays.
 
 | Group | Holds | Comes from |
 |---|---|---|
 | **Network** | Wi-Fi (status, list, saved), wired, the dev server (developer mode only) | Network |
-| **Display and theme** (new) | see the Theme area below | Sound and display, Personalization, PURR tweaks |
+| **Personalization** | see the Theme area below | Sound and display, Personalization, PURR tweaks |
 | **Apps** | installed apps, install an app, permissions | Applications |
 | **Accounts** | users, passwords, sign-in | Accounts and sync |
 | **Date and language** | time zone, automatic time, 24-hour clock, language | Date and time |
@@ -55,8 +57,8 @@ Eight groups instead of nine, named for a device and not a phone. Search stays.
 | **About** | the version with the build id on a beta, security state, storage, the licences; "Developer options" appears here only with developer mode on | About phone |
 
 ```
- ┌──────────────────────────────┐   Display and theme  (the Theme area)
- │ Display and theme            │
+ ┌──────────────────────────────┐   Personalization  (the Theme area)
+ │ Personalization              │
  │ ──────────────────────────── │   Appearance   dark or light, accent colour, wallpaper, transparency effects
  │  Appearance                  │   Layout       navigation bar (bottom or side), home screen columns and alignment,
  │  Layout                      │                status bar (battery percentage), scale
@@ -84,8 +86,12 @@ I cannot tell from the code which options are "from before 1.0"; these are the o
 ## Order of work (each step host-tested and compiled before the next)
 
 1. The Holo section table and the page headings in the new names (no behaviour change).
-2. The Display and theme group: move the existing Theme, Colours, Wallpaper, Effects and PURR tweaks controls into it.
+2. The Personalization group: move the existing Theme, Colours, Wallpaper, Effects and PURR tweaks controls into it.
 3. Updates group: the system update block and the channel switch out of About.
 4. Remove the options you mark as removed.
 5. The OOBE: new page list and the Look page; the shared theme controls reused from step 2.
 6. A preview render of every page (`tools/lvgl_host`) for you to check before it goes on the device.
+
+## Where the OOBE and the device read their files (owner, 2026-12-21)
+
+The OOBE's second stage and the device's updates read the command modules and kernel modules from the repository's `OTA/channels/<channel>/recovery/` folder, on the **PURR2.0** branch, so a device pointed at main sees nothing until the merge. The channel follows the build: a **beta build** (`CONFIG_PURR_BETA_BUILD`) reads `beta` while developer mode is on (it can switch to stable in Settings), and every other build reads `stable`. The modules are published into the same folder as the system image (`purrstrap dev ota --channel <c> --modules <folder>`), so they are updated together with it. It is behind `CONFIG_PURR_OTA_FROM_REPO` (default off) because the folder is empty until 1.3 is out: turning it on today would send every device to a 404. **At the merge to main:** change the branch in `CONFIG_PURR_OTA_BASE`, or move devices without a reflash with a signed move file (`purr_move.h`).

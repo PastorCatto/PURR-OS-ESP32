@@ -40,10 +40,26 @@ int purr_recovery_beta_allowed(void)
     return CONFIG_PURR_RECOVERY_BETA_MANIFEST_URL[0] != '\0' && CONFIG_PURR_MODULE_BETA_INDEX_URL[0] != '\0' && purr_recovery_dev_mode();
 }
 
+#ifdef CONFIG_PURR_BETA_BUILD
+#define BETA_BUILD_DEFAULT 1
+#else
+#define BETA_BUILD_DEFAULT 0
+#endif
+
 int purr_recovery_beta_active(void)
 {
-    return purr_recovery_beta_allowed() && purr_settings_kv_int("update.beta", 0) == 1;
+    /* a beta build starts on the beta channel (its owner can switch to stable); every other build starts on stable. Developer mode is required either way. */
+    return purr_recovery_beta_allowed() && purr_settings_kv_int("update.beta", BETA_BUILD_DEFAULT) == 1;
 }
+
+#if CONFIG_PURR_OTA_FROM_REPO
+/* OTA/channels/<channel>/recovery/<file> in the repository, on the branch the base names. Two buffers: the manifest and the module index are both asked for. */
+static const char *repo_url(char *buf, size_t cap, const char *channel, const char *file)
+{
+    snprintf(buf, cap, "%s/%s/recovery/%s", CONFIG_PURR_OTA_BASE, channel, file);
+    return buf;
+}
+#endif
 
 int purr_recovery_source_is_relay(void) { return s_relay && s_base[0] != '\0'; }
 
@@ -88,6 +104,12 @@ const char *purr_recovery_official_manifest_url(void)
     if (purr_recovery_beta_active()) {
         return CONFIG_PURR_RECOVERY_BETA_MANIFEST_URL;       /* the beta channel: developer mode only, checked on every call */
     }
+#if CONFIG_PURR_OTA_FROM_REPO
+    static char url[160];
+    if (!s_off_rec[0]) {
+        return repo_url(url, sizeof(url), "stable", "recovery.manifest");     /* the repository's stable folder (a signed move still wins) */
+    }
+#endif
     return s_off_rec[0] ? s_off_rec : CONFIG_PURR_RECOVERY_MANIFEST_URL;
 }
 
@@ -97,6 +119,12 @@ const char *purr_recovery_official_modules_url(void)
     if (purr_recovery_beta_active()) {
         return CONFIG_PURR_MODULE_BETA_INDEX_URL;
     }
+#if CONFIG_PURR_OTA_FROM_REPO
+    static char url[160];
+    if (!s_off_mod[0]) {
+        return repo_url(url, sizeof(url), "stable", "modules.manifest");
+    }
+#endif
     return s_off_mod[0] ? s_off_mod : CONFIG_PURR_MODULE_INDEX_URL;
 }
 

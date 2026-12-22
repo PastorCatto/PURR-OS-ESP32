@@ -576,7 +576,19 @@ def status(ctx, dir, url="", json=False):
     return 0
 
 
-def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kittenos_bin="", bootpkg="", drivers="", drivers_abi=0, legal="", unsigned=False, channel=""):
+def _module_files(spec):
+    """The module images to host with a build, so the command modules and kernel modules travel with the system image: a comma list of files,
+    or a folder (every .cat in it, the way the build's module step leaves them)."""
+    out = []
+    for item in [x.strip() for x in (spec or "").split(",") if x.strip()]:
+        if os.path.isdir(item):
+            out += sorted(os.path.join(item, n) for n in os.listdir(item) if n.endswith(".cat"))
+        else:
+            out.append(item)
+    return out
+
+
+def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kittenos_bin="", bootpkg="", drivers="", drivers_abi=0, legal="", unsigned=False, channel="", modules=""):
     """A build into the folder in one step: wraps the raw binaries the build produced (kernel purros.bin, loader purros.bin, KittenOS purros.bin) as
     PURR images at `version`, signs each with the key (one password prompt, or PURRSTRAP_KEY_PASSWORD), and hosts them with the manifests. A boot
     package and a drivers partition image are already signed by their own tools and go in as they are. Run `dev serve` to hand it to a device."""
@@ -632,7 +644,8 @@ def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kit
             os.environ.pop("PURRSTRAP_KEY_PASSWORD", None)
         else:
             os.environ["PURRSTRAP_KEY_PASSWORD"] = old_pw
-    rc = recovery(ctx, dir, board, signed.get("kernel", ""), signed.get("kittenos", ""), signed.get("loader", ""), bootpkg, legal, "",
+    mods = ",".join(_module_files(modules))
+    rc = recovery(ctx, dir, board, signed.get("kernel", ""), signed.get("kittenos", ""), signed.get("loader", ""), bootpkg, legal, mods,
                   drivers=drivers, drivers_abi=drivers_abi)
     shutil.rmtree(work, ignore_errors=True)
     if rc == 0 and channel:
@@ -1008,7 +1021,8 @@ SCRIPT = Script(
                        Param("drivers_abi", "int", default=0, help="the driver bus ABI those drivers need (default: this source tree's)"),
                        Param("legal", "path", default="", help="the legal and credits text file"),
                        Param("unsigned", "bool", default=False, help="host the images unsigned (a device in enforce mode refuses them)"),
-                       Param("channel", "str", default="", help="stable or beta: publish into the repository's OTA/channels/<channel> folder (the dir is then ignored)"))),
+                       Param("channel", "str", default="", help="stable or beta: publish into the repository's OTA/channels/<channel> folder (the dir is then ignored)"),
+                       Param("modules", "str", default="", help="module images (command modules, kernel modules) to host with the build: files, or a folder of .cat files"))),
         Action("status", "Status", status,
                help="what the folder offers, or (with --url) what a running server has been asked for; --json for a program to read",
                params=(Param("dir", "path", default="rel/devrepo", help="the repository folder"),
