@@ -247,8 +247,20 @@ static void open_security(purr_kitten_t *kt)
     kt->screen = PURR_KT_SECURITY;
 }
 
+/* A text field is taking the keys: backspace deletes there, and goes back everywhere else (the T-Deck has no Esc key). */
+static int in_field(const purr_kitten_t *kt)
+{
+    return kt->screen == PURR_KT_GATE || kt->screen == PURR_KT_NET || (kt->screen == PURR_KT_WIPE && kt->gate_field == 0);   /* the Wi-Fi pages decide for themselves */
+}
+
 void purr_kitten_event(purr_kitten_t *kt, const purr_tui_event_t *ev)
 {
+    purr_tui_event_t back;
+    if (ev->type == PURR_TUI_EV_KEY && ev->key == PURR_TUI_K_BACKSPACE && !in_field(kt)) {
+        back = *ev;
+        back.key = PURR_TUI_K_ESC;
+        ev = &back;
+    }
     switch (kt->screen) {
     case PURR_KT_HOME:
         if (purr_tui_menu_event(&kt->home, menu_rect(kt), pitch(kt), ev) == PURR_TUI_ACT_ACTIVATED) {

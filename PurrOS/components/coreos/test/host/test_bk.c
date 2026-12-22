@@ -378,6 +378,19 @@ static void test_pointer(void)
     CHECK_EQ(bk.screen, PURR_BK_SD);
 }
 
+static void test_backspace_goes_back(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_DOWN);                                    /* Restore from the SD card */
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_SD);
+    key(&bk, PURR_TUI_K_BACKSPACE);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+}
+
 int main(void)
 {
     test_home_draws();
@@ -388,5 +401,6 @@ int main(void)
     test_harden();
     test_kitten_and_reboot();
     test_pointer();
+    test_backspace_goes_back();
     TK_DONE("test_bk");
 }

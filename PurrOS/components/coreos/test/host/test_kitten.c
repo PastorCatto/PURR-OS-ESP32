@@ -499,6 +499,24 @@ static void test_wasd_keys(void)
     CHECK_EQ(kt.screen, PURR_KT_HOME);
 }
 
+static void test_backspace_goes_back(void)
+{
+    mock_t m;
+    purr_kitten_t kt;
+    open(&kt, &m, 0);
+    key(&kt, PURR_TUI_K_ENTER);                                   /* reinstall: the confirm page */
+    key(&kt, PURR_TUI_K_BACKSPACE);
+    CHECK_EQ(kt.screen, PURR_KT_HOME);
+    down(&kt, 7);
+    key(&kt, PURR_TUI_K_ENTER);                                   /* the administrator page: backspace deletes in the name field */
+    typeit(&kt, "cax");
+    key(&kt, PURR_TUI_K_BACKSPACE);
+    CHECK_EQ(kt.screen, PURR_KT_GATE);
+    CHECK_EQ(strcmp(kt.user_buf, "ca"), 0);
+    key(&kt, PURR_TUI_K_ESC);
+    CHECK_EQ(kt.screen, PURR_KT_HOME);
+}
+
 int main(void)
 {
     test_home_draws();
@@ -522,5 +540,6 @@ int main(void)
     test_wifi_pages_are_embedded();
     test_reboot_item();
     test_wasd_keys();
+    test_backspace_goes_back();
     TK_DONE("test_kitten");
 }
