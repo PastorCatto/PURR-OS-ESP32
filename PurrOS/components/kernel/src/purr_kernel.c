@@ -170,6 +170,10 @@ const purr_vm_info_t *purr_vm_info(void)
     if (e != ESP_OK || raw[0] != 'P' || raw[1] != 'V' || raw[2] != 'M') {
         return &s_vm;
     }
+    if (!(raw[4] & PURR_VM_MEOW)) {
+        ESP_LOGW("vm", "a VM-info block answered without the meow flag (flags 0x%02x): treated as a real board", raw[4]);
+        return &s_vm;
+    }
     s_vm.present = 1;
     s_vm.version = raw[3];
     s_vm.flags = raw[4];

@@ -8,6 +8,8 @@
  * instead of sharing the display's bus, which is where the emulated SPI controller loses an
  * interrupt under load.
  *
+ * The emulator answers the block with the PURR_VM_MEOW bit only when it is started with --meow; a block without it is ignored.
+ *
  * Nothing here is authority. A VM-info device only tells the OS where to find hardware; it never
  * weakens the trust policy, and the security state still comes from the bootloader's handoff.
  */
@@ -22,6 +24,9 @@
 #define PURR_VM_NIC_OWN_BUS 0x01   /* the Ethernet controller has its own SPI bus (fields below) */
 #define PURR_VM_HAS_RADIO   0x02   /* the emulated chip models a Wi-Fi radio. Not set by any emulator today: Espressif's QEMU has none, so the
                                     * PHY never finishes calibrating and esp_wifi_init stalls the boot. Without this bit, the Wi-Fi backend stays off in a VM. */
+
+#define PURR_VM_MEOW        0x04   /* the emulator was started with --meow (or the word meow): "this is a VM". Without it the block is ignored and the device is treated
+                                    * as a real board, so a T-Deck Plus image that finds the info device by chance never plants the VM's wired-network driver. */
 
 typedef struct {
     uint8_t present;           /* a VM-info device answered */
