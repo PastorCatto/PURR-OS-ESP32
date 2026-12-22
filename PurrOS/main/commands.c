@@ -1204,9 +1204,7 @@ void purr_continue_install(purr_cli_t *cli)
         purr_net_install_run(cli, "kernel");
     }
     purr_net_install_run(cli, "drivers");              /* after the kernel: its bus ABI serves the release's drivers; a release without the component says so and goes on */
-    purr_net_install_run(cli, "modules");
-    purr_net_install_run(cli, "ui_w10m");              /* the picture packs of both shells, if the release carries them: the kernel's shell is not known here */
-    purr_net_install_run(cli, "ui_android");
+    purr_net_install_run(cli, "modules");              /* no picture packs: the Android shell's pictures (Froyo and Holo) are in the OS image, and another shell brings its own */
     purr_stage2_step(cli, 2);                          /* the bootloader, if the server has a newer one */
 }
 
@@ -1237,11 +1235,6 @@ int purr_stage2_step(purr_cli_t *cli, int step)
             purr_swap_setup(cli);
         }
         return r;
-    }
-    if (step == 3) {                                    /* the picture packs of both shells, if the release carries them */
-        int a = purr_net_install_run(cli, "ui_w10m");
-        int b = purr_net_install_run(cli, "ui_android");
-        return a != 0 ? a : b;
     }
     if (step == 0) {                                    /* the kernel, then the drivers the same release brings (never when the kernel failed) */
         int k = purr_net_install_run(cli, "kernel");

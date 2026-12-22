@@ -167,6 +167,10 @@ int main(int argc, char **argv)
     lv_display_set_flush_cb(d, flush_cb);
     lv_display_set_buffers(d, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_FULL);
     host_register_settings();
+#ifdef CONFIG_PURR_SHELL_HOLO          /* what main.c / oobe_ui.c do for the built-in Holo shell: the Android skin with the 4.4 look */
+    purr_theme_set_skin(PURR_SKIN_ANDROID);
+    purr_theme_set_holo_look(1);
+#endif
     purr_theme_init();
 
     char name[32];
@@ -213,6 +217,7 @@ int main(int argc, char **argv)
     run(300);
     snap("loader-3");
 
+#ifndef CONFIG_PURR_SHELL_HOLO
     /* part 2: KittenOS first boot, with the install still running in the background */
     fresh();
     g_bg = 240;
@@ -236,6 +241,22 @@ int main(int argc, char **argv)
     run(700);
     { lv_obj_t *b = find_button(lv_screen_active(), "Finish"); printf("finish button disabled=%d\n", b ? lv_obj_has_state(b, LV_STATE_DISABLED) : -1); }
     snap("first-3");
+
+#else
+    /* the built-in Holo shell's first run: six pages (Welcome, Wi-Fi, licence, account, look and time, done), each opened directly, with the install running behind them */
+    {
+        static const int bg_at[6] = {-1, -1, -1, 420, 700, 1000};      /* the install starts when Next leaves the licence page */
+        static const char *const holo_name[6] = {"holo-0", "holo-1", "holo-2", "holo-3", "holo-4", "holo-5"};
+        for (int i = 0; i < 6; i++) {
+            fresh();
+            g_bg = bg_at[i];
+            purr_oobe_start(PURR_OOBE_PART_FIRSTBOOT, &k_ops, i);
+            run(500);
+            if (i == 3) { settext(0, "catto"); settext(1, "mypassword"); settext(2, "mypassword"); run(200); }
+            snap(holo_name[i]);
+        }
+    }
+#endif
 
 #ifdef CONFIG_PURR_SHELL_ANDROID
     /* the Froyo skin's first run: six pages (the owner's draft), each opened directly, the install at three points of its progress */

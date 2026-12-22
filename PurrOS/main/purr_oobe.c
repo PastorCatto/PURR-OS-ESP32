@@ -24,7 +24,7 @@ static int head_px(void) { return droid() ? DROID_HEAD_H : HEAD_H; }
 static int bar_px(void) { return droid() ? DROID_BAR_H : BAR_H; }
 static const lv_font_t *head_font(void) { return droid() ? &lv_font_montserrat_14 : &lv_font_montserrat_20; }
 
-typedef enum { PG_WRONG, PG_DEVSERVER, PG_LEGAL, PG_WIFI, PG_RESTORING, PG_COLOUR, PG_ACCOUNT, PG_TIME, PG_DONE, PG_FINISHING, PG_WELCOME, PG_INSTALL, PG_APPS } page_t;
+typedef enum { PG_WRONG, PG_DEVSERVER, PG_LEGAL, PG_WIFI, PG_RESTORING, PG_COLOUR, PG_ACCOUNT, PG_TIME, PG_DONE, PG_FINISHING, PG_WELCOME, PG_INSTALL, PG_APPS, PG_LOOK } page_t;
 
 /* The last page is only reached from a failed restore ("Use a recovery computer"); the normal flow ends on the restore. */
 static const page_t k_loader[] = {PG_WRONG, PG_WIFI, PG_RESTORING, PG_DEVSERVER};
@@ -34,13 +34,13 @@ static const page_t k_loader_setup[] = {PG_WRONG, PG_WIFI};
 static const page_t k_loader_setup_dev[] = {PG_WRONG, PG_WIFI, PG_DEVSERVER};
 static const page_t k_finishing[] = {PG_FINISHING};
 static const page_t k_first[] = {PG_COLOUR, PG_LEGAL, PG_ACCOUNT, PG_TIME, PG_DONE};
-/* The Froyo skin's first run follows the owner's draft (plan7.md), with the legal page back in (owner): seven pages, the legal page doubling as the connection test,
- * then the install on a page of its own with a checklist. The colour is the skin's. */
-static const page_t k_first_droid[] = {PG_WELCOME, PG_WIFI, PG_ACCOUNT, PG_TIME, PG_LEGAL, PG_INSTALL, PG_DONE};
+/* The built-in shell's first run (owner, 2026-12-21: six pages at most): Welcome, Wi-Fi, the licence (which doubles as the connection test), the account, the look and the
+ * time on one page, and Done. The install starts when Next leaves the licence page and runs behind the pages (the line in the title bar and the thin bar). */
+static const page_t k_first_droid[] = {PG_WELCOME, PG_WIFI, PG_LEGAL, PG_ACCOUNT, PG_LOOK, PG_DONE};
 /* The ready-to-go image: everything is already on the device, so there is no install page and the network is optional. The apps come first (they are what is planted once the
  * account exists), then the account, the network if wanted, the clock. */
 static const page_t k_first_preloaded[] = {PG_COLOUR, PG_APPS, PG_LEGAL, PG_ACCOUNT, PG_WIFI, PG_TIME, PG_DONE};
-static const page_t k_first_droid_preloaded[] = {PG_WELCOME, PG_APPS, PG_ACCOUNT, PG_WIFI, PG_TIME, PG_LEGAL, PG_DONE};
+static const page_t k_first_droid_preloaded[] = {PG_WELCOME, PG_APPS, PG_LEGAL, PG_ACCOUNT, PG_LOOK, PG_DONE};     /* no Wi-Fi page: everything is on the device, and Settings has the network */
 static int s_preloaded;                                          /* the image carries apps: the lists above */
 
 static const purr_oobe_ops_t *s_ops;
@@ -151,6 +151,7 @@ static const char *page_name(page_t p)
     case PG_DONE:      return "All set";
     case PG_FINISHING: return "Almost there";
     case PG_APPS:      return "Apps";
+    case PG_LOOK:      return "Look and time";
     }
     return "";
 }
@@ -240,21 +241,6 @@ static void install_refresh(int p, const char *msg);
 
 static void bg_update_part(void)
 {
-    if (droid() && s_part == PURR_OOBE_PART_FIRSTBOOT) {         /* the draft: the install has its own page, not a line in the title bar */
-        char m[48] = "";
-        int q = s_ops->background != NULL ? s_ops->background(m, sizeof(m)) : -1;
-        if (s_pages[s_idx] == PG_INSTALL && s_progress != NULL) {
-            if (q == -2 && detour_wanted()) {                    /* no network for it: ask for one, then it carries on */
-                detour_insert(s_idx);
-                show_page(s_idx);
-                return;
-            }
-            install_refresh(q, m);
-        } else if (s_pages[s_idx] == PG_DONE) {
-            set_next("Finish", q == -1 || q == -2 || q >= 1000);
-        }
-        return;
-    }
     char msg[48] = "";
     int p = s_ops->background != NULL ? s_ops->background(msg, sizeof(msg)) : -1;
     if (s_pages[s_idx] == PG_FINISHING && s_progress != NULL) {
@@ -711,7 +697,6 @@ static void page_welcome(void)
     purr_ui_dim(s_body, "A few quick steps and this device is ready. You can change all of it later in Settings.");
     purr_ui_space(s_body, 4);
     purr_ui_row(s_body, "Language", "English (United States)", 1, NULL, NULL);
-    purr_ui_row(s_body, "Keyboard", "QWERTY, this handset", 1, NULL, NULL);
 }
 
 #define INSTALL_STEPS 5
@@ -890,12 +875,10 @@ static void mode_cb(lv_event_t *e)
     purr_theme_set_dark(lv_dropdown_get_selected(lv_event_get_target(e)) == 0);
 }
 
-static void page_time(void)
+/* The time controls (the Time page, and the second half of the Look and time page). */
+static void time_controls(int with_ntp)
 {
-    if (!droid()) {                                             /* the Froyo title bar already says it */
-        purr_ui_title(s_body, "Date and time");
-    }
-    if (droid()) {
+    if (with_ntp) {
         purr_ui_switch(s_body, "Set the time from the network", purr_clock_ntp_enabled(), ntp_cb);
         purr_ui_space(s_body, 4);
     }
@@ -916,18 +899,26 @@ static void page_time(void)
     purr_ui_dropdown(s_body, names, sel, 200, zone_cb);
     purr_ui_space(s_body, 4);
     purr_ui_switch(s_body, "24-hour clock", purr_settings_kv_int("time.clock24", 1), clock_cb);
+}
+
+static void page_time(void)
+{
+    if (!droid()) {                                             /* the Froyo title bar already says it */
+        purr_ui_title(s_body, "Date and time");
+    }
+    time_controls(droid());
     if (!droid()) {
         purr_ui_dim(s_body, "No stress, you can change these in Settings any time.");
     }
 }
 
-static void page_colour(void)
+/* The colour controls: the accent swatches and the mode (the Colour page, and the first half of the Look and time page). */
+static void colour_controls(void)
 {
-    purr_ui_title(s_body, "Pick a colour you like");
     lv_obj_t *grid = lv_obj_create(s_body);
     lv_obj_remove_style_all(grid);
     lv_obj_set_width(grid, LV_PCT(100));
-    lv_obj_set_height(grid, 82);                      /* three rows of swatches */
+    lv_obj_set_height(grid, LV_SIZE_CONTENT);
     lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_gap(grid, 4, 0);
@@ -944,6 +935,43 @@ static void page_colour(void)
     purr_ui_space(s_body, 2);
     purr_ui_text(s_body, "Mode");
     purr_ui_dropdown(s_body, "Dark\nLight", purr_theme_dark() ? 0 : 1, 120, mode_cb);
+}
+
+static void page_colour(void)
+{
+    purr_ui_title(s_body, "Pick a colour you like");
+    colour_controls();
+}
+
+static void dark_cb(lv_event_t *e)
+{
+    purr_theme_set_dark(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0);
+}
+
+/* One page for the look and the time (the built-in shell's first run). It has to fit without scrolling: one row of accents (the rest are in Settings, under
+ * Personalization), the dark mode as a switch, the time zone and the 24-hour clock. */
+static void page_look(void)
+{
+    lv_obj_t *grid = lv_obj_create(s_body);
+    lv_obj_remove_style_all(grid);
+    lv_obj_set_width(grid, LV_PCT(100));
+    lv_obj_set_height(grid, LV_SIZE_CONTENT);
+    lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_gap(grid, 4, 0);
+    int n = purr_theme_accent_count() < 9 ? purr_theme_accent_count() : 9;
+    for (int i = 0; i < n; i++) {
+        lv_obj_t *sw = lv_obj_create(grid);
+        lv_obj_remove_style_all(sw);
+        lv_obj_set_size(sw, 28, 22);
+        lv_obj_set_style_bg_color(sw, lv_color_hex(purr_theme_accent_at(i)->color), 0);
+        lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+        lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(sw, swatch_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+    purr_ui_switch(s_body, "Dark mode", purr_theme_dark(), dark_cb);
+    time_controls(0);
 }
 
 static void page_done(void)
@@ -1019,6 +1047,7 @@ static void show_page(int idx)
     case PG_WELCOME:   page_welcome(); break;
     case PG_INSTALL:   page_install(); break;
     case PG_APPS:      page_apps(); break;
+    case PG_LOOK:      page_look(); break;
     }
 }
 
@@ -1047,6 +1076,9 @@ static void next_clicked(lv_event_t *e)
         }
         goto_page(PG_RESTORING);
         return;
+    }
+    if (s_pages[s_idx] == PG_LEGAL && droid() && s_part == PURR_OOBE_PART_FIRSTBOOT && s_ops->start_install != NULL) {
+        s_ops->start_install();                                  /* the install carries on behind the pages (a no-op when it has started) */
     }
     go_next();
 }

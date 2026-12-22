@@ -72,6 +72,7 @@ names = [("loader-dev-0", "D1  RECOVERY, dev server allowed: looking"), ("loader
          ("loader-2", "3  RECOVERY: the legal stuff & cool people (a text file)"), ("loader-3", "4  RECOVERY: restoring"),
          ("first-0", "5  FIRST BOOT: pick a colour"), ("first-1", "6  FIRST BOOT: account"),
          ("first-2", "7  FIRST BOOT: date and time"), ("first-3", "8  FIRST BOOT: done")]
+names = [(slug, cap) for slug, cap in names if os.path.exists(os.path.join(OUT, slug + ".ppm"))]          # the Holo run has no first-N frames (its first run is the holo-N ones below)
 SC, gap, cap_h = 2, 10, 22
 shots = []
 for slug, cap in names:
@@ -100,3 +101,29 @@ for f in sorted(glob.glob(os.path.join(OUT, "froyo-*.ppm"))):        # the Froyo
     scaled = [[p for p in row for _ in range(SC)] for row in px for _ in range(SC)]
     pv.png(f[:-4] + ".png", scaled, w * SC, h * SC)
 
+
+holo = [("holo-0", "1 of 6  Welcome"), ("holo-1", "2 of 6  Wi-Fi"), ("holo-2", "3 of 6  Licence (the connection test)"), ("holo-3", "4 of 6  Account (the install runs behind)"), ("holo-4", "5 of 6  Look and time"), ("holo-5", "6 of 6  Done")]
+holo = [(s_, c_) for s_, c_ in holo if os.path.exists(os.path.join(OUT, s_ + ".ppm"))]
+if holo:                                                              # the built-in Holo shell's first run: HOST_DEFS=-DCONFIG_PURR_SHELL_HOLO=1
+    shots = []
+    for slug, cap in holo:
+        w, h, px = ppm(os.path.join(OUT, slug + ".ppm"))
+        scaled = [[p for p in row for _ in range(SC)] for row in px for _ in range(SC)]
+        pv.png(os.path.join(OUT, slug + ".png"), scaled, w * SC, h * SC)
+        shots.append((cap, scaled, w * SC, h * SC))
+    cw, ch = shots[0][2], shots[0][3]
+    rows = (len(shots) + 1) // 2
+    mw, mh = 2 * cw + 3 * gap, rows * (ch + cap_h) + (rows + 1) * gap
+    mont = [[(24, 24, 24)] * mw for _ in range(mh)]
+    for n, (cap, sc, _, _) in enumerate(shots):
+        ox, oy = gap + (n % 2) * (cw + gap), gap + (n // 2) * (ch + cap_h + gap) + cap_h
+        for y, row in enumerate(sc):
+            mont[oy + y][ox:ox + cw] = row
+        for i, chh in enumerate(cap):
+            g = pv.FONT[ord(chh) - 32]
+            for r_ in range(8):
+                for c in range(8):
+                    if g[r_] & (0x80 >> c):
+                        mont[oy - cap_h + 8 + r_][ox + i * 8 + c] = (230, 230, 230)
+    pv.png(os.path.join(OUT, "oobe-holo.png"), mont, mw, mh)
+    print("wrote", os.path.join(OUT, "oobe-holo.png"))

@@ -364,6 +364,33 @@ static void v2_loader_relax(purr_tui_t *t, const style_t *st, int signed_in)
     keys4(t, st, "Select", "Back");
 }
 
+/* Second stage (after an install or an update): the loader's look, one progress bar, what it is doing now. The wizard after it stays in the shell's own look. */
+static void v2_finish(purr_tui_t *t, const style_t *st, const char *what, int pct, int failed)
+{
+    frame(t, st, "PURR OS");
+    purr_tui_rect_t d = {2, 2, t->cols - 4, 11};
+    purr_tui_dialog(t, d, "Just a few more minutes", st->dlg, st->dlg_title);
+    if (failed) {
+        purr_tui_text(t, d.x + 2, d.y + 2, "The install did not finish.", st->warn);
+        purr_tui_text(t, d.x + 2, d.y + 3, "No network. Get online and try", st->dlg);
+        purr_tui_text(t, d.x + 2, d.y + 4, "again.", st->dlg);
+        purr_tui_hbar(t, d.x + 2, d.y + 6, d.w - 10, pct, 100, st->warn);
+        const char *k[2] = {"W", "R"}, *l[2] = {"Wi-Fi", "Retry"};
+        purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 2);
+        return;
+    }
+    purr_tui_text(t, d.x + 2, d.y + 2, what, st->dlg);
+    purr_tui_text(t, d.x + 2, d.y + 3, "Your files are safe.", st->dlg);
+    purr_tui_hbar(t, d.x + 2, d.y + 5, d.w - 10, pct, 100, st->dlg_title);
+    char n[8];
+    snprintf(n, sizeof(n), "%3d%%", pct);
+    purr_tui_text(t, d.x + d.w - 7, d.y + 5, n, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 7, "PURR OS starts by itself.", st->dlg);
+    purr_tui_text(t, d.x + 2, d.y + 8, "Keep it charged or plugged in.", st->warn);
+    const char *k[1] = {"F2"}, *l[1] = {"Show log"};
+    purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 1);
+}
+
 static int write_ppm(const char *dir, const char *name, const purr_tui_t *t, const purr_tui_font_t *f, const purr_tui_theme_t *th)
 {
     int w = t->cols * f->w, h = t->rows * f->h;
@@ -445,6 +472,8 @@ int main(int argc, char **argv)
     V2("f-loader-legacy-confirm", v2_loader_legacy(&t, &k_dos, 1));
     V2("g-loader-relax-signin", v2_loader_relax(&t, &k_dos, 0));
     V2("h-loader-relax-offer", v2_loader_relax(&t, &k_dos, 1));
+    V2("j-finish-modules", v2_finish(&t, &k_dos, "(3/3) Installing modules", 46, 0));
+    V2("k-finish-failed", v2_finish(&t, &k_dos, "", 30, 1));
     purr_tui_init(&t, 25, 25, front, shown);
     v2_loader_home(&t, &k_paper, 1);
     if (write_ppm(argv[1], "waveshare-v2-1-loader-home", &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0) {

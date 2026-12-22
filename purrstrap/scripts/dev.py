@@ -50,8 +50,8 @@ CHIPS = {pimg.CHIP_ANY: "any", pimg.CHIP_ESP32: "esp32", pimg.CHIP_ESP32S3: "esp
 MAX_PACKAGE = 512 * 1024
 RECOVERY_DIR = "recovery"
 RECOVERY_VM_DIR = "recovery-vm"                  # the same files built for the emulator (the VM flavor's recovery URL points here)
-RECOVERY_COMPONENTS = ("kernel", "kittenos", "loader", "bootpkg", "bootloader", "drivers", "uiassets", "ui_w10m", "ui_android")      # the files the loader and KittenOS fetch by name
-SYSTEM_KEY_COMPONENTS = ("uiassets", "ui_w10m", "ui_android")      # signed by the release's system key, not the boot key
+RECOVERY_COMPONENTS = ("kernel", "kittenos", "loader", "bootpkg", "bootloader", "drivers", "ui_w10m", "ui_android")      # the files the loader and KittenOS fetch by name
+SYSTEM_KEY_COMPONENTS = ("ui_w10m", "ui_android")      # signed by the release's system key, not the boot key
 DEVELOPER_KEY_COMPONENTS = ("drivers",)                              # a bundle of driver modules: each is signed by the developer key, and checked when it loads
 RECOVERY_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")    # a plain file name: no slash, so no way out of the folder
 
@@ -422,16 +422,16 @@ def build_recovery_manifests(repo):
 
 # The partitions these images are written into (PurrOS/partitions.csv): an image whose payload is bigger cannot be installed, and the loader's only message is "something went
 # wrong while installing" (2026-11-05, a KittenOS 11 KB over its 1.5 MB slot). Refused here instead.
-# The two per-shell UI packs are files in LittleFS now (flash map v2), not a partition: they get a size cap instead of a slot. `uiassets`, the old
-# single pack for the raw partition (gone from the new table), keeps its old slot size.
-SLOT_BYTES = {"kernel": 0x220000, "kittenos": 0x1C0000, "loader": 0x1C0000, "bootpkg": 0xE000, "bootloader": 0xA000, "uiassets": 0x500000,
+# The two per-shell UI packs are files in LittleFS now (flash map v2), not a partition: they get a size cap instead of a slot (the old single `uiassets`
+# component, for the raw partition that flash map v2 removed, is gone from this tool).
+SLOT_BYTES = {"kernel": 0x220000, "kittenos": 0x1C0000, "loader": 0x1C0000, "bootpkg": 0xE000, "bootloader": 0xA000,
               "ui_w10m": 5 * 1024 * 1024, "ui_android": 5 * 1024 * 1024}
 # Boards with a smaller flash have their own slot sizes (the partition table in PurrOS/partitions/<board>.csv); the T-Deck sizes above are the default.
 BOARD_SLOT_BYTES = {"waveshare154": {"kernel": 0x180000, "kittenos": 0x160000, "loader": 0x160000},
                     "heltec_v3": {"kernel": 0x180000, "kittenos": 0x160000, "loader": 0x160000}}
 
 
-def recovery(ctx, dir, board, kernel, kittenos, loader, bootpkg, legal, modules, bootloader="", uiassets="", ui_w10m="", ui_android="", drivers="", drivers_abi=0):
+def recovery(ctx, dir, board, kernel, kittenos, loader, bootpkg, legal, modules, bootloader="", ui_w10m="", ui_android="", drivers="", drivers_abi=0):
     rdir = _recovery_dir(dir)
     os.makedirs(rdir, exist_ok=True)
     if drivers:
@@ -448,7 +448,7 @@ def recovery(ctx, dir, board, kernel, kittenos, loader, bootpkg, legal, modules,
             fh.write("%d\n" % abi)
         ctx.ok("drivers -> recovery/drivers-%s.bin (%d driver(s), version %s%s)" % (board, count, version, ", needs driver bus ABI %d" % abi if abi else ""))
     given = {"kernel": (kernel, ".cat"), "kittenos": (kittenos, ".kitt"), "loader": (loader, ".cat"),
-             "bootpkg": (bootpkg, ".cat"), "bootloader": (bootloader, ".cat"), "uiassets": (uiassets, ".cat"),
+             "bootpkg": (bootpkg, ".cat"), "bootloader": (bootloader, ".cat"),
              "ui_w10m": (ui_w10m, ".cat"), "ui_android": (ui_android, ".cat")}
     for comp, (src, ext) in given.items():
         if not src:
@@ -970,7 +970,6 @@ SCRIPT = Script(
                        Param("loader", "path", default="", help="the recovery loader image (.cat)"),
                        Param("bootpkg", "path", default="", help="the boot package image (.cat)"),
                        Param("bootloader", "path", default="", help="the signed bootloader image (.cat), installed by KittenOS with a backup"),
-                       Param("uiassets", "path", default="", help="the signed single UI icon pack (.cat from `uiassets package`), the old raw-partition layout; the device no longer uses it"),
                        Param("ui_w10m", "path", default="", help="the signed Windows 10 Mobile shell's pack (.cat from `uiassets package --name ui_w10m`), installed by stage 2 as /ui/w10m/pack.bin; at most 5 MB"),
                        Param("ui_android", "path", default="", help="the signed Android shell's pack (.cat from `uiassets package --name ui_android`), installed by stage 2 as /ui/android/pack.bin; at most 5 MB"),
                        Param("drivers", "path", default="", help="the drivers partition image (drivers-<board>.bin from `drvpart pack` or the image maker): the drivers a board cannot start without, installed before KittenOS and after the kernel"),

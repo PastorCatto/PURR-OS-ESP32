@@ -394,7 +394,7 @@ void app_main(void)
         }
 #endif
         if (purr_lvgl_init() == ESP_OK) {
-            /* Best-effort: a missing/corrupt ui_assets partition just means "image"
+            /* Best-effort: a missing or corrupt pack file just means "image"
              * properties in the config can't be found (purr_ui_assets.h's own comment) --
              * never critical. */
             purr_ui_assets_init();

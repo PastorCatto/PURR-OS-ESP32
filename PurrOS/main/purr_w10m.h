@@ -6,7 +6,7 @@
  * lock screen, a status bar, a notification panel, and a navigation bar that appears inside apps.
  * The code is not that project's: it is written for PURR OS's UI service and app runtime, for a
  * 320x240 landscape panel that can also run in any other orientation, and it reads the original
- * art unchanged from the ui_assets partition (purrstrap uiassets import-lvgl).
+ * art unchanged from its own picture pack (purrstrap uiassets import-lvgl).
  *
  * It is a client of the app runtime (purr_catrt.h): tiles stand for apps, and what runs is
  * opened, focused and closed through the runtime's dispatchers and followed through its event

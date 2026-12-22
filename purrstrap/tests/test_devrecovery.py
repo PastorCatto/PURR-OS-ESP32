@@ -135,22 +135,6 @@ class RecoveryHosting(unittest.TestCase):
         self.assertEqual(dev.withdraw(ctx, self.repo, "1.2.3", "ker nel", "bad"), 1)
         self.assertEqual(dev.unwithdraw(ctx, self.repo, "9.9.9", "*"), 1)
 
-    def test_a_ui_pack_is_a_component_signed_for_the_system_key(self):
-        pack = os.path.join(self.tmp, "uiassets.cat")
-        with open(pack, "wb") as fh:
-            fh.write(img("uiassets", "1.0.17", b"pack bytes" * 30, flags=pimg.MOD_UIASSETS))
-        rc, _ = self.run_recovery(uiassets=pack)
-        self.assertEqual(rc, 0)
-        rdir = os.path.join(self.repo, "recovery")
-        self.assertTrue(os.path.exists(os.path.join(rdir, "uiassets-tdeck_plus.cat")))
-        text = open(os.path.join(rdir, "recovery.manifest")).read()
-        stanza = next(s for s in text.split("\n\n") if "component=uiassets" in s)
-        for want in ("version=1.0.17", "key=system", "payload_size=300"):
-            self.assertIn(want, stanza)
-        self.assertRegex(stanza, r"file=uiassets-tdeck_plus\.[0-9a-f]{10}\.cat")
-        self.assertNotIn("component=uiassets", open(os.path.join(rdir, "modules.manifest")).read())
-        self.assertEqual(len([s for s in text.split("\n\n") if "component=" in s]), 5)
-
     def test_the_two_per_shell_ui_packs_are_components_signed_for_the_system_key(self):
         for comp in ("ui_w10m", "ui_android"):
             pack = os.path.join(self.tmp, comp + ".cat")
