@@ -89,6 +89,7 @@ typedef enum {
     PAGE_DEVELOPER,
     PAGE_ABOUT,
     PAGE_PURR,                          /* the 4.4-style shell's own page: PURR tweaks (navigation bar, scale, status bar) */
+    PAGE_CONNECT,                       /* the 4.4-style shell: WIRELESS & NETWORKS > Connectivity (nearby devices, remote display) */
     PAGE_UPDATES,                       /* the 4.4-style shell: SYSTEM > Updates (the system update block and the channel) */
     PAGE_SHELLS,                        /* the 4.4-style shell: Personalization > Shells and themes (the Interface choice) */
     PAGE_GROUP_DISPLAY,                 /* the Android layout: Sound & display, over Display and Appearance */
@@ -135,6 +136,7 @@ static const section_t s_sections_android[] = {
 static const section_t s_sections_holo[] = {
     {"WIRELESS & NETWORKS", "",                                        NULL, PAGE_MAIN,          0, 1},
     {"Network",             "Wi-Fi and wired",                         NULL, PAGE_NETWORK,       1, 0},
+    {"Connectivity",        "Nearby devices, remote display",          NULL, PAGE_CONNECT,       1, 0},
     {"DEVICE",              "",                                        NULL, PAGE_MAIN,          0, 1},
     {"Personalization",     "Appearance, layout, display",                NULL, PAGE_GROUP_DISPLAY, 1, 0},
     {"Apps",                "Manage apps, development",                NULL, PAGE_GROUP_APPS,    1, 0},
@@ -575,6 +577,16 @@ static void interface_block(void)
     }
 }
 
+static void remote_display_block(void)
+{
+    cm_title(s_body, "Remote display");
+    lv_obj_t *rd = cm_switch(s_body, "Show this screen on a PURR OS Mini", purr_rd_host_enabled(), remote_display_cb);
+    cm_dim(s_body, "Once a device is paired (Nearby devices), only paired devices can look, and the stream is encrypted. With none paired, anyone on the same Wi-Fi could look. Administrators only.");
+    if (!acting_admin()) {
+        lv_obj_add_state(rd, LV_STATE_DISABLED);
+    }
+}
+
 static void page_system(void)
 {
     cm_title(s_body, "Display");
@@ -606,12 +618,9 @@ static void page_system(void)
         interface_block();
     }
 
-    cm_space(s_body, 6);
-    cm_title(s_body, "Remote display");
-    lv_obj_t *rd = cm_switch(s_body, "Show this screen on a PURR OS Mini", purr_rd_host_enabled(), remote_display_cb);
-    cm_dim(s_body, "Once a device is paired (Network > Nearby devices), only paired devices can look, and the stream is encrypted. With none paired, anyone on the same Wi-Fi could look. Administrators only.");
-    if (!acting_admin()) {
-        lv_obj_add_state(rd, LV_STATE_DISABLED);
+    if (!purr_theme_holo()) {                           /* the 4.4-style shell has these in Connectivity */
+        cm_space(s_body, 6);
+        remote_display_block();
     }
     cm_space(s_body, 6);
     cm_title(s_body, "Power");
@@ -938,7 +947,7 @@ static void link_any_cb(lv_event_t *e)
 static void link_refresh_cb(lv_event_t *e)
 {
     (void)e;
-    show_page(PAGE_NETWORK);
+    show_page(purr_theme_holo() ? PAGE_CONNECT : PAGE_NETWORK);
 }
 
 static void link_section(void)
@@ -1012,6 +1021,14 @@ static void link_section(void)
     }
 }
 
+/* The 4.4-style shell's Connectivity page: what talks to other PURR devices (the proximity link, the remote display to a PURR OS Mini). */
+static void page_connect(void)
+{
+    remote_display_block();
+    link_section();
+    cm_space(s_body, 8);
+}
+
 static void page_network(void)
 {
     cm_title(s_body, "Status");
@@ -1059,7 +1076,9 @@ static void page_network(void)
         lv_obj_set_height(b, 26);
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
     }
-    link_section();
+    if (!purr_theme_holo()) {
+        link_section();
+    }
     make_status();
 }
 
@@ -2492,6 +2511,7 @@ static const char *page_title(page_t p)
         case PAGE_PURR:          return "Layout";
         case PAGE_SHELLS:        return "Shells and themes";
         case PAGE_UPDATES:       return "Updates";
+        case PAGE_CONNECT:       return "Connectivity";
         default:                 break;
         }
     }
@@ -2593,6 +2613,7 @@ static void show_page(page_t page)
     case PAGE_PURR:      page_purr(); break;
     case PAGE_SHELLS:    page_shells(); break;
     case PAGE_UPDATES:   page_updates(); break;
+    case PAGE_CONNECT:   page_connect(); break;
     case PAGE_GROUP_DISPLAY:
     case PAGE_GROUP_APPS: page_group(page); break;
     default:             page_main(); break;
@@ -2657,7 +2678,7 @@ static int page_of(const char *id, page_t *out)
     static const struct { const char *id; page_t page; } k[] = {
         {"wifi", PAGE_NETWORK}, {"network", PAGE_NETWORK}, {"display", PAGE_SYSTEM}, {"system", PAGE_SYSTEM}, {"devices", PAGE_DEVICES}, {"hardware", PAGE_DEVICES},
         {"battery", PAGE_DEVICES}, {"colours", PAGE_PERSONAL}, {"colors", PAGE_PERSONAL}, {"personalization", PAGE_PERSONAL}, {"apps", PAGE_APPS}, {"accounts", PAGE_ACCOUNTS},
-        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"shells", PAGE_SHELLS}, {"updates", PAGE_UPDATES}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
+        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"shells", PAGE_SHELLS}, {"updates", PAGE_UPDATES}, {"connectivity", PAGE_CONNECT}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
     };
     for (size_t i = 0; id != NULL && i < sizeof(k) / sizeof(k[0]); i++) {
         if (strcmp(k[i].id, id) == 0) {
