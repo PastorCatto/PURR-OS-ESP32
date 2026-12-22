@@ -331,6 +331,58 @@ static void paint_chat(const purr_uid_screen_t *s)
     lv_obj_scroll_to_y(s_body, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
+/* The 4.4-style conversation row (AOSP Messaging's list): a round avatar with the initial, the name over the last message, the time at the right. Unread shows as a larger name and
+ * an accent-coloured time. Only the Holo shell paints it; every other shell keeps the plain row. */
+static void thread_row(const char *title, const char *sub, const char *value, int unread, int index)
+{
+    static const uint32_t k_pal[9] = {0x1BA1E2, 0xAA00FF, 0x66A818, 0xF472D0, 0x0050EF, 0x00AAAA, 0xA6C800, 0x6A00FF, 0x00B800};
+    unsigned h = 0;
+    for (const char *q = title; *q; q++) {
+        h = h * 31u + (unsigned char)*q;
+    }
+    lv_obj_t *r = lv_obj_create(s_body);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, LV_PCT(100), 46);
+    lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE);
+    purr_theme_apply(r, PURR_TH_ROW_PRESSED);
+    lv_obj_add_event_cb(r, row_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_t *av = lv_obj_create(r);
+    lv_obj_remove_style_all(av);
+    lv_obj_clear_flag(av, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(av, 34, 34);
+    lv_obj_set_style_radius(av, 17, 0);
+    lv_obj_set_style_bg_color(av, lv_color_hex(k_pal[h % 9]), 0);
+    lv_obj_set_style_bg_opa(av, LV_OPA_COVER, 0);
+    lv_obj_align(av, LV_ALIGN_LEFT_MID, 2, -1);
+    lv_obj_t *al = lv_label_create(av);
+    char ini[2] = {title[0] != '\0' ? title[0] : '?', '\0'};
+    lv_label_set_text(al, ini);
+    lv_obj_set_style_text_color(al, lv_color_white(), 0);
+    lv_obj_center(al);
+    lv_obj_t *n = purr_ui_text(r, title);
+    lv_obj_set_style_text_font(n, unread ? &lv_font_montserrat_16 : &lv_font_montserrat_14, 0);
+    lv_obj_set_width(n, lv_obj_get_width(s_body) - 44 - 64);
+    lv_label_set_long_mode(n, LV_LABEL_LONG_CLIP);
+    lv_obj_align(n, LV_ALIGN_TOP_LEFT, 44, 4);
+    lv_obj_t *sn = lv_label_create(r);
+    lv_obj_set_width(sn, lv_obj_get_width(s_body) - 44 - 64);
+    lv_label_set_long_mode(sn, LV_LABEL_LONG_CLIP);
+    lv_label_set_text(sn, sub);
+    lv_obj_set_style_text_font(sn, &lv_font_montserrat_12, 0);
+    purr_theme_apply(sn, unread ? PURR_TH_TEXT : PURR_TH_DIM);
+    lv_obj_align(sn, LV_ALIGN_BOTTOM_LEFT, 44, -6);
+    lv_obj_t *w = lv_label_create(r);
+    lv_label_set_text(w, value);
+    lv_obj_set_style_text_font(w, &lv_font_montserrat_12, 0);
+    if (unread) {
+        lv_obj_set_style_text_color(w, purr_theme_accent_color(), 0);
+    } else {
+        purr_theme_apply(w, PURR_TH_DIM);
+    }
+    lv_obj_align(w, LV_ALIGN_BOTTOM_RIGHT, -4, -6);
+}
+
 static void *render_cb(void *arg)
 {
     int gen = (int)(intptr_t)arg;
@@ -397,6 +449,11 @@ static void *render_cb(void *arg)
         purr_uid_expand(s.row_value, field, &c, value, sizeof(value));
         purr_uid_expand(s.row_badge, field, &c, badge, sizeof(badge));
         int unread = badge[0] != '\0' && strcmp(badge, "0") != 0;
+        if (purr_theme_holo() && s.kind == PURR_UID_LIST && s.tap != NULL && sub[0] != '\0') {      /* a list of conversations: the 4.4 row */
+            thread_row(title, sub, value, unread, i);
+            rows++;
+            continue;
+        }
         char head[80], line[112];
         snprintf(head, sizeof(head), "%s%s", unread ? "\xE2\x97\x8F " : "", title);      /* a dot before an unread row */
         snprintf(line, sizeof(line), "%s%s%s", sub, sub[0] && value[0] ? "  -  " : "", value);
