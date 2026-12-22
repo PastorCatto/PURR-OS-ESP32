@@ -588,7 +588,7 @@ def _module_files(spec):
     return out
 
 
-def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kittenos_bin="", bootpkg="", drivers="", drivers_abi=0, legal="", unsigned=False, channel="", modules=""):
+def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kittenos_bin="", bootpkg="", drivers="", drivers_abi=0, legal="", unsigned=False, channel="", modules="", bootloader_bin=""):
     """A build into the folder in one step: wraps the raw binaries the build produced (kernel purros.bin, loader purros.bin, KittenOS purros.bin) as
     PURR images at `version`, signs each with the key (one password prompt, or PURRSTRAP_KEY_PASSWORD), and hosts them with the manifests. A boot
     package and a drivers partition image are already signed by their own tools and go in as they are. Run `dev serve` to hand it to a device."""
@@ -601,7 +601,7 @@ def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kit
     if not VERSION_RE.match(version):
         ctx.error("version %r is not like 1.3.0" % version)
         return 1
-    todo = [(c, f) for c, f in (("kernel", kernel_bin), ("loader", loader_bin), ("kittenos", kittenos_bin)) if f]
+    todo = [(c, f) for c, f in (("kernel", kernel_bin), ("loader", loader_bin), ("kittenos", kittenos_bin), ("bootloader", bootloader_bin)) if f]
     if not todo and not bootpkg and not drivers:
         ctx.error("nothing to publish: give --kernel-bin, --loader-bin, --kittenos-bin, --bootpkg or --drivers")
         return 1
@@ -646,7 +646,7 @@ def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kit
             os.environ["PURRSTRAP_KEY_PASSWORD"] = old_pw
     mods = ",".join(_module_files(modules))
     rc = recovery(ctx, dir, board, signed.get("kernel", ""), signed.get("kittenos", ""), signed.get("loader", ""), bootpkg, legal, mods,
-                  drivers=drivers, drivers_abi=drivers_abi)
+                  bootloader=signed.get("bootloader", ""), drivers=drivers, drivers_abi=drivers_abi)
     shutil.rmtree(work, ignore_errors=True)
     if rc == 0 and channel:
         _write_build_info(dir, channel, version, board, sorted(signed) + (["bootpkg"] if bootpkg else []) + (["drivers"] if drivers else []))
@@ -1022,7 +1022,8 @@ SCRIPT = Script(
                        Param("legal", "path", default="", help="the legal and credits text file"),
                        Param("unsigned", "bool", default=False, help="host the images unsigned (a device in enforce mode refuses them)"),
                        Param("channel", "str", default="", help="stable or beta: publish into the repository's OTA/channels/<channel> folder (the dir is then ignored)"),
-                       Param("modules", "str", default="", help="module images (command modules, kernel modules) to host with the build: files, or a folder of .cat files"))),
+                       Param("modules", "str", default="", help="module images (command modules, kernel modules) to host with the build: files, or a folder of .cat files"),
+                       Param("bootloader_bin", "path", default="", help="the bootloader build's bootloader.bin (signed with the boot key and hosted as the bootloader component)"))),
         Action("status", "Status", status,
                help="what the folder offers, or (with --url) what a running server has been asked for; --json for a program to read",
                params=(Param("dir", "path", default="rel/devrepo", help="the repository folder"),
