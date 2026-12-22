@@ -23,6 +23,7 @@
 #include "freertos/task.h"
 
 #include "commands.h"
+#include "purr_build_id.h"
 #include "purr_io.h"
 #include "purr_trust_os.h"
 #include "purr_store.h"
@@ -163,6 +164,9 @@ static void run_shell(void)
 void app_main(void)
 {
     ESP_LOGI(TAG, "%s starting", purr_system_name());
+    if (purr_build_id()[0] != '\0') {
+        ESP_LOGI(TAG, "beta build, commit %s", purr_build_id());
+    }
 
 #if CONFIG_PURR_PROFILE_MINIMAL
     purr_recovery_loader_main();   /* no shell: connects, recovers KittenOS, restarts */

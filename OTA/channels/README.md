@@ -1,0 +1,23 @@
+# OTA channels
+
+The signed over-the-air files, kept in the repository. One folder per channel; each is what `purrstrap dev serve --dir` hosts as it is.
+
+| Folder | Who gets it |
+|---|---|
+| `stable/` | every device |
+| `beta/` | only a device with **developer mode on** (and not hardened): the device refuses to use this channel otherwise, whatever server it is pointed at |
+
+Inside a channel folder:
+
+- `recovery/`: `recovery.manifest`, `modules.manifest`, and the hash-named files they list (`kernel-<board>.cat`, `kittenos-<board>.kitt`, `loader-<board>.cat`, drivers, boot package). The boards are told apart by file name, not by folder.
+- `build-info-<board>.json`: which commit built it (`git`, with `-dirty` when the tree had uncommitted changes), the version, the channel and the time. A person or the status page reads it; a device does not.
+
+Publish a build into a channel (signs with the boot key, asks for its password once):
+
+```
+purrstrap dev ota --channel beta --version 1.3.1 --key signing_keys/new/boot.key --key-id 3 \
+    --kernel-bin <build>/purros.bin --loader-bin <build>/purros.bin --kittenos-bin <build>/purros.bin
+purrstrap dev serve --dir OTA/channels/beta
+```
+
+Versions: stable is `x.y.0`; a beta is `x.y.1` and up (the version stays numeric; the git id is shown next to it, never inside it).

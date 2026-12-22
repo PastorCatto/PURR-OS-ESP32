@@ -28,6 +28,12 @@ int purr_recovery_verify(const char *base, char *msg, size_t cap);
 /* 1 if the bootloader's secure state says developer mode is on. */
 int purr_recovery_dev_mode(void);
 
+/* The beta channel (OTA/channels/beta in the repository). Allowed only while developer mode is on and a beta address is set; a hardened device (no developer
+ * mode) is never offered it. Active when it is allowed AND the owner switched to it ("update.beta" in the settings). Whatever is saved, with developer mode off
+ * the stable address is used. A dev server, when one is chosen, overrides both. */
+int purr_recovery_beta_allowed(void);
+int purr_recovery_beta_active(void);
+
 /* 1 if the source in use is a relay (a computer running broken-kitten-recovery, discovered with an id starting "relay-"). */
 int purr_recovery_source_is_relay(void);
 

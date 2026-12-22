@@ -39,6 +39,7 @@
 #include "lvgl.h"
 
 #include "commands.h"
+#include "purr_build_id.h"
 #include "login.h"
 #include "purr_resetnote_os.h"
 #include "purr_ui_assets.h"
@@ -2148,6 +2149,17 @@ static void upd_default_cb(lv_event_t *e)
     say("Updates come from the default address again. Restart this page to see it.", 1);
 }
 
+static void upd_channel_cb(lv_event_t *e)
+{
+    (void)e;
+    int beta = !purr_recovery_beta_active();
+    if (beta && !purr_recovery_beta_allowed()) {
+        return;                                          /* developer mode went off: nothing to switch to */
+    }
+    purr_settings_kv_set("update.beta", beta ? "1" : "0");
+    say(beta ? "Updates come from the beta channel now. Restart this page to see it." : "Updates come from the stable channel again. Restart this page to see it.", 1);
+}
+
 static void about_system_section(void)
 {
     char kv[16], ov[16], buf[96];
@@ -2156,6 +2168,16 @@ static void about_system_section(void)
     cm_title(s_body, "System update");
     snprintf(buf, sizeof(buf), PURR_BRAND_PRODUCT " %s, " PURR_BRAND_RECOVERY " %s", kv, ov);
     cm_text(s_body, buf);
+    if (purr_build_id()[0] != '\0') {                    /* a beta build: the commit it came from (the signed version above stays numeric) */
+        snprintf(buf, sizeof(buf), "Beta build, commit %s", purr_build_id());
+        cm_dim(s_body, buf);
+    }
+    if (purr_recovery_beta_allowed()) {                  /* the beta channel exists only with developer mode on */
+        snprintf(buf, sizeof(buf), "Channel: %s", purr_recovery_beta_active() ? "beta" : "stable");
+        cm_dim(s_body, buf);
+        lv_obj_t *cb = cm_button(s_body, purr_recovery_beta_active() ? "Switch to the stable channel" : "Switch to the beta channel", upd_channel_cb, NULL);
+        lv_obj_set_width(cb, LV_PCT(100));
+    }
     {
         char scheme[8], host[96], path[96];
         uint16_t port;

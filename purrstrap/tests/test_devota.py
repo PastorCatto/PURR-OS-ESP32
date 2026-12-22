@@ -126,3 +126,51 @@ class Status(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Channels(Ota):
+    """OTA/channels/stable and beta: where the files live in the repository, and what a channel folder records."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake_root = os.path.join(self.tmp, "root")
+        os.makedirs(self.fake_root)
+        self._root, self._git = dev.repo_root, dev.git_id
+        dev.repo_root = lambda: self.fake_root          # a channel folder is made under a throwaway repo root, never the real one
+        dev.git_id = lambda: "a1b2c3d4"
+
+    def tearDown(self):
+        dev.repo_root, dev.git_id = self._root, self._git
+        super().tearDown()
+
+    def test_a_channel_publishes_into_its_folder(self):
+        rc, out = self.run_ota(channel="beta", version="1.3.1", dir=os.path.join(self.tmp, "ignored"))
+        self.assertEqual(rc, 0, out)
+        folder = os.path.join(self.fake_root, "OTA", "channels", "beta")
+        self.assertTrue(os.path.isfile(os.path.join(folder, "recovery", "recovery.manifest")))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "ignored")))
+        with open(os.path.join(folder, "build-info-tdeck_plus.json")) as fh:
+            info = json.load(fh)
+        self.assertEqual((info["channel"], info["version"], info["git"]), ("beta", "1.3.1", "a1b2c3d4"))
+        self.assertIn("kernel", info["components"])
+        self.assertIn("git a1b2c3d4", out)
+
+    def test_stable_and_beta_stay_apart(self):
+        self.assertEqual(self.run_ota(channel="stable", version="1.3.0")[0], 0)
+        self.assertEqual(self.run_ota(channel="beta", version="1.3.1")[0], 0)
+        for ch, ver in (("stable", "1.3.0"), ("beta", "1.3.1")):
+            with open(os.path.join(self.fake_root, "OTA", "channels", ch, "recovery", "recovery.manifest")) as fh:
+                text = fh.read()
+            self.assertIn(ver, text)
+            self.assertNotIn("1.3.1" if ch == "stable" else "1.3.0", text)
+
+    def test_an_unknown_channel_is_refused(self):
+        rc, out = self.run_ota(channel="nightly")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("channel is one of", out)
+        self.assertFalse(os.path.exists(os.path.join(self.fake_root, "OTA")))
+
+    def test_no_channel_leaves_the_repository_alone(self):
+        self.assertEqual(self.run_ota()[0], 0)
+        self.assertFalse(os.path.exists(os.path.join(self.fake_root, "OTA")))
+        self.assertFalse(any(n.startswith("build-info") for n in os.listdir(self.repo)))

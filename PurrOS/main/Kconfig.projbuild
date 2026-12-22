@@ -1,5 +1,13 @@
 menu "PURR OS profile"
 
+    config PURR_BETA_BUILD
+        bool "Beta build: show the git commit id"
+        default n
+        help
+            A beta build says which commit it came from: the About page shows it next to the version and the boot log prints it. The signed version
+            stays numeric; the id is a separate string, taken from `git` when this is configured (or from the PURR_GIT_ID environment variable when
+            the source is not a git checkout). A stable build shows nothing. Pair it with `purrstrap dev ota --channel beta`.
+
     choice PURR_PROFILE
         prompt "CoreOS profile"
         default PURR_PROFILE_FULL
@@ -37,6 +45,20 @@ menu "PURR OS profile"
             which installs PURR OS. Named images are fetched from the same URL's directory.
             Set this to a real release's manifest before building for a device that needs to
             recover or install over the internet.
+
+    config PURR_RECOVERY_BETA_MANIFEST_URL
+        string "Beta channel: recovery manifest URL"
+        default "https://raw.githubusercontent.com/PastorCatto/PURR-OS-ESP32/PURR2.0/OTA/channels/beta/recovery/recovery.manifest"
+        help
+            The beta channel's recovery manifest: the files kept in the repository under OTA/channels/beta. A device uses it only while developer
+            mode is on AND its owner switched the channel to beta (Settings, About); with developer mode off, or on a hardened device, the stable
+            address above is used whatever was chosen. Empty turns the beta channel off.
+
+    config PURR_MODULE_BETA_INDEX_URL
+        string "Beta channel: module index URL"
+        default "https://raw.githubusercontent.com/PastorCatto/PURR-OS-ESP32/PURR2.0/OTA/channels/beta/recovery/modules.manifest"
+        help
+            The beta channel's module index, used on the same terms as the beta recovery manifest.
 
     config PURR_MODULE_INDEX_URL
         string "Module index URL"

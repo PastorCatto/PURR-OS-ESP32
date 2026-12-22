@@ -8,7 +8,7 @@
 - A device never trusts the download source for integrity: every image is checked against the manifest (size and SHA-256), then verified by signature, written, and read back.
 - In `enforce` a device refuses to move below its **version floor** (in `warn` it only warns). The floor rises on a healthy boot, so a release must be numbered above anything already published.
 - Only the **recovery loader** writes the system. KittenOS stage 2, Settings and `netinstall` ask for it or install the parts the loader leaves.
-- Beta and stable **channels** are designed ([plan3.md](../plan3.md)) and **not built**. A bad release is stopped with `purrstrap dev withdraw`, built for the dev server and the manifest reader.
+- Beta and stable **channels**: the OTA files are kept in the repository under `OTA/channels/stable` and `OTA/channels/beta` and the beta channel is locked behind developer mode (built 2026-12-21, host-tested for the publishing side, compiled but not run on a device); the rest of the design (floor rules, downgrade window, the loader's beta-to-stable staging) is still not built ([plan3.md](../plan3.md)). A bad release is stopped with `purrstrap dev withdraw`, built for the dev server and the manifest reader.
 
 ## What it is for
 
@@ -122,7 +122,15 @@ The recovery addresses used to be constants in every image. Since 1.0.28 a devic
 
 Checked: a host test with files signed by the Python tool; in the emulator the loader followed a signed move and used the stored source after a restart. Not checked: the kernel's update check path and the Settings page in the emulator; nothing on a device.
 
-## Channels (designed, not built)
+## Channels
+
+**Built 2026-12-21 (owner's request), compiled and host-tested but not yet run on a device:**
+
+- **The files.** The signed OTA files are kept in the repository: `OTA/channels/stable/` and `OTA/channels/beta/`, each the folder `purrstrap dev serve --dir` hosts as it is (a `recovery/` folder with the manifests and the hash-named files; the boards are told apart by file name, not by sub-folder), plus `build-info-<board>.json` (version, channel, the git commit id, the time). `purrstrap dev ota --channel beta ...` signs a build and publishes it there; see `OTA/channels/README.md`.
+- **The lock.** The beta channel is used only while developer mode is on: `purr_recovery_beta_allowed()` (`main/purr_recovery_src.c`) needs the bootloader's developer-mode state, so a hardened device (or one with developer mode off) is never offered it, and a saved "beta" choice (`update.beta`) is ignored the moment developer mode goes off. The beta addresses are `PURR_RECOVERY_BETA_MANIFEST_URL` and `PURR_MODULE_BETA_INDEX_URL` (default: the raw files of the `PURR2.0` branch; empty turns the channel off). The switch is on Settings, About, shown only when allowed. A dev server, when one is chosen, overrides both channels.
+- **The git id.** A build configured with `CONFIG_PURR_BETA_BUILD=y` shows the short commit id (with `-dirty` for uncommitted changes) on the About page and in the boot log (`main/purr_build_id.h`; `PURR_GIT_ID` in the environment replaces it for a source copy with no `.git`). The signed version stays numeric. The id is **not** inside the signed image header: the header's name field is compared exactly and its layout is read by the bootloader, so a new field would change the bootloader's parser; the id is in `build-info-<board>.json` next to the files instead.
+
+### Channels, as designed (the parts not built)
 
 The owner decided on 2026-11-01 ([plan3.md](../plan3.md)):
 

@@ -576,11 +576,16 @@ def status(ctx, dir, url="", json=False):
     return 0
 
 
-def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kittenos_bin="", bootpkg="", drivers="", drivers_abi=0, legal="", unsigned=False):
+def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kittenos_bin="", bootpkg="", drivers="", drivers_abi=0, legal="", unsigned=False, channel=""):
     """A build into the folder in one step: wraps the raw binaries the build produced (kernel purros.bin, loader purros.bin, KittenOS purros.bin) as
     PURR images at `version`, signs each with the key (one password prompt, or PURRSTRAP_KEY_PASSWORD), and hosts them with the manifests. A boot
     package and a drivers partition image are already signed by their own tools and go in as they are. Run `dev serve` to hand it to a device."""
     from scripts import coreos, keys as keysmod
+    if channel:
+        if channel not in CHANNELS:
+            ctx.error("channel is one of: %s" % ", ".join(CHANNELS))
+            return 1
+        dir = channel_dir(channel)             # OTA/channels/<channel> in the repository
     if not VERSION_RE.match(version):
         ctx.error("version %r is not like 1.3.0" % version)
         return 1
@@ -630,12 +635,49 @@ def ota(ctx, dir, board, version, key, key_id, kernel_bin="", loader_bin="", kit
     rc = recovery(ctx, dir, board, signed.get("kernel", ""), signed.get("kittenos", ""), signed.get("loader", ""), bootpkg, legal, "",
                   drivers=drivers, drivers_abi=drivers_abi)
     shutil.rmtree(work, ignore_errors=True)
+    if rc == 0 and channel:
+        _write_build_info(dir, channel, version, board, sorted(signed) + (["bootpkg"] if bootpkg else []) + (["drivers"] if drivers else []))
+        ctx.info("    channel %s: %s (git %s)" % (channel, dir, git_id() or "unknown"))
     if rc == 0:
         ctx.info("    next: purrstrap dev serve --dir %s   (the VM reaches it at http://10.0.2.2:%d, a T-Deck on this network finds it by itself)" % (dir, DEFAULT_PORT))
     return rc
 
 
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+
+# The OTA files kept in the repository: OTA/channels/stable and OTA/channels/beta, each a folder `dev serve --dir` hosts as it is (recovery/ inside,
+# the boards told apart by file name). The beta channel is offered by a device only while developer mode is on (PurrOS/main/purr_recovery_src.c).
+CHANNELS = ("stable", "beta")
+
+
+def repo_root():
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def channel_dir(channel):
+    return os.path.join(repo_root(), "OTA", "channels", channel)
+
+
+def git_id():
+    """The short commit id of the source tree, with -dirty when it has uncommitted changes; "" when it is not a git checkout."""
+    import subprocess
+    try:
+        rev = subprocess.run(["git", "-C", repo_root(), "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True, timeout=20)
+        if rev.returncode != 0:
+            return ""
+        dirty = subprocess.run(["git", "-C", repo_root(), "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=30)
+        return rev.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _write_build_info(dir, channel, version, board, components):
+    """What a channel folder holds and which commit built it, next to (not inside) recovery/: a person or the status page reads it, a device does not."""
+    import json
+    info = {"channel": channel, "version": version, "board": board, "git": git_id(), "components": components,
+            "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    path = os.path.join(dir, "build-info-%s.json" % board)
+    _atomic_write(path, (json.dumps(info, indent=2) + "\n").encode())
 
 
 def _tokens_for(version, components):
@@ -965,7 +1007,8 @@ SCRIPT = Script(
                        Param("drivers", "path", default="", help="a drivers partition image (drivers-<board>.bin)"),
                        Param("drivers_abi", "int", default=0, help="the driver bus ABI those drivers need (default: this source tree's)"),
                        Param("legal", "path", default="", help="the legal and credits text file"),
-                       Param("unsigned", "bool", default=False, help="host the images unsigned (a device in enforce mode refuses them)"))),
+                       Param("unsigned", "bool", default=False, help="host the images unsigned (a device in enforce mode refuses them)"),
+                       Param("channel", "str", default="", help="stable or beta: publish into the repository's OTA/channels/<channel> folder (the dir is then ignored)"))),
         Action("status", "Status", status,
                help="what the folder offers, or (with --url) what a running server has been asked for; --json for a program to read",
                params=(Param("dir", "path", default="rel/devrepo", help="the repository folder"),

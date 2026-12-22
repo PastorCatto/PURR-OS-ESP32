@@ -19,6 +19,7 @@
 #include "purr_move.h"
 #include "purr_crypto_mbedtls.h"
 #include "commands.h"
+#include "purr_settings.h"
 
 static const char *TAG = "recsrc";
 
@@ -32,6 +33,16 @@ int purr_recovery_dev_mode(void)
 {
     purr_handoff_t h;
     return purr_kernel_handoff(&h) == 0 && (h.secure_state & PURR_SECST_DEV) != 0;
+}
+
+int purr_recovery_beta_allowed(void)
+{
+    return CONFIG_PURR_RECOVERY_BETA_MANIFEST_URL[0] != '\0' && CONFIG_PURR_MODULE_BETA_INDEX_URL[0] != '\0' && purr_recovery_dev_mode();
+}
+
+int purr_recovery_beta_active(void)
+{
+    return purr_recovery_beta_allowed() && purr_settings_kv_int("update.beta", 0) == 1;
 }
 
 int purr_recovery_source_is_relay(void) { return s_relay && s_base[0] != '\0'; }
@@ -74,12 +85,18 @@ static void load_once(void)
 const char *purr_recovery_official_manifest_url(void)
 {
     load_once();
+    if (purr_recovery_beta_active()) {
+        return CONFIG_PURR_RECOVERY_BETA_MANIFEST_URL;       /* the beta channel: developer mode only, checked on every call */
+    }
     return s_off_rec[0] ? s_off_rec : CONFIG_PURR_RECOVERY_MANIFEST_URL;
 }
 
 const char *purr_recovery_official_modules_url(void)
 {
     load_once();
+    if (purr_recovery_beta_active()) {
+        return CONFIG_PURR_MODULE_BETA_INDEX_URL;
+    }
     return s_off_mod[0] ? s_off_mod : CONFIG_PURR_MODULE_INDEX_URL;
 }
 

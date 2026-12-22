@@ -83,6 +83,19 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
 endif()
 
 idf_component_register(SRCS ${main_srcs} REQUIRES ${main_reqs})
+# The git id of a beta build (Kconfig PURR_BETA_BUILD): the short commit id, with -dirty for uncommitted changes. PURR_GIT_ID in the environment wins (a source
+# copy with no .git); with neither it stays empty and the build says "unknown".
+if(CONFIG_PURR_BETA_BUILD)
+    set(purr_git_id "$ENV{PURR_GIT_ID}")
+    if("${purr_git_id}" STREQUAL "")
+        execute_process(COMMAND git rev-parse --short=8 HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR} OUTPUT_VARIABLE purr_git_id OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        execute_process(COMMAND git status --porcelain --untracked-files=no WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR} OUTPUT_VARIABLE purr_git_dirty OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(NOT "${purr_git_id}" STREQUAL "" AND NOT "${purr_git_dirty}" STREQUAL "")
+            set(purr_git_id "${purr_git_id}-dirty")
+        endif()
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PURR_GIT_ID="${purr_git_id}")
+endif()
 # Size optimisation (-Os) makes GCC's flow analysis see every snprintf of a long string into a short field as a possible truncation. In this code a truncating snprintf is the
 # intended behaviour (names, paths and labels are cut to their field), so the warning stays but is not an error (plan1.md D25). New code should still prefer "%.*s".
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-error=format-truncation)
