@@ -156,6 +156,14 @@ menu "PURR OS user interface"
             The loader shows the MS-DOS-style text screens (purr_bk) over the same restore jobs, with no LVGL. Off keeps the wizard. The SD card restore and
             Harden are not available yet in the loader (the screens say so).
 
+    config PURR_TUI_FINISHING
+        bool "The second stage (\"Just a few more minutes\") in the loader's text-UI look"
+        depends on PURR_BOARD_COLOR_LCD
+        default y
+        help
+            After an install or an update the system finishes installing itself behind one text-UI dialog with a progress bar, like Broken Kitty (purr_finish), instead of
+            an LVGL page. When the install fails or needs a network the setup wizard's own page takes over (it has the Wi-Fi detour and Retry). Off keeps the LVGL page.
+
     config PURR_UI_DEFAULT_MODE
         string "Shell planted in /ui/mode.conf on first boot"
         default "android"

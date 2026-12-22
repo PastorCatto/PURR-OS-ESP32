@@ -9,6 +9,8 @@
 #include "purr_tui_font.h"
 #include "purr_tui_render.h"
 #include "purr_tui_ui.h"
+#include "purr_bk.h"
+#include "purr_finish.h"
 
 typedef struct {
     uint8_t desk, bar, dlg, dlg_title, hot, warn, key, keyhot, bar_ok;
@@ -364,31 +366,25 @@ static void v2_loader_relax(purr_tui_t *t, const style_t *st, int signed_in)
     keys4(t, st, "Select", "Back");
 }
 
-/* Second stage (after an install or an update): the loader's look, one progress bar, what it is doing now. The wizard after it stays in the shell's own look. */
+/* Second stage: the real purr_finish screen (the loader's look), driven by a fake poll. */
+static int fin_pct, fin_fail;
+static const char *fin_msg;
+static int fin_poll(void *ctx, char *msg, size_t cap)
+{
+    (void)ctx;
+    snprintf(msg, cap, "%s", fin_msg);
+    return fin_fail ? -2 : fin_pct * 10;
+}
 static void v2_finish(purr_tui_t *t, const style_t *st, const char *what, int pct, int failed)
 {
-    frame(t, st, "PURR OS");
-    purr_tui_rect_t d = {2, 2, t->cols - 4, 11};
-    purr_tui_dialog(t, d, "Just a few more minutes", st->dlg, st->dlg_title);
-    if (failed) {
-        purr_tui_text(t, d.x + 2, d.y + 2, "The install did not finish.", st->warn);
-        purr_tui_text(t, d.x + 2, d.y + 3, "No network. Get online and try", st->dlg);
-        purr_tui_text(t, d.x + 2, d.y + 4, "again.", st->dlg);
-        purr_tui_hbar(t, d.x + 2, d.y + 6, d.w - 10, pct, 100, st->warn);
-        const char *k[2] = {"W", "R"}, *l[2] = {"Wi-Fi", "Retry"};
-        purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 2);
-        return;
-    }
-    purr_tui_text(t, d.x + 2, d.y + 2, what, st->dlg);
-    purr_tui_text(t, d.x + 2, d.y + 3, "Your files are safe.", st->dlg);
-    purr_tui_hbar(t, d.x + 2, d.y + 5, d.w - 10, pct, 100, st->dlg_title);
-    char n[8];
-    snprintf(n, sizeof(n), "%3d%%", pct);
-    purr_tui_text(t, d.x + d.w - 7, d.y + 5, n, st->dlg_title);
-    purr_tui_text(t, d.x + 2, d.y + 7, "PURR OS starts by itself.", st->dlg);
-    purr_tui_text(t, d.x + 2, d.y + 8, "Keep it charged or plugged in.", st->warn);
-    const char *k[1] = {"F2"}, *l[1] = {"Show log"};
-    purr_tui_keybar(t, t->rows - 1, st->key, st->keyhot, k, l, 1);
+    (void)st;
+    purr_finish_t f;
+    fin_pct = pct;
+    fin_fail = failed;
+    fin_msg = failed ? "No network." : what;
+    purr_finish_init(&f, &purr_bk_style_dos, fin_poll, NULL, 0);
+    purr_finish_tick(&f, 300);
+    purr_finish_draw(&f, t);
 }
 
 static int write_ppm(const char *dir, const char *name, const purr_tui_t *t, const purr_tui_font_t *f, const purr_tui_theme_t *th)

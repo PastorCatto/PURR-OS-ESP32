@@ -48,7 +48,7 @@ def main(argv):
     exe = os.path.join(outdir, "tui_preview")
     cmd = ["gcc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-I", os.path.join(CORE, "include"),
            os.path.join(ROOT, "tools", "tui", "tui_preview.c"), os.path.join(CORE, "src", "purr_tui.c"),
-           os.path.join(CORE, "src", "purr_tui_font.c"), os.path.join(CORE, "src", "purr_tui_render.c"), os.path.join(CORE, "src", "purr_tui_ui.c"), "-o", exe]
+           os.path.join(CORE, "src", "purr_tui_font.c"), os.path.join(CORE, "src", "purr_tui_render.c"), os.path.join(CORE, "src", "purr_tui_ui.c"), os.path.join(CORE, "src", "purr_bk.c"), os.path.join(CORE, "src", "purr_finish.c"), "-o", exe]
     subprocess.run(cmd, check=True)
     subprocess.run([exe, outdir], check=True)
     names = sorted(f[:-4] for f in os.listdir(outdir) if f.endswith(".ppm"))
