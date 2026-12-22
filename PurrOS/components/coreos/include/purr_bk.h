@@ -65,12 +65,15 @@ typedef struct {
     int (*dev_allowed)(void *ctx);                              /* 1: offer "Use a dev server" */
     int (*server_results)(void *ctx, purr_bk_server_t *out, int max);   /* after a DEVSCAN job */
     int (*use_server)(void *ctx, int idx);                      /* remember result idx as the restore source; 0 = ok */
-    /* A failed check (the boot package sent the device here because the system did not verify): 1 opens the check page first. NULL = never. */
+    /* 1 when the system did not pass its security check (the home page then offers Weaken security, if relax allows). NULL = never. */
     int (*check_failed)(void *ctx);
+    /* Weaken security (turn developer mode on, which lowers enforce to warn). relax(ctx, 0): 1 if this device may be weakened (not hardened). relax(ctx, 1): do it,
+     * 0 = done, -2 = the device is hardened, other = could not write. NULL = the option is not offered. */
+    int (*relax)(void *ctx, int do_it);
 } purr_bk_ops_t;
 
 typedef enum {
-    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR, PURR_BK_SERVERS, PURR_BK_CHECK
+    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR, PURR_BK_SERVERS, PURR_BK_WEAKEN
 } purr_bk_screen_t;
 
 /* The attributes the screens use (themes give the colours; see purr_tui.h for PURR_TUI_ATTR). */

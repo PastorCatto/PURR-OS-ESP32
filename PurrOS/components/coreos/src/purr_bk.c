@@ -25,6 +25,7 @@ static const char *const k_home_small[5] = {"Wi-Fi restore", "SD card restore", 
 #define HOME_HARDEN 2
 #define HOME_KITTEN 3
 #define HOME_REBOOT 4
+#define HOME_WEAKEN 6                                            /* only when the system failed its check and the device is not hardened */
 #define HOME_DEV 5                                               /* not in the fixed rows: added only when the system allows a dev server */
 
 static const char *const k_dev_item[2] = {"Use a dev server", "Dev server"};
@@ -168,12 +169,12 @@ static void open_wifi_scan(purr_bk_t *bk)
     }
 }
 
-/* The check page: the system did not pass its security check. Restore is the way out; the other button opens the normal home page. */
-static void open_check(purr_bk_t *bk)
+static void open_weaken(purr_bk_t *bk)
 {
-    static const char *const b[2] = {"Restore", "More"};
+    static const char *const b[2] = {"Weaken", "Cancel"};
     purr_tui_buttons_init(&bk->btn, b, 2);
-    bk->screen = PURR_BK_CHECK;
+    bk->btn.focus = 1;                                  /* Cancel is the default: Enter alone never weakens */
+    bk->screen = PURR_BK_WEAKEN;
 }
 
 static void home_choose(purr_bk_t *bk, int i)
@@ -192,6 +193,9 @@ static void home_choose(purr_bk_t *bk, int i)
         break;
     case HOME_HARDEN:
         open_harden(bk);
+        break;
+    case HOME_WEAKEN:
+        open_weaken(bk);
         break;
     case HOME_KITTEN:
         bk->ops->start_kitten(bk->ctx);
@@ -224,10 +228,15 @@ void purr_bk_init(purr_bk_t *bk, const purr_bk_ops_t *ops, void *ctx, const purr
     bk->small = small;
     const char *const *src = small ? k_home_small : (ops->wired(ctx) ? k_home_wired : k_home_full);
     int dev = ops->dev_allowed != NULL && ops->dev_allowed(ctx);
+    int weaken = ops->check_failed != NULL && ops->check_failed(ctx) && ops->relax != NULL && ops->relax(ctx, 0) == 1;
     for (int i = 0; i < 5; i++) {
         if (i == HOME_HARDEN && dev) {                    /* the dev server sits above Harden */
             bk->home_id[bk->n_home] = HOME_DEV;
             bk->home_item[bk->n_home++] = k_dev_item[small ? 1 : 0];
+        }
+        if (i == HOME_HARDEN && weaken) {                  /* Weaken security sits above Harden too */
+            bk->home_id[bk->n_home] = HOME_WEAKEN;
+            bk->home_item[bk->n_home++] = small ? "Weaken" : "Weaken security";
         }
         bk->home_id[bk->n_home] = i;
         bk->home_item[bk->n_home++] = src[i];
@@ -236,9 +245,6 @@ void purr_bk_init(purr_bk_t *bk, const purr_bk_ops_t *ops, void *ctx, const purr
     purr_tui_field_init(&bk->pass, bk->pass_buf, sizeof(bk->pass_buf), 1);
     purr_tui_field_init(&bk->confirm, bk->confirm_buf, sizeof(bk->confirm_buf), 0);
     bk->screen = PURR_BK_HOME;
-    if (ops->check_failed != NULL && ops->check_failed(ctx)) {
-        open_check(bk);
-    }
 }
 
 /* ---- events ---- */
@@ -376,14 +382,22 @@ void purr_bk_event(purr_bk_t *bk, const purr_tui_event_t *ev)
     case PURR_BK_HARDEN:
         event_harden(bk, ev);
         break;
-    case PURR_BK_CHECK:
+    case PURR_BK_WEAKEN:
         if (is_key(ev, PURR_TUI_K_ESC)) {
             go_home(bk);
         } else if (purr_tui_buttons_event(&bk->btn, btn_x(bk), btn_y(bk) - 1, ev) == PURR_TUI_ACT_ACTIVATED) {
-            if (bk->btn.focus == 0) {
-                home_choose(bk, HOME_WIFI);
-            } else {
+            if (bk->btn.focus == 1) {
                 go_home(bk);
+            } else {
+                int r = bk->ops->relax != NULL ? bk->ops->relax(bk->ctx, 1) : -1;
+                if (r == 0) {
+                    bk->result_restart = 1;
+                    bk->reboot_wait_ms = 3000;
+                    set_msg(bk, "Security weakened. Restarting...");
+                    bk->screen = PURR_BK_DONE;
+                } else {
+                    fail(bk, "Could not weaken", r == -2 ? "This device is hardened." : "Could not write the setting.");
+                }
             }
         }
         break;
@@ -692,11 +706,11 @@ void purr_bk_draw(const purr_bk_t *bk, purr_tui_t *t)
         keys(bk, t, "Select", "Back");
         break;
     }
-    case PURR_BK_CHECK:
-        purr_tui_dialog(t, d, "Checks failed", st->dlg, st->dlg_title);
-        purr_tui_text(t, x, d.y + 1, bk->small ? "Won't start." : "This system is failing to boot.", st->warn);
-        purr_tui_text(t, x, d.y + 3, bk->small ? "It did not pass" : "It did not pass its security", st->dlg);
-        purr_tui_text(t, x, d.y + 4, bk->small ? "its check." : "check. Restore it to carry on.", st->dlg);
+    case PURR_BK_WEAKEN:
+        purr_tui_dialog(t, d, "Weaken security?", st->dlg, st->dlg_title);
+        purr_tui_text(t, x, d.y + 1, bk->small ? "Checks go down." : "The security checks go down so", st->warn);
+        purr_tui_text(t, x, d.y + 2, bk->small ? "Risky." : "the system can start. It leaves", st->warn);
+        purr_tui_text(t, x, d.y + 3, bk->small ? "Update soon." : "you open to risks: update soon.", st->warn);
         purr_tui_buttons_draw(t, &bk->btn, btn_x(bk), btn_y(bk) - 1, look);
         keys(bk, t, "Select", "Back");
         break;

@@ -1308,9 +1308,23 @@ static const char *bk_reason(void *c)
     if (r == 0) {
         return NULL;
     }
+    if ((r & (PURR_RR_UNSIGNED | PURR_RR_ALTERED | PURR_RR_DAMAGED | PURR_RR_ROLLBACK)) != 0) {
+        return "Check failed.";
+    }
     snprintf(text, sizeof(text), "Recovery needed (code %04X)", (unsigned)r);
     return text;
 }
+/* Weaken security: developer mode on (an unsigned flag the OS may set; enforce drops to warn, so a system below the version floor starts with a warning). A hardened
+ * device (DEV_LOCKED, signed) refuses: the signed lock wins. */
+static int bk_relax(void *c, int do_it)
+{
+    (void)c;
+    if (!do_it) {
+        return purr_secure_dev_locked() ? 0 : 1;
+    }
+    return purr_secure_set_dev(1);
+}
+
 /* The boot package sent the device here because the system did not verify (unsigned, altered, damaged or too old), not because it merely failed to start. */
 static int bk_check_failed(void *c)
 {
@@ -1379,7 +1393,7 @@ static int bk_use_server(void *c, int idx)
 }
 
 static const purr_bk_ops_t k_bk_ops = {bk_reason, bk_wired, bk_sd, bk_lock, bk_scan_results, bk_job_start, bk_job_poll, bk_kitten, bk_reboot,
-                                       bk_dev_allowed, bk_server_results, bk_use_server, bk_check_failed};
+                                       bk_dev_allowed, bk_server_results, bk_use_server, bk_check_failed, bk_relax};
 static purr_bk_t s_bk;
 
 static void bk_draw(void *c, purr_tui_t *t) { purr_bk_draw(c, t); }
