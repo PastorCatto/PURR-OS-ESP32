@@ -15,9 +15,9 @@ Inside a channel folder:
 Publish a build into a channel (signs with the boot key, asks for its password once):
 
 ```
-purrstrap dev ota --channel beta --version 1.3.1 --key signing_keys/new/boot.key --key-id 3 \
+purrstrap dev ota --channel beta --version 1.3.0 --key signing_keys/new/boot.key --key-id 3 \
     --kernel-bin <build>/purros.bin --loader-bin <build>/purros.bin --kittenos-bin <build>/purros.bin
 purrstrap dev serve --dir OTA/channels/beta
 ```
 
-Versions: stable is `x.y.0`; a beta is `x.y.1` and up (the version stays numeric; the git id is shown next to it, never inside it).
+Versions: the version stays numeric and is not bumped for the channel. 1.3 is not out yet, so nothing is published to either channel until it is; after that the beta channel opens to developer-mode testers. The git id is shown next to the version, never inside it.
