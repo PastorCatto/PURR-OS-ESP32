@@ -89,6 +89,7 @@ typedef enum {
     PAGE_DEVELOPER,
     PAGE_ABOUT,
     PAGE_PURR,                          /* the 4.4-style shell's own page: PURR tweaks (navigation bar, scale, status bar) */
+    PAGE_SHELLS,                        /* the 4.4-style shell: Personalization > Shells and themes (the Interface choice) */
     PAGE_GROUP_DISPLAY,                 /* the Android layout: Sound & display, over Display and Appearance */
     PAGE_GROUP_APPS,                    /* the Android layout: Applications, over Manage applications and Development */
 } page_t;
@@ -536,36 +537,13 @@ static void timeout_cb(lv_event_t *e)
 
 static void remote_display_cb(lv_event_t *e);
 
-static void page_system(void)
+/* The Interface choice: the built-in shell, every installed shell, Navigation. On the 4.4-style shell it is its own page (Personalization > Shells and themes). */
+static void interface_block(void)
 {
-    cm_title(s_body, "Display");
-    cm_text(s_body, "Brightness");
-    lv_obj_t *sl = cm_slider(s_body, w10m_get_brightness(), 1, 255, LV_EVENT_VALUE_CHANGED, brightness_cb);
-    lv_obj_add_event_cb(sl, brightness_released_cb, LV_EVENT_RELEASED, NULL);
-    cm_space(s_body, 4);
-    cm_text(s_body, "Screen off after");
-    {
-        char cur[12] = "60";
-        const purr_setting_t *ts = purr_settings_find("power.screen_timeout");
-        if (ts != NULL) {
-            ts->get(cur, sizeof(cur));
-        }
-        int want = strcmp(cur, "never") == 0 ? 0 : atoi(cur), sel = 1;
-        for (int i = 0; i < (int)(sizeof(k_timeouts) / sizeof(k_timeouts[0])); i++) {
-            if (k_timeouts[i] == want) {
-                sel = i;
-            }
-        }
-        cm_dropdown(s_body, "15 seconds\n30 seconds\n1 minute\n2 minutes\n5 minutes\nNever", sel, 150, timeout_cb);
-    }
-    cm_space(s_body, 4);
-    cm_text(s_body, "Rotation");
-    cm_dropdown(s_body, "0\xC2\xB0\n90\xC2\xB0\n180\xC2\xB0\n270\xC2\xB0", purr_lvgl_get_rotation() / 90, 120, rotation_cb);
-
-    cm_space(s_body, 6);
     cm_title(s_body, "Interface");
     s_shell_n = purr_shell_list(s_shells, SHELL_MAX);
-    char names[SHELL_MAX * 64 + 80] = "Android 2.2 (built in)";
+    char names[SHELL_MAX * 64 + 80];
+    snprintf(names, sizeof(names), "%s", purr_theme_holo() ? "Holo (built in)" : "Android 2.2 (built in)");
     for (int i = 0; i < s_shell_n; i++) {
         size_t n = strlen(names);
         snprintf(names + n, sizeof(names) - n, "\n%s%s", s_shells[i].name,
@@ -592,6 +570,38 @@ static void page_system(void)
     if (!acting_admin()) {
         lv_obj_add_state(dd, LV_STATE_DISABLED);
         cm_dim(s_body, "Only an administrator can change this.");
+    }
+}
+
+static void page_system(void)
+{
+    cm_title(s_body, "Display");
+    cm_text(s_body, "Brightness");
+    lv_obj_t *sl = cm_slider(s_body, w10m_get_brightness(), 1, 255, LV_EVENT_VALUE_CHANGED, brightness_cb);
+    lv_obj_add_event_cb(sl, brightness_released_cb, LV_EVENT_RELEASED, NULL);
+    cm_space(s_body, 4);
+    cm_text(s_body, "Screen off after");
+    {
+        char cur[12] = "60";
+        const purr_setting_t *ts = purr_settings_find("power.screen_timeout");
+        if (ts != NULL) {
+            ts->get(cur, sizeof(cur));
+        }
+        int want = strcmp(cur, "never") == 0 ? 0 : atoi(cur), sel = 1;
+        for (int i = 0; i < (int)(sizeof(k_timeouts) / sizeof(k_timeouts[0])); i++) {
+            if (k_timeouts[i] == want) {
+                sel = i;
+            }
+        }
+        cm_dropdown(s_body, "15 seconds\n30 seconds\n1 minute\n2 minutes\n5 minutes\nNever", sel, 150, timeout_cb);
+    }
+    cm_space(s_body, 4);
+    cm_text(s_body, "Rotation");
+    cm_dropdown(s_body, "0\xC2\xB0\n90\xC2\xB0\n180\xC2\xB0\n270\xC2\xB0", purr_lvgl_get_rotation() / 90, 120, rotation_cb);
+
+    if (!purr_theme_holo()) {
+        cm_space(s_body, 6);
+        interface_block();
     }
 
     cm_space(s_body, 6);
@@ -2435,6 +2445,13 @@ static void group_row_cb(lv_event_t *e)
 }
 
 /* The two list pages of the Android layout: rows that open the pages the Windows layout reaches from the main list. */
+static void page_shells(void)
+{
+    interface_block();
+    cm_space(s_body, 6);
+    cm_dim(s_body, "The look is part of the shell. More looks (Froyo, iPod, Type) come as installed shells; installed themes will be listed here.");
+}
+
 static void page_group(page_t group)
 {
     if (group == PAGE_GROUP_DISPLAY) {
@@ -2442,6 +2459,7 @@ static void page_group(page_t group)
         cm_row(s_body, "Appearance", "Colours, background and wallpaper", 1, group_row_cb, (void *)(intptr_t)PAGE_PERSONAL);
         if (purr_theme_holo()) {                        /* the 4.4-style shell's own controls live here, not in a group of their own */
             cm_row(s_body, "Layout", "Navigation bar, scale, home screen, status bar", 1, group_row_cb, (void *)(intptr_t)PAGE_PURR);
+            cm_row(s_body, "Shells and themes", "The look, installed shells", 1, group_row_cb, (void *)(intptr_t)PAGE_SHELLS);
         }
     } else {
         cm_row(s_body, "Manage applications", "Installed apps, install", 1, group_row_cb, (void *)(intptr_t)PAGE_APPS);
@@ -2461,6 +2479,7 @@ static const char *page_title(page_t p)
         case PAGE_TIME:          return "Date and time";
         case PAGE_ABOUT:         return "About";
         case PAGE_PURR:          return "Layout";
+        case PAGE_SHELLS:        return "Shells and themes";
         default:                 break;
         }
     }
@@ -2503,7 +2522,7 @@ static const char *page_title(page_t p)
 static page_t page_parent(page_t p)
 {
     if (purr_theme_skin() == PURR_SKIN_ANDROID) {
-        if (p == PAGE_SYSTEM || p == PAGE_PERSONAL || (p == PAGE_PURR && purr_theme_holo())) {
+        if (p == PAGE_SYSTEM || p == PAGE_PERSONAL || ((p == PAGE_PURR || p == PAGE_SHELLS) && purr_theme_holo())) {
             return PAGE_GROUP_DISPLAY;
         }
         if (p == PAGE_APPS || p == PAGE_DEVELOPER) {
@@ -2560,6 +2579,7 @@ static void show_page(page_t page)
     case PAGE_DEVELOPER: page_developer(); break;
     case PAGE_ABOUT:     page_about(); break;
     case PAGE_PURR:      page_purr(); break;
+    case PAGE_SHELLS:    page_shells(); break;
     case PAGE_GROUP_DISPLAY:
     case PAGE_GROUP_APPS: page_group(page); break;
     default:             page_main(); break;
@@ -2624,7 +2644,7 @@ static int page_of(const char *id, page_t *out)
     static const struct { const char *id; page_t page; } k[] = {
         {"wifi", PAGE_NETWORK}, {"network", PAGE_NETWORK}, {"display", PAGE_SYSTEM}, {"system", PAGE_SYSTEM}, {"devices", PAGE_DEVICES}, {"hardware", PAGE_DEVICES},
         {"battery", PAGE_DEVICES}, {"colours", PAGE_PERSONAL}, {"colors", PAGE_PERSONAL}, {"personalization", PAGE_PERSONAL}, {"apps", PAGE_APPS}, {"accounts", PAGE_ACCOUNTS},
-        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
+        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"shells", PAGE_SHELLS}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
     };
     for (size_t i = 0; id != NULL && i < sizeof(k) / sizeof(k[0]); i++) {
         if (strcmp(k[i].id, id) == 0) {
