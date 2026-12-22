@@ -623,7 +623,12 @@ static int fetch_and_install_module(const char *name, const char *label, uint8_t
     }
     char url[256];
     resolve_url(purr_recovery_manifest_url(), entry->file, url, sizeof(url));
-    status_step(purr_recovery_source_name() != NULL ? "Downloading " PURR_BRAND_PRODUCT " from your dev server" : "Downloading " PURR_BRAND_PRODUCT);
+    {   /* what is being fetched, by name: the kernel is PURR OS; the boot package is the boot screens, not PURR OS */
+        const char *what = strcmp(name, "bootpkg") == 0 ? "the boot screens" : PURR_BRAND_PRODUCT;
+        char line[64];
+        snprintf(line, sizeof(line), purr_recovery_source_name() != NULL ? "Downloading %s from your dev server" : "Downloading %s", what);
+        status_step(line);
+    }
 
     uint8_t *image = NULL;
     size_t image_len = 0;
@@ -895,7 +900,7 @@ static int restore_components(int include_kernel)
             failures++;
         } else {
             resolve_url(purr_recovery_manifest_url(), entry->file, url, sizeof(url));
-            status_step(purr_recovery_source_name() != NULL ? "Downloading " PURR_BRAND_PRODUCT " from your dev server" : "Downloading " PURR_BRAND_PRODUCT);
+            status_step(purr_recovery_source_name() != NULL ? "Downloading " PURR_BRAND_RECOVERY " from your dev server" : "Downloading " PURR_BRAND_RECOVERY);   /* this is KittenOS */
             esp_err_t fe = purr_fetch_alloc_checked(url, &image, &image_len, MAX_IMAGE_SIZE, entry->size, entry->sha256);
             if (fe != ESP_OK) {
                 status(fe == ESP_ERR_INVALID_SIZE || fe == ESP_ERR_INVALID_CRC ? "The download didn't match what the server promised." : "The download didn't finish.");

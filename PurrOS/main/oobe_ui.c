@@ -31,6 +31,10 @@ typedef struct {
 static void *build_cb(void *arg)
 {
     start_t *s = arg;
+#if CONFIG_PURR_SHELL_HOLO
+    purr_theme_set_skin(PURR_SKIN_ANDROID);         /* the built-in shell is the 4.4 (Holo) one: the wizard wears the same look, not the Froyo default (owner, 2026-12-21) */
+    purr_theme_set_holo_look(1);
+#endif
     purr_theme_init();                              /* the same theme as the shell and Settings */
     purr_oobe_start(s->part, s->ops, s->start_page);
 #if CONFIG_PURR_BOARD_PLAYTIME
