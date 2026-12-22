@@ -1291,6 +1291,7 @@ static int bk_job_start(void *c, purr_bk_job_t kind, const char *a, const char *
     case PURR_BK_JOB_SCAN: return op_job_start(PURR_OOBE_JOB_SCAN, a, b);
     case PURR_BK_JOB_CONNECT: return op_job_start(PURR_OOBE_JOB_CONNECT, a, b);
     case PURR_BK_JOB_RESTORE_NET: return op_job_start(PURR_OOBE_JOB_RESTORE, a, b);
+    case PURR_BK_JOB_DEVSCAN: return op_job_start(PURR_OOBE_JOB_DEVSCAN, a, b);
     default: return -1;
     }
 }
@@ -1308,7 +1309,30 @@ static void bk_kitten(void *c)
 }
 static void bk_reboot(void *c) { (void)c; op_finish(); }
 
-static const purr_bk_ops_t k_bk_ops = {bk_reason, bk_wired, bk_sd, bk_lock, bk_scan_results, bk_job_start, bk_job_poll, bk_kitten, bk_reboot};
+/* The dev server page: only with developer mode and the dev-recovery flag (purr_recovery_dev_allowed), so a hardened device never offers it. */
+static int bk_dev_allowed(void *c) { (void)c; return op_dev_recovery(); }
+static int bk_server_results(void *c, purr_bk_server_t *out, int max)
+{
+    (void)c;
+    int n = s_nsrv < max ? s_nsrv : max;
+    for (int i = 0; i < n; i++) {
+        snprintf(out[i].name, sizeof(out[i].name), "%s", s_servers[i].name);
+        snprintf(out[i].base, sizeof(out[i].base), "%s", s_servers[i].base);
+    }
+    return n;
+}
+static int bk_use_server(void *c, int idx)
+{
+    (void)c;
+    if (!op_dev_recovery() || idx < 0 || idx >= s_nsrv) {
+        return -1;
+    }
+    op_use_server(&s_servers[idx]);                   /* remembered as the restore source (purr_recovery_use) */
+    return 0;
+}
+
+static const purr_bk_ops_t k_bk_ops = {bk_reason, bk_wired, bk_sd, bk_lock, bk_scan_results, bk_job_start, bk_job_poll, bk_kitten, bk_reboot,
+                                       bk_dev_allowed, bk_server_results, bk_use_server};
 static purr_bk_t s_bk;
 
 static void bk_draw(void *c, purr_tui_t *t) { purr_bk_draw(c, t); }

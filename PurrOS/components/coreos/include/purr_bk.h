@@ -21,9 +21,11 @@ extern "C" {
 
 #define PURR_BK_MAX_AP 8
 #define PURR_BK_MAX_IMG 4
+#define PURR_BK_MAX_SRV 4
 
 typedef struct { char ssid[33]; int rssi; int secure; } purr_bk_ap_t;
 typedef struct { char name[16]; char version[12]; } purr_bk_img_t;
+typedef struct { char name[24]; char base[40]; } purr_bk_server_t;      /* a dev server found on the network: its name and where it listens */
 
 typedef struct {
     int found;                          /* a card with a /purr-recovery folder */
@@ -45,7 +47,8 @@ typedef enum {
     PURR_BK_JOB_RESTORE_NET,            /* restore from the release channel (or the dev server) over the network */
     PURR_BK_JOB_RESTORE_SD,             /* restore from the SD card */
     PURR_BK_JOB_LOCK_FETCH,             /* fetch the lock block over the network (the glue connects with the remembered network first) */
-    PURR_BK_JOB_HARDEN                  /* write the checked lock block */
+    PURR_BK_JOB_HARDEN,                 /* write the checked lock block */
+    PURR_BK_JOB_DEVSCAN                 /* listen for dev servers on the network */
 } purr_bk_job_t;
 
 typedef struct {
@@ -58,10 +61,14 @@ typedef struct {
     int (*job_poll)(void *ctx, purr_bk_job_t kind, char *msg, size_t cap, int *per_mille);          /* -1 running, 0 done, 1 failed (msg says why) */
     void (*start_kitten)(void *ctx);
     void (*reboot)(void *ctx);
+    /* The dev server page (developer mode with the dev-recovery flag only). A NULL call means "no dev server". */
+    int (*dev_allowed)(void *ctx);                              /* 1: offer "Use a dev server" */
+    int (*server_results)(void *ctx, purr_bk_server_t *out, int max);   /* after a DEVSCAN job */
+    int (*use_server)(void *ctx, int idx);                      /* remember result idx as the restore source; 0 = ok */
 } purr_bk_ops_t;
 
 typedef enum {
-    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR
+    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR, PURR_BK_SERVERS
 } purr_bk_screen_t;
 
 /* The attributes the screens use (themes give the colours; see purr_tui.h for PURR_TUI_ATTR). */
@@ -81,7 +88,7 @@ typedef struct {
     int cols, rows;                     /* the grid it draws on */
     int small;                          /* the 25 x 25 e-paper layout: shorter labels, two-row items */
     purr_bk_screen_t screen, back;      /* back: where Back goes from the pages below the home screen */
-    purr_tui_menu_t home, wifi;
+    purr_tui_menu_t home, wifi, srv;
     purr_tui_buttons_t btn;
     purr_tui_field_t pass, confirm;
     char pass_buf[64], confirm_buf[16];
@@ -89,7 +96,14 @@ typedef struct {
     int n_ap, chosen;
     char label[PURR_BK_MAX_AP][40];     /* the Wi-Fi list rows */
     const char *item[PURR_BK_MAX_AP];
-    const char *home_item[5];
+    const char *home_item[6];
+    int home_id[6];                     /* which action each home row is (HOME_* in purr_bk.c) */
+    int n_home;
+    purr_bk_server_t server[PURR_BK_MAX_SRV];
+    int n_srv;
+    char srv_label[PURR_BK_MAX_SRV][40];
+    const char *srv_item[PURR_BK_MAX_SRV];
+    int dev_net;                        /* the connect was for the dev server scan */
     int hfocus;                         /* the harden page: 0 the confirmation field, 1 the buttons */
     char note[48];                      /* a one-line hint on the current page */
     purr_bk_sd_t sd;

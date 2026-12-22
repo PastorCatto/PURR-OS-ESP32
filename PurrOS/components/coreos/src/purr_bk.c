@@ -25,6 +25,9 @@ static const char *const k_home_small[5] = {"Wi-Fi restore", "SD card restore", 
 #define HOME_HARDEN 2
 #define HOME_KITTEN 3
 #define HOME_REBOOT 4
+#define HOME_DEV 5                                               /* not in the fixed rows: added only when the system allows a dev server */
+
+static const char *const k_dev_item[2] = {"Use a dev server", "Dev server"};
 
 /* ---- geometry: the same for drawing and for events ---- */
 
@@ -43,7 +46,7 @@ static purr_tui_look_t look_of(const purr_bk_t *bk)
 static purr_tui_rect_t home_rect(const purr_bk_t *bk)
 {
     purr_tui_rect_t d = dlg_rect(bk);
-    return (purr_tui_rect_t){d.x + 1, d.y + 4, d.w - 2, bk->small ? 10 : 5};
+    return (purr_tui_rect_t){d.x + 1, d.y + 4, d.w - 2, bk->small ? 12 : 6};
 }
 
 static purr_tui_rect_t list_rect(const purr_bk_t *bk)
@@ -77,6 +80,7 @@ static void go_home(purr_bk_t *bk)
     bk->job_running = 0;
     bk->after_connect = 0;
     bk->lock_net = 0;
+    bk->dev_net = 0;
     bk->note[0] = '\0';
 }
 
@@ -187,6 +191,15 @@ static void home_choose(purr_bk_t *bk, int i)
     case HOME_REBOOT:
         bk->ops->reboot(bk->ctx);
         break;
+    case HOME_DEV:
+        if (bk->ops->wired(bk->ctx)) {
+            start(bk, PURR_BK_JOB_DEVSCAN, NULL, NULL, "Dev server", "Looking for a dev server");
+        } else {
+            bk->after_connect = 1;
+            bk->dev_net = 1;
+            open_wifi_scan(bk);
+        }
+        break;
     default:
         break;
     }
@@ -202,10 +215,16 @@ void purr_bk_init(purr_bk_t *bk, const purr_bk_ops_t *ops, void *ctx, const purr
     bk->style = style;
     bk->small = small;
     const char *const *src = small ? k_home_small : (ops->wired(ctx) ? k_home_wired : k_home_full);
+    int dev = ops->dev_allowed != NULL && ops->dev_allowed(ctx);
     for (int i = 0; i < 5; i++) {
-        bk->home_item[i] = src[i];
+        if (i == HOME_HARDEN && dev) {                    /* the dev server sits above Harden */
+            bk->home_id[bk->n_home] = HOME_DEV;
+            bk->home_item[bk->n_home++] = k_dev_item[small ? 1 : 0];
+        }
+        bk->home_id[bk->n_home] = i;
+        bk->home_item[bk->n_home++] = src[i];
     }
-    purr_tui_menu_init(&bk->home, bk->home_item, 5);
+    purr_tui_menu_init(&bk->home, bk->home_item, bk->n_home);
     purr_tui_field_init(&bk->pass, bk->pass_buf, sizeof(bk->pass_buf), 1);
     purr_tui_field_init(&bk->confirm, bk->confirm_buf, sizeof(bk->confirm_buf), 0);
     bk->screen = PURR_BK_HOME;
@@ -298,7 +317,7 @@ void purr_bk_event(purr_bk_t *bk, const purr_tui_event_t *ev)
     switch (bk->screen) {
     case PURR_BK_HOME:
         if (purr_tui_menu_event(&bk->home, home_rect(bk), pitch_of(bk), ev) == PURR_TUI_ACT_ACTIVATED) {
-            home_choose(bk, bk->home.sel);
+            home_choose(bk, bk->home_id[bk->home.sel]);
         }
         break;
     case PURR_BK_SCANNING:
@@ -346,6 +365,18 @@ void purr_bk_event(purr_bk_t *bk, const purr_tui_event_t *ev)
     case PURR_BK_HARDEN:
         event_harden(bk, ev);
         break;
+    case PURR_BK_SERVERS:
+        if (is_key(ev, PURR_TUI_K_ESC)) {
+            go_home(bk);
+        } else if (purr_tui_menu_event(&bk->srv, list_rect(bk), pitch_of(bk), ev) == PURR_TUI_ACT_ACTIVATED) {
+            int i = bk->srv.sel;
+            if (bk->ops->use_server == NULL || bk->ops->use_server(bk->ctx, i) != 0) {
+                fail(bk, "Could not use it", "The server was not saved.");
+            } else {
+                start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", bk->server[i].name);
+            }
+        }
+        break;
     case PURR_BK_RUN:
         break;                                                   /* nothing to press while it works: the device must not be switched off */
     case PURR_BK_DONE:
@@ -373,7 +404,7 @@ static void job_finished(purr_bk_t *bk, int failed)
     bk->job_running = 0;
     if (failed) {
         const char *what = j == PURR_BK_JOB_SCAN ? "Could not scan" : j == PURR_BK_JOB_CONNECT ? "Could not connect" : j == PURR_BK_JOB_HARDEN ? "Could not harden" :
-                           j == PURR_BK_JOB_LOCK_FETCH ? "No lock block" : "Restore failed";
+                           j == PURR_BK_JOB_LOCK_FETCH ? "No lock block" : j == PURR_BK_JOB_DEVSCAN ? "No dev server" : "Restore failed";
         char why[64];
         snprintf(why, sizeof(why), "%s", bk->msg);
         fail(bk, what, why);
@@ -394,10 +425,27 @@ static void job_finished(purr_bk_t *bk, int failed)
             set_msg(bk, "Connected.");
             bk->result_restart = 0;
             bk->screen = PURR_BK_DONE;
+        } else if (bk->dev_net) {
+            bk->dev_net = 0;
+            start(bk, PURR_BK_JOB_DEVSCAN, NULL, NULL, "Dev server", "Looking for a dev server");
         } else if (bk->lock_net) {
             start(bk, PURR_BK_JOB_LOCK_FETCH, NULL, NULL, "Fetching", "Fetching the lock block");
         } else {
             start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", "Reading KittenOS");
+        }
+        break;
+    case PURR_BK_JOB_DEVSCAN:
+        bk->after_connect = 0;
+        bk->n_srv = bk->ops->server_results != NULL ? bk->ops->server_results(bk->ctx, bk->server, PURR_BK_MAX_SRV) : 0;
+        if (bk->n_srv <= 0) {
+            fail(bk, "No dev server found", "Is it running on this network?");
+        } else {
+            for (int i = 0; i < bk->n_srv; i++) {
+                snprintf(bk->srv_label[i], sizeof(bk->srv_label[i]), "%.*s", bk->small ? 22 : 30, bk->server[i].name);
+                bk->srv_item[i] = bk->srv_label[i];
+            }
+            purr_tui_menu_init(&bk->srv, bk->srv_item, bk->n_srv);
+            bk->screen = PURR_BK_SERVERS;
         }
         break;
     case PURR_BK_JOB_LOCK_FETCH:
@@ -525,6 +573,14 @@ void purr_bk_draw(const purr_bk_t *bk, purr_tui_t *t)
         purr_tui_menu_draw(t, &bk->wifi, lr, pitch_of(bk), look);
         draw_menu_arrow(bk, t, lr, bk->wifi.sel - bk->wifi.top);
         keys(bk, t, "Select", "Back");
+        break;
+    }
+    case PURR_BK_SERVERS: {
+        purr_tui_dialog(t, d, "Pick a dev server", st->dlg, st->dlg_title);
+        purr_tui_rect_t lr = list_rect(bk);
+        purr_tui_menu_draw(t, &bk->srv, lr, pitch_of(bk), look);
+        draw_menu_arrow(bk, t, lr, bk->srv.sel - bk->srv.top);
+        keys(bk, t, "Use it", "Back");
         break;
     }
     case PURR_BK_PASSWORD: {

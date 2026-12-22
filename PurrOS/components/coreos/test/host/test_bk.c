@@ -19,6 +19,11 @@ typedef struct {
     char fail_msg[40];
     int reboots, kitten;
     int lock_after_fetch;               /* what lock_status says after a fetch */
+    int dev_ok;                         /* dev_allowed */
+    purr_bk_server_t srv[3];
+    int n_srv;
+    int used;                           /* use_server was called with this index, or -1 */
+    int use_fail;
 } mock_t;
 
 static const char *m_reason(void *c) { (void)c; return "Boot failed 3 times: watchdog"; }
@@ -63,7 +68,22 @@ static int m_poll(void *c, purr_bk_job_t k, char *msg, size_t cap, int *pm)
 static void m_kitten(void *c) { ((mock_t *)c)->kitten++; }
 static void m_reboot(void *c) { ((mock_t *)c)->reboots++; }
 
-static const purr_bk_ops_t ops = {m_reason, m_wired, m_sd, m_lock, m_scan, m_start, m_poll, m_kitten, m_reboot};
+static int m_dev_ok(void *c) { return ((mock_t *)c)->dev_ok; }
+static int m_servers(void *c, purr_bk_server_t *o, int max)
+{
+    mock_t *m = c;
+    int n = m->n_srv < max ? m->n_srv : max;
+    memcpy(o, m->srv, (size_t)n * sizeof(o[0]));
+    return n;
+}
+static int m_use(void *c, int i)
+{
+    mock_t *m = c;
+    m->used = i;
+    return m->use_fail ? -1 : 0;
+}
+
+static const purr_bk_ops_t ops = {m_reason, m_wired, m_sd, m_lock, m_scan, m_start, m_poll, m_kitten, m_reboot, m_dev_ok, m_servers, m_use};
 
 static purr_tui_cell_t front[PURR_TUI_MAX_COLS * PURR_TUI_MAX_ROWS], shown[PURR_TUI_MAX_COLS * PURR_TUI_MAX_ROWS];
 
@@ -391,6 +411,101 @@ static void test_backspace_goes_back(void)
     CHECK_EQ(bk.screen, PURR_BK_HOME);
 }
 
+static void test_dev_server(void)
+{
+    mock_t m;
+    base(&m);
+    m.dev_ok = 1;
+    m.wired = 1;
+    m.used = -1;
+    m.n_srv = 2;
+    snprintf(m.srv[0].name, sizeof(m.srv[0].name), "PURR dev");
+    snprintf(m.srv[0].base, sizeof(m.srv[0].base), "http://192.168.86.29:47801");
+    snprintf(m.srv[1].name, sizeof(m.srv[1].name), "Bench");
+    purr_bk_t bk;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    CHECK_EQ(bk.n_home, 6);
+    CHECK(screen_has(&bk, 0, "Use a dev server"));
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_DOWN);                                    /* Wi-Fi, SD card, then the dev server above Harden */
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_RUN);
+    CHECK_EQ(m.started[0], PURR_BK_JOB_DEVSCAN);                  /* wired: straight to the scan */
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_SERVERS);
+    CHECK(screen_has(&bk, 0, "PURR dev"));
+    CHECK(screen_has(&bk, 0, "Bench"));
+    key(&bk, PURR_TUI_K_BACKSPACE);                               /* back goes home */
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+
+    key(&bk, PURR_TUI_K_ENTER);                                   /* the highlight is still on the dev server row */
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_SERVERS);
+    key(&bk, PURR_TUI_K_DOWN);
+    key(&bk, PURR_TUI_K_ENTER);                                   /* "Bench" */
+    CHECK_EQ(m.used, 1);
+    CHECK_EQ(bk.screen, PURR_BK_RUN);
+    CHECK_EQ(m.started[m.n_started - 1], PURR_BK_JOB_RESTORE_NET);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_DONE);
+    CHECK_EQ(bk.result_restart, 1);
+
+    /* a server that cannot be saved is an error, and nothing restores */
+    base(&m);
+    m.dev_ok = 1; m.wired = 1; m.used = -1; m.n_srv = 1; m.use_fail = 1;
+    snprintf(m.srv[0].name, sizeof(m.srv[0].name), "PURR dev");
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    bk.home.sel = 2;
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    int before = m.n_started;
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_ERROR);
+    CHECK_EQ(m.n_started, before);
+
+    /* none found: a clear error, then home */
+    base(&m);
+    m.dev_ok = 1; m.wired = 1; m.n_srv = 0;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    bk.home.sel = 2;
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_ERROR);
+    CHECK(screen_has(&bk, 0, "No dev server found"));
+    key(&bk, PURR_TUI_K_ENTER);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+
+    /* Wi-Fi: connect first, then the scan, then the list */
+    base(&m);
+    m.dev_ok = 1; m.wired = 0; m.n_srv = 1;
+    snprintf(m.srv[0].name, sizeof(m.srv[0].name), "PURR dev");
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    bk.home.sel = 2;
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_WIFI);
+    key(&bk, PURR_TUI_K_DOWN);                                    /* CoffeeShop, open */
+    key(&bk, PURR_TUI_K_ENTER);
+    run_job(&bk);
+    CHECK_EQ(m.started[m.n_started - 1], PURR_BK_JOB_DEVSCAN);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_SERVERS);
+
+    /* not allowed (a hardened device, or developer mode off): no row at all, and the old five stay where they were */
+    base(&m);
+    m.dev_ok = 0;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    CHECK_EQ(bk.n_home, 5);
+    CHECK(!screen_has(&bk, 0, "dev server"));
+
+    /* the small (e-paper) layout draws it too */
+    base(&m);
+    m.dev_ok = 1; m.n_srv = 1;
+    snprintf(m.srv[0].name, sizeof(m.srv[0].name), "PURR dev");
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_paper, 25, 25, 1);
+    CHECK(screen_has(&bk, 1, "Dev server"));
+}
+
 int main(void)
 {
     test_home_draws();
@@ -402,5 +517,6 @@ int main(void)
     test_kitten_and_reboot();
     test_pointer();
     test_backspace_goes_back();
+    test_dev_server();
     TK_DONE("test_bk");
 }
