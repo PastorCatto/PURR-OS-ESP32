@@ -134,10 +134,9 @@ static const section_t s_sections_holo[] = {
     {"WIRELESS & NETWORKS", "",                                        NULL, PAGE_MAIN,          0, 1},
     {"Network",             "Wi-Fi and wired",                         NULL, PAGE_NETWORK,       1, 0},
     {"DEVICE",              "",                                        NULL, PAGE_MAIN,          0, 1},
-    {"Personalization",     "Appearance, brightness, rotation",        NULL, PAGE_GROUP_DISPLAY, 1, 0},
+    {"Personalization",     "Appearance, layout, display",                NULL, PAGE_GROUP_DISPLAY, 1, 0},
     {"Apps",                "Manage apps, development",                NULL, PAGE_GROUP_APPS,    1, 0},
     {"Hardware",            "Screen, input, battery",                  NULL, PAGE_DEVICES,       1, 0},
-    {"PURR tweaks",         "Navigation bar, scale, status bar",       NULL, PAGE_PURR,          1, 0},
     {"PERSONAL",            "",                                        NULL, PAGE_MAIN,          0, 1},
     {"Security",            "Boot policy, security status",            NULL, PAGE_SECURITY,      1, 0},
     {"Accounts",            "Users and passwords",                     NULL, PAGE_ACCOUNTS,      1, 0},
@@ -2441,6 +2440,9 @@ static void page_group(page_t group)
     if (group == PAGE_GROUP_DISPLAY) {
         cm_row(s_body, "Display", "Brightness, screen timeout, rotation, interface", 1, group_row_cb, (void *)(intptr_t)PAGE_SYSTEM);
         cm_row(s_body, "Appearance", "Colours, background and wallpaper", 1, group_row_cb, (void *)(intptr_t)PAGE_PERSONAL);
+        if (purr_theme_holo()) {                        /* the 4.4-style shell's own controls live here, not in a group of their own */
+            cm_row(s_body, "Layout", "Navigation bar, scale, home screen, status bar", 1, group_row_cb, (void *)(intptr_t)PAGE_PURR);
+        }
     } else {
         cm_row(s_body, "Manage applications", "Installed apps, install", 1, group_row_cb, (void *)(intptr_t)PAGE_APPS);
         cm_row(s_body, "Development", "Developer mode, unsigned apps, the Developer Portal", 1, group_row_cb, (void *)(intptr_t)PAGE_DEVELOPER);
@@ -2458,6 +2460,7 @@ static const char *page_title(page_t p)
         case PAGE_SECURITY:      return "Security";
         case PAGE_TIME:          return "Date and time";
         case PAGE_ABOUT:         return "About";
+        case PAGE_PURR:          return "Layout";
         default:                 break;
         }
     }
@@ -2500,7 +2503,7 @@ static const char *page_title(page_t p)
 static page_t page_parent(page_t p)
 {
     if (purr_theme_skin() == PURR_SKIN_ANDROID) {
-        if (p == PAGE_SYSTEM || p == PAGE_PERSONAL) {
+        if (p == PAGE_SYSTEM || p == PAGE_PERSONAL || (p == PAGE_PURR && purr_theme_holo())) {
             return PAGE_GROUP_DISPLAY;
         }
         if (p == PAGE_APPS || p == PAGE_DEVELOPER) {
