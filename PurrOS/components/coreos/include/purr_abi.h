@@ -364,7 +364,7 @@ PURR_STATIC_ASSERT(sizeof(purr_pkg_preamble_t) == 16, "package preamble layout c
 #define PURR_PKG_S3_DATA_MAX       0x8000u
 
 #define PURR_PKG_MAX_PARTS         8
-#define PURR_PKG_SERVICES_VERSION  4    /* 2: secure_state. 3: the package may be called to show progress. 4: splash, key check, menu reasons */
+#define PURR_PKG_SERVICES_VERSION  5    /* 2: secure_state. 3: the package may be called to show progress. 4: splash, key check, menu reasons. 5: system_version */
 
 /* A progress call (services version 3; only made to a package whose own version is 0.2 or later). The same entry
  * point is called with nparts < 0: `parts` then points at a NUL-terminated label (the slot being verified, a plain
@@ -411,6 +411,9 @@ typedef struct {
     uint32_t menu_idle_ms;
     const char *detail1;
     const char *detail2;
+    /* version >= 5: the version of the system that is installed in the slot about to start ("1.3.0", read from its signed header), or NULL when it could not be
+     * read. Information for the screen only; the slot is verified separately. A package that finds it NULL (or an older bootloader) shows its own number. */
+    const char *system_version;
 } purr_boot_services_t;
 
 #define PURR_PKG_CHOICE_NORMAL             (-1)   /* leave the choice to the bootloader */

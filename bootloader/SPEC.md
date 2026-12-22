@@ -582,7 +582,7 @@ A start goes like this (keyboard boards; the e-ink board keeps the old menu):
    (the ladder's pick), not whatever was highlighted last; a key press starts the 20 seconds again. A device with nothing bootable still offers the recovery loader.
 
 Boot package versions: a package older than 0.3 is given the old menu with the progress calls as before; none at all means no screen and the ladder's slot. Boot package
-0.3 asks for services version 4 (`menu_reason`, `menu_idle_ms`, `detail1`, `detail2`, the SPLASH and KEYCHECK stages, the RESTART choice).
+0.3 asks for services version 4 (`menu_reason`, `menu_idle_ms`, `detail1`, `detail2`, the SPLASH and KEYCHECK stages, the RESTART choice). Services version 5 (boot package 0.4.0, 2026-12-21) adds `system_version`: the version text of the signed header in the slot about to start ("1.3.0"), read for display only so the boot screen shows what is installed, not the package's own number; NULL when unreadable, and a package on an older bootloader (version below 5) shows its own number. The package shows it only if it is digits and dots.
 
 Fast startup cannot skip the bootloader itself (the chip's ROM runs it on every power-up) and does not skip the signature check, so enforce means what it did. Time saved is the
 package load, the display start-up and the countdown.

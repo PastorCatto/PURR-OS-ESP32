@@ -6,6 +6,8 @@
 #include "pkg_hw.h"
 #endif
 
+const char *g_sysver;                       /* the installed system's version, from the bootloader (services version 5); NULL with an older bootloader */
+
 #ifndef PKG_VERSION
 #define PKG_VERSION "0.0.0"
 #endif
@@ -111,14 +113,46 @@ static void logo(int y, int scale)
     }
 }
 
+/* The bootloader hands over the version text of the installed system's header; a version is digits and dots, so anything else is not shown. */
+static void sysver_check(void)
+{
+    if (g_sysver == NULL) {
+        return;
+    }
+    for (const char *c = g_sysver; *c != '\0'; c++) {
+        if (!((*c >= '0' && *c <= '9') || *c == '.')) {
+            g_sysver = NULL;
+            return;
+        }
+    }
+}
+
 void ui_frame(void)
 {
     hw_fill(0, 0, LCD_W, LCD_H, UI_BLACK);
     logo(Y_LOGO, LOGO_SCALE);
 #ifdef BOARD_CODENAME
-    centred(Y_VER, BOARD_CODENAME "   " PKG_VERSION, UI_GREY);
+    sysver_check();
+    if (g_sysver != NULL && g_sysver[0] != '\0') {                  /* the version of what is installed, not this package's own number */
+        char line[40];
+        int n = 0;
+        for (const char *c = BOARD_CODENAME; *c != '\0' && n < 20; c++) {
+            line[n++] = *c;
+        }
+        for (int k = 0; k < 3; k++) {
+            line[n++] = ' ';
+        }
+        for (const char *c = g_sysver; *c != '\0' && n < 38; c++) {
+            line[n++] = *c;
+        }
+        line[n] = '\0';
+        centred(Y_VER, line, UI_GREY);
+    } else {
+        centred(Y_VER, BOARD_CODENAME "   " PKG_VERSION, UI_GREY);
+    }
 #else
-    centred(Y_VER, PKG_VERSION, UI_GREY);
+    sysver_check();
+    centred(Y_VER, g_sysver != NULL && g_sysver[0] != '\0' ? g_sysver : PKG_VERSION, UI_GREY);
 #endif
 }
 

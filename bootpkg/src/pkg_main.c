@@ -599,9 +599,12 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
 
 #endif /* BOARD_HAS_KEYBOARD */
 
+extern const char *g_sysver;               /* pkg_ui.c */
+
 int purr_pkg_entry(const purr_boot_services_t *svc, const purr_boot_part_t *parts,
                    int nparts, int preferred)
 {
+    g_sysver = svc->version >= 5 ? svc->system_version : NULL;      /* an older bootloader has no such field: the package shows its own number */
     if (nparts < 0) {                       /* a stage call (purr_abi.h); `parts` is the label or the stage text */
 #if BOARD_HAS_KEYBOARD
         if (-nparts == PURR_PKG_STAGE_SPLASH) {

@@ -25,6 +25,7 @@
 #include "purr_bootpkg.h"
 #include "purr_crypto_uecc.h"
 #include "purr_keybag.h"
+#include "purr_trailer.h"
 #include "purr_verify.h"
 
 extern const purr_key_t purr_default_keys[];
@@ -107,6 +108,23 @@ static purr_boot_services_t s_services = {
     .gpio_setup = svc_gpio_setup,
 };
 
+/* The installed system's version, for the boot screen: the version field of the signed header the slot carries in its last sector. Read for display only: the slot is
+ * checked separately, and a slot that fails the check does not start whatever this says. NULL when there is no slot or no PURR header in it. */
+static char s_sysver[PURR_VERSION_LEN + 1];                  /* static: the byte after the copied 12 stays 0 */
+
+static void fill_system_version(const bootloader_state_t *bs, int preferred)
+{
+    const esp_partition_pos_t *pos = preferred == FACTORY_INDEX ? &bs->factory : (preferred >= 0 && preferred < bs->app_count ? &bs->ota[preferred] : NULL);
+    uint32_t buf[(sizeof(purr_image_header_t) + 3) / 4];                    /* word aligned, a whole number of words */
+    s_services.system_version = NULL;
+    if (pos == NULL || bootloader_flash_read(pos->offset + PURR_TRAILER_OFFSET(pos->size), buf, sizeof(buf), false) != ESP_OK) {
+        return;                                                              /* not a PURR header: the digits-and-dots check in the package shows nothing */
+    }
+    memcpy(s_sysver, ((const purr_image_header_t *)buf)->version, PURR_VERSION_LEN);   /* the package shows it only if it is digits and dots */
+    s_services.system_version = s_sysver;
+}
+
+
 /* ------------------------------------------------------------ finding it */
 
 /* The partition table is read once into RAM with the plain flash reader, never through
@@ -186,19 +204,25 @@ static bool version_at_least(const char *v, int want_major, int want_minor)
 }
 
 // Returns the entry address, or 0 with a reason logged.
+/* one place for the package loader's warnings: a call per message is code the bootloader's IRAM has little room for */
+static void pkg_why(const char *why)
+{
+    ESP_LOGW(TAG, "bootpkg: %s", why);
+}
+
 static uint32_t load_package(void)
 {
 #if !CONFIG_IDF_TARGET_ESP32S3
-    ESP_LOGW(TAG, "bootpkg: no RAM window defined for this chip yet");
+    pkg_why("no RAM window defined for this chip yet");
     return 0;
 #else
     uint32_t off = 0, part_size = 0;
     if (!purr_find_partition(PKG_PART_NAME, &off, &part_size)) {
-        ESP_LOGW(TAG, "bootpkg: no \"%s\" partition", PKG_PART_NAME);
+        pkg_why("no \"" PKG_PART_NAME "\" partition");
         return 0;
     }
     if (part_size < sizeof(purr_image_header_t) + sizeof(purr_pkg_preamble_t)) {
-        ESP_LOGW(TAG, "bootpkg: partition too small");
+        pkg_why("partition too small");
         return 0;
     }
 
@@ -211,7 +235,7 @@ static uint32_t load_package(void)
     /* The only mapping held anywhere in the bootloader: nothing below may map again. */
     const uint8_t *base = bootloader_mmap(off, part_size);
     if (base == NULL) {
-        ESP_LOGW(TAG, "bootpkg: cannot read flash");
+        pkg_why("cannot read flash");
         return 0;
     }
 
@@ -275,7 +299,7 @@ static uint32_t load_package(void)
     }
     bootloader_munmap(base);
     if (why) {
-        ESP_LOGW(TAG, "bootpkg: %s", why);
+        pkg_why(why);
     }
     return entry;
 #endif
@@ -361,6 +385,7 @@ static int run_menu(uint32_t entry, const bootloader_state_t *bs, int preferred,
     if (show_progress) {
         stage(entry, "slots", total, total);               /* the bar is full before the menu takes over */
     }
+    fill_system_version(bs, preferred);
     s_services.menu_reason = reason;
     s_services.menu_idle_ms = 20000;
     s_services.detail1 = detail1;
@@ -373,10 +398,10 @@ static int run_menu(uint32_t entry, const bootloader_state_t *bs, int preferred,
     }
     if (choice == PURR_PKG_CHOICE_INTERNET_RECOVERY) {
         if (bs->test.size == 0) {
-            ESP_LOGW(TAG, "internet recovery requested, but there is no recovery loader");
+            pkg_why("internet recovery requested, but there is no recovery loader");
             return 0;
         }
-        ESP_LOGI(TAG, "internet recovery: starting the recovery loader");
+        pkg_why("internet recovery: starting the recovery loader");
         *boot_index = TEST_APP_INDEX;
         return 1;
     }
@@ -419,6 +444,7 @@ int purr_bootpkg_start(const bootloader_state_t *bs, int preferred, bool fast, u
             int r = run_menu(entry, bs, preferred, boot_index, usable, PURR_MENU_WHY_KEY, NULL, NULL, true);
             return r == 1 ? 1 : (r == 2 ? 2 : 0);
         }
+        fill_system_version(bs, preferred);
         pkg_stage(entry, PURR_PKG_STAGE_SPLASH, preferred == FACTORY_INDEX ? "Starting KittenOS" : "Starting PURR OS", 0);
         shown = true;
     }
