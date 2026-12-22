@@ -752,8 +752,9 @@ static void page_devices(void)
         cm_text(s_body, buf);
     }
     cm_space(s_body, 4);
-    cm_title(s_body, "Add hardware and updates");
-    cm_dim(s_body, "Finding and adding devices, drivers and the developer server are in the Device Manager app. System updates and reinstalling are under About.");
+    cm_title(s_body, "Drivers");
+    cm_dim(s_body, purr_theme_holo() ? "Finding and adding devices, drivers and the developer server are in the Device Manager app. System updates and reinstalling are under Updates."
+                                     : "Finding and adding devices, drivers and the developer server are in the Device Manager app. System updates and reinstalling are under About.");
     cm_space(s_body, 8);
 }
 
