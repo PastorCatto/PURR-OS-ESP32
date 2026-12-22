@@ -1311,6 +1311,12 @@ static const char *bk_reason(void *c)
     snprintf(text, sizeof(text), "Recovery needed (code %04X)", (unsigned)r);
     return text;
 }
+/* The boot package sent the device here because the system did not verify (unsigned, altered, damaged or too old), not because it merely failed to start. */
+static int bk_check_failed(void *c)
+{
+    (void)c;
+    return (op_reasons() & (PURR_RR_UNSIGNED | PURR_RR_ALTERED | PURR_RR_DAMAGED | PURR_RR_ROLLBACK)) != 0;
+}
 static int bk_wired(void *c) { (void)c; return purr_net_wired(); }
 static void bk_sd(void *c, purr_bk_sd_t *o) { (void)c; memset(o, 0, sizeof(*o)); }          /* no SD driver in the loader yet */
 static purr_bk_lock_t bk_lock(void *c) { (void)c; return PURR_BK_LOCK_NONE; }              /* the lock-block check is not written yet */
@@ -1373,7 +1379,7 @@ static int bk_use_server(void *c, int idx)
 }
 
 static const purr_bk_ops_t k_bk_ops = {bk_reason, bk_wired, bk_sd, bk_lock, bk_scan_results, bk_job_start, bk_job_poll, bk_kitten, bk_reboot,
-                                       bk_dev_allowed, bk_server_results, bk_use_server};
+                                       bk_dev_allowed, bk_server_results, bk_use_server, bk_check_failed};
 static purr_bk_t s_bk;
 
 static void bk_draw(void *c, purr_tui_t *t) { purr_bk_draw(c, t); }

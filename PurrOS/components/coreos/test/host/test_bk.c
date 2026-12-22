@@ -20,6 +20,7 @@ typedef struct {
     int reboots, kitten;
     int lock_after_fetch;               /* what lock_status says after a fetch */
     int dev_ok;                         /* dev_allowed */
+    int check_bad;                      /* check_failed */
     purr_bk_server_t srv[3];
     int n_srv;
     int used;                           /* use_server was called with this index, or -1 */
@@ -69,6 +70,7 @@ static void m_kitten(void *c) { ((mock_t *)c)->kitten++; }
 static void m_reboot(void *c) { ((mock_t *)c)->reboots++; }
 
 static int m_dev_ok(void *c) { return ((mock_t *)c)->dev_ok; }
+static int m_check(void *c) { return ((mock_t *)c)->check_bad; }
 static int m_servers(void *c, purr_bk_server_t *o, int max)
 {
     mock_t *m = c;
@@ -83,7 +85,7 @@ static int m_use(void *c, int i)
     return m->use_fail ? -1 : 0;
 }
 
-static const purr_bk_ops_t ops = {m_reason, m_wired, m_sd, m_lock, m_scan, m_start, m_poll, m_kitten, m_reboot, m_dev_ok, m_servers, m_use};
+static const purr_bk_ops_t ops = {m_reason, m_wired, m_sd, m_lock, m_scan, m_start, m_poll, m_kitten, m_reboot, m_dev_ok, m_servers, m_use, m_check};
 
 static purr_tui_cell_t front[PURR_TUI_MAX_COLS * PURR_TUI_MAX_ROWS], shown[PURR_TUI_MAX_COLS * PURR_TUI_MAX_ROWS];
 
@@ -411,6 +413,33 @@ static void test_backspace_goes_back(void)
     CHECK_EQ(bk.screen, PURR_BK_HOME);
 }
 
+static void test_check_page(void)
+{
+    mock_t m;
+    base(&m);
+    m.wired = 1;
+    purr_bk_t bk;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    CHECK_EQ(bk.screen, PURR_BK_HOME);                            /* no failed check: the usual home page */
+
+    m.check_bad = 1;
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    CHECK_EQ(bk.screen, PURR_BK_CHECK);                           /* a failed check opens the check page, not home */
+    CHECK(screen_has(&bk, 0, "Checks failed"));
+    CHECK(screen_has(&bk, 0, "failing to boot"));
+    key(&bk, PURR_TUI_K_BACKSPACE);                               /* back goes to the home page */
+    CHECK_EQ(bk.screen, PURR_BK_HOME);
+
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 40, 15, 0);
+    key(&bk, PURR_TUI_K_ENTER);                                   /* Restore: straight to the restore (wired) */
+    CHECK_EQ(bk.screen, PURR_BK_RUN);
+    CHECK_EQ(m.started[0], PURR_BK_JOB_RESTORE_NET);
+
+    purr_bk_init(&bk, &ops, &m, &purr_bk_style_dos, 25, 25, 1);   /* the small layout */
+    CHECK_EQ(bk.screen, PURR_BK_CHECK);
+    CHECK(screen_has(&bk, 1, "Checks failed"));
+}
+
 static void test_dev_server(void)
 {
     mock_t m;
@@ -534,6 +563,7 @@ int main(void)
     test_pointer();
     test_backspace_goes_back();
     test_dev_server();
+    test_check_page();
     test_long_message_wraps();
     TK_DONE("test_bk");
 }

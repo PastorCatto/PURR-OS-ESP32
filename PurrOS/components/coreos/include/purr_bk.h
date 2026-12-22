@@ -65,10 +65,12 @@ typedef struct {
     int (*dev_allowed)(void *ctx);                              /* 1: offer "Use a dev server" */
     int (*server_results)(void *ctx, purr_bk_server_t *out, int max);   /* after a DEVSCAN job */
     int (*use_server)(void *ctx, int idx);                      /* remember result idx as the restore source; 0 = ok */
+    /* A failed check (the boot package sent the device here because the system did not verify): 1 opens the check page first. NULL = never. */
+    int (*check_failed)(void *ctx);
 } purr_bk_ops_t;
 
 typedef enum {
-    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR, PURR_BK_SERVERS
+    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR, PURR_BK_SERVERS, PURR_BK_CHECK
 } purr_bk_screen_t;
 
 /* The attributes the screens use (themes give the colours; see purr_tui.h for PURR_TUI_ATTR). */

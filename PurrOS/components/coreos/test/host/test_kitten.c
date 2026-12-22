@@ -100,7 +100,7 @@ static int b_scan(void *c, purr_bk_ap_t *o, int max) { (void)c; (void)max; snpri
 static int b_start(void *c, purr_bk_job_t k, const char *a, const char *b) { (void)c; (void)k; (void)a; (void)b; return 0; }
 static int b_poll(void *c, purr_bk_job_t k, char *msg, size_t cap, int *pm) { (void)c; (void)k; (void)msg; (void)cap; *pm = 1000; return 0; }
 static void b_none(void *c) { (void)c; }
-static const purr_bk_ops_t bops = {b_reason, b_wired, b_sd, b_lock, b_scan, b_start, b_poll, b_none, b_none};
+static const purr_bk_ops_t bops = {b_reason, b_wired, b_sd, b_lock, b_scan, b_start, b_poll, b_none, b_none, NULL, NULL, NULL, NULL};
 
 static purr_tui_cell_t front[PURR_TUI_MAX_COLS * PURR_TUI_MAX_ROWS], shown[PURR_TUI_MAX_COLS * PURR_TUI_MAX_ROWS];
 

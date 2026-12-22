@@ -168,6 +168,14 @@ static void open_wifi_scan(purr_bk_t *bk)
     }
 }
 
+/* The check page: the system did not pass its security check. Restore is the way out; the other button opens the normal home page. */
+static void open_check(purr_bk_t *bk)
+{
+    static const char *const b[2] = {"Restore", "More"};
+    purr_tui_buttons_init(&bk->btn, b, 2);
+    bk->screen = PURR_BK_CHECK;
+}
+
 static void home_choose(purr_bk_t *bk, int i)
 {
     switch (i) {
@@ -228,6 +236,9 @@ void purr_bk_init(purr_bk_t *bk, const purr_bk_ops_t *ops, void *ctx, const purr
     purr_tui_field_init(&bk->pass, bk->pass_buf, sizeof(bk->pass_buf), 1);
     purr_tui_field_init(&bk->confirm, bk->confirm_buf, sizeof(bk->confirm_buf), 0);
     bk->screen = PURR_BK_HOME;
+    if (ops->check_failed != NULL && ops->check_failed(ctx)) {
+        open_check(bk);
+    }
 }
 
 /* ---- events ---- */
@@ -364,6 +375,17 @@ void purr_bk_event(purr_bk_t *bk, const purr_tui_event_t *ev)
         break;
     case PURR_BK_HARDEN:
         event_harden(bk, ev);
+        break;
+    case PURR_BK_CHECK:
+        if (is_key(ev, PURR_TUI_K_ESC)) {
+            go_home(bk);
+        } else if (purr_tui_buttons_event(&bk->btn, btn_x(bk), btn_y(bk) - 1, ev) == PURR_TUI_ACT_ACTIVATED) {
+            if (bk->btn.focus == 0) {
+                home_choose(bk, HOME_WIFI);
+            } else {
+                go_home(bk);
+            }
+        }
         break;
     case PURR_BK_SERVERS:
         if (is_key(ev, PURR_TUI_K_ESC)) {
@@ -670,6 +692,14 @@ void purr_bk_draw(const purr_bk_t *bk, purr_tui_t *t)
         keys(bk, t, "Select", "Back");
         break;
     }
+    case PURR_BK_CHECK:
+        purr_tui_dialog(t, d, "Checks failed", st->dlg, st->dlg_title);
+        purr_tui_text(t, x, d.y + 1, bk->small ? "Won't start." : "This system is failing to boot.", st->warn);
+        purr_tui_text(t, x, d.y + 3, bk->small ? "It did not pass" : "It did not pass its security", st->dlg);
+        purr_tui_text(t, x, d.y + 4, bk->small ? "its check." : "check. Restore it to carry on.", st->dlg);
+        purr_tui_buttons_draw(t, &bk->btn, btn_x(bk), btn_y(bk) - 1, look);
+        keys(bk, t, "Select", "Back");
+        break;
     case PURR_BK_DONE:
         purr_tui_dialog(t, d, "Done", st->dlg, st->dlg_title);
         purr_tui_text_n(t, x, y, bk->msg, d.w - 4, st->dlg_title);

@@ -296,6 +296,74 @@ static void v2_loader_harden(purr_tui_t *t, const style_t *st, int found)
     keys4(t, st, "Select", "Back");
 }
 
+/* Loader, after Wi-Fi: which version to restore. Beta only shows with developer mode; Legacy is for emergencies. */
+static void v2_loader_version(purr_tui_t *t, const style_t *st, int dev)
+{
+    static const char *const with_beta[4] = {"Stable    1.3", "Beta      1.3 (dev)", "Legacy versions", "Back"};
+    static const char *const no_beta[3] = {"Stable    1.3", "Legacy versions", "Back"};
+    frame(t, st, "Broken Kitty");
+    purr_tui_rect_t d = {1, 1, t->cols - 2, 13};
+    purr_tui_dialog(t, d, "Which version?", st->dlg, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 1, "Connected: CatNet", st->dlg);
+    list_menu(t, st, (purr_tui_rect_t){d.x + 1, d.y + 3, d.w - 2, 4}, dev ? with_beta : no_beta, dev ? 4 : 3, 0, 1);
+    purr_tui_text(t, d.x + 2, d.y + 8, dev ? "Beta: for testers, may break." : "Beta needs developer mode.", st->dlg);
+    purr_tui_text(t, d.x + 2, d.y + 10, "Stable is the safe choice.", st->dlg);
+    keys4(t, st, "Select", "Back");
+}
+
+/* Loader, legacy: older releases, with a warning before an older system replaces a newer one. */
+static void v2_loader_legacy(purr_tui_t *t, const style_t *st, int confirm)
+{
+    static const char *const rel[4] = {"1.2", "1.1", "1.0.1", "1.0.0"};
+    frame(t, st, "Broken Kitty");
+    purr_tui_rect_t d = {1, 1, t->cols - 2, 13};
+    purr_tui_dialog(t, d, "Legacy versions", st->dlg, st->dlg_title);
+    list_menu(t, st, (purr_tui_rect_t){d.x + 1, d.y + 1, d.w - 2, 4}, rel, 4, 1, 1);
+    purr_tui_text(t, d.x + 2, d.y + 6, "Installed now: 1.3", st->dlg);
+    if (confirm) {
+        purr_tui_text(t, d.x + 2, d.y + 7, "1.1 is OLDER than 1.3.", st->warn);
+        purr_tui_text(t, d.x + 2, d.y + 8, "Older systems may lack fixes.", st->warn);
+        const char *b[2] = {"Install 1.1", "Cancel"};
+        purr_tui_buttons_t bt;
+        purr_tui_buttons_init(&bt, b, 2);
+        bt.focus = 1;
+        purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+        purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + 10, look);
+    }
+    keys4(t, st, "Select", "Back");
+}
+
+/* Loader, after a check failed: only for an unhardened device, only after the administrator signs in. */
+static void v2_loader_relax(purr_tui_t *t, const style_t *st, int signed_in)
+{
+    frame(t, st, "Broken Kitty");
+    purr_tui_rect_t d = {1, 1, t->cols - 2, 13};
+    purr_tui_dialog(t, d, "Checks failed", st->dlg, st->dlg_title);
+    purr_tui_text(t, d.x + 2, d.y + 1, "This system is failing to boot.", st->warn);
+    purr_tui_look_t look = {st->dlg, st->hot, st->dlg};
+    if (!signed_in) {
+        purr_tui_text(t, d.x + 2, d.y + 3, "Administrator password:", st->dlg);
+        char buf[16] = "****";
+        purr_tui_field_t f;
+        purr_tui_field_init(&f, buf, sizeof(buf), 0);
+        f.len = (int)strlen(buf);
+        f.cur = f.len;
+        purr_tui_field_draw(t, &f, d.x + 2, d.y + 4, 16, 1, look);
+        purr_tui_text(t, d.x + 2, d.y + 7, "Sign in to see your options.", st->dlg);
+    } else {
+        purr_tui_text(t, d.x + 2, d.y + 3, "You can switch the security checks", st->dlg);
+        purr_tui_text(t, d.x + 2, d.y + 4, "off for now to see if that fixes", st->dlg);
+        purr_tui_text(t, d.x + 2, d.y + 5, "it. It leaves you open to risks,", st->dlg);
+        purr_tui_text(t, d.x + 2, d.y + 6, "so if it works, update soon.", st->dlg);
+        const char *b[2] = {"Switch off", "Leave on"};
+        purr_tui_buttons_t bt;
+        purr_tui_buttons_init(&bt, b, 2);
+        bt.focus = 1;
+        purr_tui_buttons_draw(t, &bt, d.x + 2, d.y + 9, look);
+    }
+    keys4(t, st, "Select", "Back");
+}
+
 static int write_ppm(const char *dir, const char *name, const purr_tui_t *t, const purr_tui_font_t *f, const purr_tui_theme_t *th)
 {
     int w = t->cols * f->w, h = t->rows * f->h;
@@ -371,6 +439,12 @@ int main(int argc, char **argv)
     V2("9-kitten-wipe", v2_kitten_wipe(&t, &k_dos));
     V2("a-loader-harden", v2_loader_harden(&t, &k_dos, 1));
     V2("b-loader-harden-nolock", v2_loader_harden(&t, &k_dos, 0));
+    V2("c-loader-version", v2_loader_version(&t, &k_dos, 1));
+    V2("d-loader-version-nodev", v2_loader_version(&t, &k_dos, 0));
+    V2("e-loader-legacy", v2_loader_legacy(&t, &k_dos, 0));
+    V2("f-loader-legacy-confirm", v2_loader_legacy(&t, &k_dos, 1));
+    V2("g-loader-relax-signin", v2_loader_relax(&t, &k_dos, 0));
+    V2("h-loader-relax-offer", v2_loader_relax(&t, &k_dos, 1));
     purr_tui_init(&t, 25, 25, front, shown);
     v2_loader_home(&t, &k_paper, 1);
     if (write_ppm(argv[1], "waveshare-v2-1-loader-home", &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0) {

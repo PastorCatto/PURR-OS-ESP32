@@ -287,6 +287,9 @@ static const char *display_name(const char *label, int problem)
     if (problem && label[0] == 'K' && label[1] == 'i') {        /* "KittenOS" */
         return "Start recovery";
     }
+    if (problem && label[0] == 'B') {                           /* "Broken Kitty": on a failed check it is the rescue mode, by that name */
+        return "Rescue mode";
+    }
     return label;
 }
 
@@ -473,9 +476,10 @@ static void fb_draw_choice(const purr_menu_t *m, int problem)
         col = UI_WARN;
         d1 = "Restarts the device.";
     } else if (m->entries[m->selected].part < 0) {
-        fb_upper(big, "Broken Kitty");
+        fb_upper(big, problem ? "Rescue mode" : "Broken Kitty");
         col = UI_ORANGE;
-        d1 = "Starts Broken Kitty.";
+        d1 = problem ? "If you're seeing this," : "Starts Broken Kitty.";
+        d2 = problem ? "you REALLY broke it." : 0;
     } else if (is_kittenos(lab)) {
         fb_upper(big, problem ? "Start recovery" : lab);
         col = UI_ORANGE;
@@ -549,6 +553,15 @@ static int kbd_menu(const purr_boot_services_t *svc, const purr_boot_part_t *par
         purr_menu_add_restart(&m);
     }
     purr_menu_add_loader(&m);
+    if (problem) {                                        /* a failed check: rescue mode (Broken Kitty) is the default and opens by itself after a short count */
+        for (int i = 0; i < m.count; i++) {
+            if (m.entries[i].part == -1) {
+                m.selected = m.default_sel = i;
+            }
+        }
+        m.timeout_ms = 5000;
+        m.counting = 1;
+    }
     ui_frame_small();
     s_frame = 1;
     if (problem) {
