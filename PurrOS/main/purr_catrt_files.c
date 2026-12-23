@@ -3,7 +3,7 @@
  *
  * The file system itself checks no owners (purr_fs.c), so what an app may reach is decided here: a path under /home/<signed-in user> needs "shared-storage" and
  * may be changed; any other path needs "system-files", which only an administrator can be granted, and is read-only; and purr_fsscope.c keeps some places closed
- * to every app, whatever it was granted. One exception: an app reads its own folder on the SD card (/sd/purr/<app>/) without asking.
+ * to every app, whatever it was granted. One exception: an app reads and writes its own folder on the SD card (/sd/purr/<app>/) without asking.
  */
 #include "purr_catrt_files.h"
 
@@ -41,7 +41,7 @@ static int allow(const char *path, int write)
         return PURR_FILES_BAD;
     }
     char app[PURR_RT_NAME_LEN];
-    if (!write && purr_catrt_caller(app, sizeof(app)) >= 0 && purr_fsscope_app_sd(path, app)) {
+    if (purr_catrt_caller(app, sizeof(app)) >= 0 && purr_fsscope_app_sd(path, app)) {
         return 0;
     }
     switch (purr_fsscope_need(path, purr_login_current()->name, write)) {
@@ -168,17 +168,54 @@ int purr_catrt_files_load(const char *path, uint8_t **out, size_t *len, size_t m
 static int cc_mkdir(const char *path)
 {
     int a = allow(path, 1);
-    return a != 0 ? a : map(purr_fs_mkdir(purr_login_fs(), path));
+    if (a != 0) {
+        return a;
+    }
+    return map(purr_sd_is_path(path) ? purr_sd_mkdir(path) : purr_fs_mkdir(purr_login_fs(), path));
 }
 
 static int cc_remove(const char *path)
 {
     int a = allow(path, 1);
-    return a != 0 ? a : map(purr_fs_remove(purr_login_fs(), path));
+    if (a != 0) {
+        return a;
+    }
+    return map(purr_sd_is_path(path) ? purr_sd_remove(path) : purr_fs_remove(purr_login_fs(), path));
+}
+
+/* The folders above a file in the app's card folder, made as needed (/sd/purr, /sd/purr/<app> and what is below it). Errors show when the file is written. */
+static void sd_parents(const char *path)
+{
+    char p[PATH_MAX_LEN + 1];
+    snprintf(p, sizeof(p), "%s", path);
+    for (char *q = p + 4; (q = strchr(q, '/')) != NULL; q++) {      /* after "/sd/" */
+        *q = '\0';
+        purr_sd_mkdir(p);
+        *q = '/';
+    }
+}
+
+static int cc_write(const char *path, const void *data, uint32_t len)
+{
+    int a = allow(path, 1);
+    if (a != 0) {
+        return a;
+    }
+    if (len > PURR_FILES_WRITE_MAX || (len > 0 && (data == NULL || !purr_catrt_ptr_ok(data, len, 0)))) {
+        return PURR_FILES_BAD;
+    }
+    if (purr_sd_is_path(path)) {
+        sd_parents(path);
+        return map(purr_sd_write(path, data, len));
+    }
+    return map(purr_fs_write(purr_login_fs(), path, data, len) < 0 ? -1 : 0);
 }
 
 static int cc_rename(const char *from, const char *to)
 {
+    if (purr_sd_is_path(from) || purr_sd_is_path(to)) {
+        return PURR_FILES_BAD;                      /* not on the card: write() and remove() do it */
+    }
     int a = allow(from, 1);
     if (a == 0) {
         a = allow(to, 1);
@@ -204,6 +241,9 @@ static int acc_cb(void *vctx, const void *data, uint32_t n)
 
 static int cc_copy(const char *from, const char *to)
 {
+    if (purr_sd_is_path(from) || purr_sd_is_path(to)) {
+        return PURR_FILES_BAD;
+    }
     int a = allow(from, 0);
     if (a == 0) {
         a = allow(to, 1);
@@ -234,7 +274,7 @@ static int cc_copy(const char *from, const char *to)
 }
 
 static const purr_cc_files_t s_cc_files = {
-    .version = 1,
+    .version = 2,
     .home = cc_home,
     .is_admin = cc_is_admin,
     .list = cc_list,
@@ -244,6 +284,7 @@ static const purr_cc_files_t s_cc_files = {
     .remove = cc_remove,
     .rename = cc_rename,
     .copy = cc_copy,
+    .write = cc_write,
 };
 
 void purr_catrt_files_init(void)

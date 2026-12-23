@@ -159,6 +159,7 @@ void purr_catrt_set_files(const void *table);
 void purr_catrt_set_messaging(const void *table);       /* purr_catrt_msg.c */
 void purr_catrt_set_contacts(const void *table);
 void purr_catrt_set_devices(const void *table);
+void purr_catrt_set_net(const void *table, void (*release)(int slot));     /* purr_catrt_net.c */
 void purr_catrt_set_store(const void *table);
 void purr_catrt_set_power(const void *table, void (*stopped)(int slot, const char *name), void (*paused)(int slot));
 /* Called when the runtime freezes an app's task (it left the screen and may not run in the background): drop its locks and alarms. */

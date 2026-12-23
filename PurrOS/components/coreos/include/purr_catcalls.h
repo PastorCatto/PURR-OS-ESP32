@@ -264,6 +264,7 @@ typedef struct {
  *   "shared-storage": read and change files under the user's home folder.
  *   "system-files":   read (never change) files anywhere else; administrators only.
  * The permission file /home/<user>/permissions.conf can be read but never changed through this. A file is copied whole (at most 64 KB). */
+#define PURR_FILES_WRITE_MAX (512u * 1024u)
 #define PURR_FILES_OK      0
 #define PURR_FILES_BAD    -1    /* a bad path, a missing file, or the file system refused */
 #define PURR_FILES_DENIED -2
@@ -281,7 +282,30 @@ typedef struct {
     int  (*remove)(const char *path);                   /* a file or an empty folder */
     int  (*rename)(const char *from, const char *to);
     int  (*copy)(const char *from, const char *to);     /* a file, not a folder */
+
+    /* ---- version 2 (appended) ---- Writes (replaces) a whole file of up to PURR_FILES_WRITE_MAX bytes: under the user's home with "shared-storage", or in the
+     * app's own folder on the card (/sd/purr/<app>/, no permission), whose folders it makes. */
+    int  (*write)(const char *path, const void *data, uint32_t len);
 } purr_cc_files_t;
+
+/* -------------------------------------------------------------------- net */
+/* Downloading, behind the "network" permission (asked like any other). One HTTP or HTTPS GET at a time: get() returns at once, the app gets PURR_APPEV_UI with
+ * the name "net" when it ends (arg 0 it worked, 1 it did not), status() gives the size and read() copies the body and frees it. */
+#define PURR_NET_OK       0
+#define PURR_NET_BAD     -1
+#define PURR_NET_DENIED  -2
+#define PURR_NET_ASK     -3             /* the user is being asked: wait for PURR_APPEV_PERM, then call again */
+#define PURR_NET_BUSY    -4
+#define PURR_NET_MAX     (512u * 1024u) /* a longer body fails */
+
+typedef struct {
+    uint32_t version;                               /* 1 */
+    int  (*online)(void);                           /* 1 when there is a network */
+    int  (*get)(const char *url);                   /* PURR_NET_OK or a code above */
+    int  (*status)(uint32_t *len);                  /* PURR_NET_OK with len, PURR_NET_BUSY still running, PURR_NET_BAD failed or nothing */
+    int  (*read)(void *buf, uint32_t cap);          /* the bytes copied, or < 0 (cap must hold all of them) */
+    int  (*error)(char *out, size_t cap);           /* why the last get() failed */
+} purr_cc_net_t;
 
 /* -------------------------------------------------------------------- devices */
 /* Finding and setting up hardware, keeping drivers and the system up to date, and the developer server (what the Device Manager app does).

@@ -127,6 +127,8 @@ static const void *s_store_table;
 static const void *s_ui_table, *s_storage_table;       /* registered by purr_catrt_ui.c / purr_catrt_storage.c */
 static purr_catrt_ui_lifecycle_fn s_ui_lifecycle;
 static void (*s_storage_release)(int slot);
+static const void *s_net_table;
+static void (*s_net_release)(int slot);
 static const void *s_power_table;
 static void (*s_power_stopped)(int slot, const char *name);
 static void (*s_power_paused)(int slot);
@@ -538,6 +540,9 @@ static void teardown(rtdev_t *d)
     }
     if (s_storage_release != NULL) {
         s_storage_release((int)(d - s_dev));        /* flush and close what the app left open */
+    }
+    if (s_net_release != NULL) {
+        s_net_release((int)(d - s_dev));            /* a download it was waiting for is dropped */
     }
     for (int i = 0; i < MAX_TIMERS; i++) {
         if (d->timer[i]) {
@@ -1043,6 +1048,11 @@ void purr_catrt_set_storage(const void *table, void (*release)(int slot))
 }
 
 void purr_catrt_set_messaging(const void *table) { s_messaging_table = table; }
+void purr_catrt_set_net(const void *table, void (*release)(int slot))
+{
+    s_net_table = table;
+    s_net_release = release;
+}
 void purr_catrt_set_contacts(const void *table) { s_contacts_table = table; }
 
 void purr_catrt_set_files(const void *table)
@@ -1423,6 +1433,9 @@ static const void *catcall_get(const char *name, uint32_t min_version)
     }
     if (strcmp(name, "files") == 0 && s_files_table != NULL && min_version <= ((const uint32_t *)s_files_table)[0]) {
         return s_files_table;
+    }
+    if (strcmp(name, "net") == 0 && s_net_table != NULL && min_version <= ((const uint32_t *)s_net_table)[0]) {
+        return s_net_table;
     }
     if (strcmp(name, "messaging") == 0 && s_messaging_table != NULL && min_version <= ((const uint32_t *)s_messaging_table)[0]) {
         return s_messaging_table;

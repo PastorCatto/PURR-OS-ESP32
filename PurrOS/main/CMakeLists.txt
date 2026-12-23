@@ -1,5 +1,5 @@
 set(main_srcs "main.c" "purr_mem_plat.c" "purr_audit_plat.c" "commands.c" "services/accounts.c" "services/bootswap.c" "services/drvguard.c" "services/netinstall.c" "recovery_loader.c" "purr_tui_dev.c" "purr_drvpart_plat.c" "recovery_screen.c" "login.c" "purr_slot_trailer.c" "purr_trust_os.c" "purr_resetnote_os.c"
-              "purr_catrt.c" "purr_catrt_storage.c" "purr_settings.c" "purr_power_plat.c" "purr_catrt_power.c" "purr_catrt_audio.c" "purr_catrt_media.c" "purr_catrt_radio.c" "purr_catrt_files.c" "purr_netguard.c" "purr_battery.c" "purr_radio_bars.c" "purr_clock.c" "purr_bootupdate.c" "purr_kbdlight.c"
+              "purr_catrt.c" "purr_catrt_storage.c" "purr_settings.c" "purr_power_plat.c" "purr_catrt_power.c" "purr_catrt_audio.c" "purr_catrt_media.c" "purr_catrt_radio.c" "purr_catrt_files.c" "purr_catrt_net.c" "purr_netguard.c" "purr_battery.c" "purr_radio_bars.c" "purr_clock.c" "purr_bootupdate.c" "purr_kbdlight.c"
               "oobe_job.c" "oobe_ui.c" "recovery_app.c" "recovery_tui.c" "purr_hwscan_plat.c" "purr_hwsetup.c" "purr_netsettle.c" "purr_sysupdate.c" "oobe_firstboot.c" "purr_lan_discover.c" "purr_recovery_src.c" "purr_drvcmds.c" "purr_catrt_devices.c" "purr_store.c" "purr_builtin_apps.c" "purr_sd.c")
 set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
              mbedtls esp_http_client app_update heap esp_mm
@@ -129,7 +129,7 @@ if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/commands.c" "${CMAKE_CURRENT_LIST_DIR}/purr_ipod.c" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
     # the 4.4-style shell and the shared screens it brings in are compiled for size too (the kernel slot had about 2% to spare; the iPod shell was in this list for the same reason); 2026-12-19: the Store, OOBE, catcalls and the other large UI-side files joined it, to give the next feature some room
     foreach(holo_f purr_holo.c purr_holo_home.c purr_holo_shade.c purr_holo_lock.c purr_ui_settings.c purr_ui_theme.c purr_catrt_ui.c purr_ui_appscreen.c purr_ui_tasks.c purr_ui_perm.c purr_ui_devportal.c purr_ui_widgets.c
-            purr_store.c purr_oobe.c purr_catrt.c purr_hwsetup.c purr_rd_host.c purr_builtin_apps.c purr_catrt_msg.c purr_shell_abi.c purr_drvcmds.c purr_ui_config.c purr_ui_assets.c purr_catrt_files.c purr_catrt_devices.c purr_catrt_audio.c purr_catrt_media.c purr_catrt_link.c purr_catrt_radio.c)
+            purr_store.c purr_oobe.c purr_catrt.c purr_hwsetup.c purr_rd_host.c purr_builtin_apps.c purr_catrt_msg.c purr_shell_abi.c purr_drvcmds.c purr_ui_config.c purr_ui_assets.c purr_catrt_files.c purr_catrt_net.c purr_catrt_devices.c purr_catrt_audio.c purr_catrt_media.c purr_catrt_link.c purr_catrt_radio.c)
         if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/${holo_f}")
             set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/${holo_f}" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
         endif()

@@ -280,6 +280,14 @@ For emulators and games as portable modules (plan5, "Game packages"). Decided wi
 
 **Still to do from the list:** Files (a list app with actions that touch files), the Mini and Server Tools painting descriptions; the Doom port is last (owner).
 
+## Maps (owner, 2026-12-22: "a low polygon 3d map", by Wi-Fi and SD card; built 2026-12-23, tested on the PC, NOT run on a device)
+- **Data:** OpenStreetMap (ODbL, the app shows the credit). Google's maps may not be converted or kept, so they are not used. `tools/maps/maps.py build --bbox S W N E` makes tiles for the card; `maps.py serve` answers the device over Wi-Fi and makes each missing tile when first asked (through an Overpass server: it is told the rectangle, nothing else).
+- **Tiles** (`Apps/maps/map_draw.h`): zoom 15 with buildings and their heights, zoom 12 for the far view; roads by class, water (including sea from the coastline), parks, rail, place and street names. About 17 KB a zoom-15 tile for lower Manhattan.
+- **The app** (`Apps/maps`, `tools/maps/build.sh`, 24 KB): full screen, tilted 3D or straight down, pan, turn, zoom from 100 m to 6.5 km. Tiles come from `/sd/purr/maps/`, else from the server (asked once, "network"), and are kept on the card. The server address is typed with the game buttons.
+- **What the OS gained:** the `net` catcall (`purr_cc_net_t`, `purr_catrt_net.c`); `files` version 2 with `write()`; an app may write its own card folder.
+- **PC test:** `tools/maps/render.sh TILES` runs the app's code on a fake PURR with memory checkers, takes screenshots and draws 600 damaged tiles.
+- **Open:** run on the T-Deck (drawing speed); show the device's position from GPS (needs a location service for apps, with "location"); search; the tile server is plain HTTP on the local network, so its tiles are not signed.
+
 ## Files converted to a v3 daemon (2026-11-27, 1.2.0; built, host-checked, NOT seen running)
 `Apps/files/files.c` serves `places` (Home, and System files for an administrator), `dir` (a folder's entries, folders first then by name, up to 20 shown), `item` (one entry) and `text` (the first 16 lines of a file) and does `mkdir`, `rename`, `copy`, `paste`, `remove`. Screens (`ui/default.toml`, `ui/ipod.toml`): the places, a folder (rows, "New folder", "Paste here"), an entry (Open or View, Copy, Rename, Delete), a text viewer, a Delete confirmation, and typing screens. The old drawing version is `Apps/files/legacy/files_v2.c`.
 - **New in the description language:** a **tap may be a field of the row** (`tap = "{go}"`: the app says where each row goes, "open:dir?..." for a folder and "open:item?..." for a file, so one row template serves both) and so may a link (`"Open|{open}"`); the compiler checks that the field exists. A detail screen's links can use the fields of its one record (the shell gives them the first record).
