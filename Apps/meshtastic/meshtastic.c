@@ -29,6 +29,7 @@ static const purr_cc_radio_t *rad;
 static const purr_cc_ui_t *ui;
 static const purr_cc_app_t *app;
 static const purr_cc_contacts_t *con_tab;
+static const purr_cc_location_t *loc;             /* NULL on a system without it */
 
 #define CONFIG_MAGIC 0x4D545332u        /* "MTS2": 2 = pass-on is off until the person turns it on (the town mesh is live) */
 #define TICK_MS 20
@@ -69,6 +70,38 @@ static uint32_t s_lease_try_ms;
 static uint32_t s_lease_not_before;         /* after handing the radio back: not asked for again before this time */
 static struct { uint32_t pkt, msg; } s_sent[8];
 static int s_sent_next;
+
+#define SHARE_POS_OFF     0
+#define SHARE_POS_COARSE  1             /* rounded to about 700 m */
+#define SHARE_POS_EXACT   2
+#define POS_EVERY_MS      900000u       /* 15 minutes */
+#define TELE_EVERY_MS     1800000u      /* 30 minutes */
+#define SHARE_SOON_MS     20000u        /* after the start, or a change of mind */
+#define HELD_TRIES        5
+
+/* What this device tells the mesh about itself, and whether it reads its GPS to show distances. All off until the person turns it on; kept in its own
+ * file, so a change in the other settings' layout never resets or grants them. */
+static struct {
+    uint8_t version;                    /* 1 */
+    uint8_t distances;                  /* read the GPS to show how far away nodes are */
+    uint8_t position;                   /* SHARE_POS_*: what goes out */
+    uint8_t battery;                    /* battery, uptime and channel use go out */
+} s_share;
+static uint32_t s_pos_due, s_tele_due;
+static purr_cc_fix_t s_fix;             /* the last position the receiver gave */
+static uint32_t s_fix_ms, s_fix_asked;  /* 0: none yet */
+
+static uint8_t s_held[255];             /* a frame the radio would not send because the air was busy */
+static uint8_t s_held_len, s_held_tries;
+static uint32_t s_held_due;
+
+static uint16_t s_air_min[6];           /* ms of air heard or sent, in each 10 s of the last minute */
+static uint32_t s_air_hour[6];          /* ms sent, in each 10 minutes of the last hour */
+static uint32_t s_air_min_slot, s_air_hour_slot;
+
+static purr_mt_route_t s_trace;         /* the last answered "which way to you" */
+static uint32_t s_trace_node;
+static uint8_t s_trace_new;
 
 static void svc_online(int on)
 {
@@ -409,6 +442,163 @@ static void try_lease(void)
 
 /* ---------------------------------------------------------------- Messages <-> the mesh */
 
+/* ---------------------------------------------------------------- the air: how busy it is, and a frame that waits for it to be free */
+
+static void air_roll(uint32_t t)
+{
+    uint32_t a = t / 10000u, b = t / 600000u;
+    if (a - s_air_min_slot > 6u) {
+        s_air_min_slot = a - 6u;
+    }
+    while (s_air_min_slot != a) {
+        s_air_min[++s_air_min_slot % 6u] = 0;
+    }
+    if (b - s_air_hour_slot > 6u) {
+        s_air_hour_slot = b - 6u;
+    }
+    while (s_air_hour_slot != b) {
+        s_air_hour[++s_air_hour_slot % 6u] = 0;
+    }
+}
+
+static void air_add(size_t len, int ours)
+{
+    if (s_node.cfg.preset == NULL) {
+        return;
+    }
+    air_roll(now_ms());
+    uint32_t ms = purr_mt_airtime_ms(s_node.cfg.preset, len);
+    uint32_t v = s_air_min[s_air_min_slot % 6u] + ms;
+    s_air_min[s_air_min_slot % 6u] = v > 0xFFFFu ? 0xFFFFu : (uint16_t)v;
+    if (ours) {
+        s_air_hour[s_air_hour_slot % 6u] += ms;
+    }
+}
+
+/* The one way out. The radio listens first: when someone else keeps talking it sends nothing, and the frame is tried again a moment later. */
+static void transmit(const uint8_t *frame, size_t len)
+{
+    int r = rad->send(frame, len, 4000);
+    if (r == PURR_RADIO_AIR_BUSY && s_held_tries < HELD_TRIES) {
+        if (frame != s_held) {
+            memcpy(s_held, frame, len);
+        }
+        s_held_len = (uint8_t)len;
+        s_held_tries++;
+        s_held_due = now_ms() + 300u + rad->random32() % 700u;
+        return;
+    }
+    s_held_len = 0;
+    s_held_tries = 0;
+    if (r == PURR_RADIO_OK) {
+        s_n_tx++;
+        air_add(len, 1);
+    } else if (r == PURR_RADIO_LOST) {
+        s_leased = 0;
+        svc_online(0);
+    }
+}
+
+/* ---------------------------------------------------------------- this device's position, and what it tells the mesh */
+
+static void load_share(void)
+{
+    memset(&s_share, 0, sizeof(s_share));
+    s_share.version = 1;
+    int h = stg != NULL ? stg->open("share.bin", PURR_CC_O_READ) : -1;
+    if (h < 0) {
+        return;
+    }
+    uint8_t b[4] = {0, 0, 0, 0};
+    if (stg->read(h, b, sizeof(b)) == (int)sizeof(b) && b[0] == 1 && b[2] <= SHARE_POS_EXACT) {
+        s_share.distances = b[1] == 1;
+        s_share.position = b[2];
+        s_share.battery = b[3] == 1;
+    }
+    stg->close(h);
+}
+
+static void save_share(void)
+{
+    if (stg == NULL) {
+        return;
+    }
+    int h = stg->open("share.bin", PURR_CC_O_WRITE | PURR_CC_O_CREATE | PURR_CC_O_TRUNC);
+    if (h >= 0) {
+        stg->write(h, &s_share, sizeof(s_share));
+        stg->close(h);
+    }
+}
+
+static int wants_gps(void) { return loc != NULL && (s_share.distances || s_share.position != SHARE_POS_OFF); }
+
+/* The device's own position, when the person lets the app use it; the receiver is asked at most every 10 s. 1 with a fix from the last five minutes. */
+static int own_fix(void)
+{
+    if (!wants_gps()) {
+        return 0;
+    }
+    uint32_t t = now_ms();
+    if (s_fix_asked == 0 || t - s_fix_asked >= 10000u) {
+        s_fix_asked = t != 0 ? t : 1u;                        /* 0 means "never" */
+        purr_cc_fix_t f;
+        if (loc->get(&f) == PURR_LOC_FIX && f.age_ms < 120000u) {
+            s_fix = f;
+            s_fix_ms = t != 0 ? t : 1u;
+        }
+    }
+    return s_fix_ms != 0 && t - s_fix_ms < 300000u;
+}
+
+/* Position and telemetry, when turned on: once soon, then every quarter and half hour. Nothing at all while listening only. */
+static void share_tick(uint32_t t)
+{
+    if (!s_tx_on || !s_leased) {
+        return;
+    }
+    uint8_t b[64];
+    uint32_t unix_now = sys != NULL ? (uint32_t)sys->unix_time() : 0;
+    if (s_share.position != SHARE_POS_OFF && (int32_t)(t - s_pos_due) >= 0) {
+        s_pos_due = t + 60000u;                                         /* no fix yet: look again in a minute */
+        if (own_fix()) {
+            purr_mt_pos_t p;
+            memset(&p, 0, sizeof(p));
+            p.lat_e7 = s_fix.lat_e7;
+            p.lon_e7 = s_fix.lon_e7;
+            p.alt_m = s_fix.alt_m;
+            p.has_alt = 1;
+            p.time = unix_now;
+            p.precision = s_share.position == SHARE_POS_COARSE ? 16 : 32;
+            int n = purr_mt_pos_put(&p, b, sizeof(b));
+            if (n > 0 && purr_mt_node_send_data(&s_node, t, PURR_MT_BROADCAST, -1, PURR_MT_PORT_POSITION, b, (size_t)n) == 0) {
+                s_pos_due = t + POS_EVERY_MS;
+            }
+        }
+    }
+    if (s_share.battery && (int32_t)(t - s_tele_due) >= 0) {
+        purr_mt_telemetry_t m;
+        memset(&m, 0, sizeof(m));
+        m.has_dev = 1;
+        m.time = unix_now;
+        int pct = sys != NULL ? sys->battery_percent() : -1;
+        m.battery = pct < 0 ? 255 : (uint8_t)(pct > 100 ? 100 : pct);      /* 255: no gauge, left out */
+        air_roll(t);
+        uint32_t minute = 0, hour = 0;
+        for (int i = 0; i < 6; i++) {
+            minute += s_air_min[i];
+            hour += s_air_hour[i];
+        }
+        m.chan_util_x10 = (uint16_t)(minute / 60u > 1000u ? 1000u : minute / 60u);
+        m.air_util_x10 = (uint16_t)(hour / 3600u > 1000u ? 1000u : hour / 3600u);
+        m.uptime_s = t / 1000u;
+        int n = purr_mt_telemetry_put(&m, b, sizeof(b));
+        s_tele_due = t + 60000u;
+        if (n > 0 && purr_mt_node_send_data(&s_node, t, PURR_MT_BROADCAST, -1, PURR_MT_PORT_TELEMETRY, b, (size_t)n) == 0) {
+            s_tele_due = t + TELE_EVERY_MS;
+        }
+    }
+}
+
 static int channel_by_name(const char *name)
 {
     for (int i = 0; i < PURR_MT_MAX_CHANNELS; i++) {
@@ -512,6 +702,10 @@ static void deliver_events(void)
     while (purr_mt_node_event(&s_node, &e)) {
         if (e.kind == PURR_MT_EV_PRIVATE) {
             private_in(&e);
+        } else if (e.kind == PURR_MT_EV_TRACE) {
+            s_trace = s_node.trace;
+            s_trace_node = e.from;
+            s_trace_new = 1;                                            /* the screen is brought up to date by the loop */
         } else if (msg == NULL) {
             continue;                                                   /* no Messages on this device: texts and acknowledgements have nowhere to go */
         } else if (e.kind == PURR_MT_EV_TEXT) {
@@ -566,7 +760,7 @@ static int s_h_in;                                  /* the page's text field */
 static int s_h_row[PURR_MT_MAX_NODES];
 static uint32_t s_row_node[PURR_MT_MAX_NODES];
 static int s_rows;
-static int settings_row[7];
+static int settings_row[10];
 
 static void utoa_(char *dst, uint32_t v)
 {
@@ -687,6 +881,70 @@ static void show_home(void)
     s_h_btn[4] = ui->button("Stop Meshtastic");
 }
 
+/* How far and which way a position is from this device's: "350 m north", "1.2 km southwest". Flat-earth arithmetic, good enough on a mesh's distances. */
+static void fmt_away(char *dst, size_t cap, int32_t lat_e7, int32_t lon_e7)
+{
+    int64_t dlon = (int64_t)lon_e7 - s_fix.lon_e7;
+    if (dlon > 1800000000) {
+        dlon -= 3600000000LL;
+    } else if (dlon < -1800000000) {
+        dlon += 3600000000LL;
+    }
+    float mid = ((float)lat_e7 + (float)s_fix.lat_e7) * 0.5f * 1e-7f * 0.01745329f;
+    float m2 = mid * mid;
+    float cos_mid = 1.0f - m2 / 2.0f * (1.0f - m2 / 12.0f * (1.0f - m2 / 30.0f * (1.0f - m2 / 56.0f)));
+    float north = (float)(lat_e7 - s_fix.lat_e7) * 0.011132f, east = (float)dlon * 0.011132f * cos_mid;          /* metres */
+    float kn = north / 1000.0f, ke = east / 1000.0f, sq = kn * kn + ke * ke, km = sq > 1.0f ? sq : 1.0f;
+    for (int i = 0; i < 32; i++) {
+        km = 0.5f * (km + sq / km);
+    }
+    uint32_t metres = (uint32_t)(km * 1000.0f + 0.5f);
+    dst[0] = '\0';
+    if (metres < 1000u) {
+        cat_num(dst, cap, (metres + 5u) / 10u * 10u);
+        cat(dst, cap, " m");
+    } else if (metres < 10000u) {
+        uint32_t tenths = (metres + 50u) / 100u;
+        cat_num(dst, cap, tenths / 10u);
+        cat(dst, cap, ".");
+        cat_num(dst, cap, tenths % 10u);
+        cat(dst, cap, " km");
+    } else {
+        cat_num(dst, cap, (metres + 500u) / 1000u);
+        cat(dst, cap, " km");
+    }
+    float an = north < 0 ? -north : north, ae = east < 0 ? -east : east;
+    cat(dst, cap, " ");
+    if (an * 2.414f >= ae) {                                            /* within 22.5 degrees of an axis: that axis alone */
+        cat(dst, cap, north >= 0 ? "north" : "south");
+    }
+    if (ae * 2.414f >= an) {
+        cat(dst, cap, east >= 0 ? "east" : "west");
+    }
+}
+
+/* "you > ab12 6 dB > cd34": who passed it on, and how well each of them (and the far end) heard it. */
+static void fmt_route(char *dst, size_t cap, const char *from, const uint32_t *hops, int n, const int8_t *snr, int nsnr, const char *to)
+{
+    copy(dst, cap, from);
+    for (int i = 0; i <= n; i++) {
+        char name[24];
+        if (i < n) {
+            who(name, sizeof(name), hops[i]);
+        } else {
+            copy(name, sizeof(name), to);
+        }
+        cat(dst, cap, " > ");
+        cat(dst, cap, name);
+        if (i < nsnr && snr[i] != -128) {
+            int db = snr[i] / 4;
+            cat(dst, cap, db < 0 ? " -" : " ");
+            cat_num(dst, cap, (uint32_t)(db < 0 ? -db : db));
+            cat(dst, cap, " dB");
+        }
+    }
+}
+
 static void show_nodes(void)
 {
     page_begin(P_NODES, "Nodes", 1);
@@ -723,7 +981,12 @@ static void show_nodes(void)
         char a[24];
         ago(a, sizeof(a), now - nd->last_heard_ms);
         cat(sub, sizeof(sub), a);
-        if (nd->has_pos) {
+        if (nd->has_pos && own_fix()) {
+            char d[32];
+            fmt_away(d, sizeof(d), nd->lat_e7, nd->lon_e7);
+            cat(sub, sizeof(sub), " · ");
+            cat(sub, sizeof(sub), d);
+        } else if (nd->has_pos) {
             cat(sub, sizeof(sub), " · position known");
         }
         s_h_row[i] = ui->row(title, sub);
@@ -774,14 +1037,59 @@ static void show_node(uint32_t num)
             cat(line, sizeof(line), ", ");
             cat(line, sizeof(line), lo);
             ui->label(line, PURR_UI_ROLE_TEXT);
+            if (own_fix()) {
+                fmt_away(line, sizeof(line), nd->lat_e7, nd->lon_e7);
+                cat(line, sizeof(line), " of you");
+                ui->label(line, PURR_UI_ROLE_TEXT);
+            }
+        }
+        if (nd->has_dev) {
+            line[0] = '\0';
+            if (nd->battery <= 101) {
+                copy(line, sizeof(line), nd->battery > 100 ? "On external power" : "Battery ");
+                if (nd->battery <= 100) {
+                    cat_num(line, sizeof(line), nd->battery);
+                    cat(line, sizeof(line), "%");
+                }
+                cat(line, sizeof(line), " · ");
+            }
+            cat(line, sizeof(line), "air busy ");
+            cat_num(line, sizeof(line), nd->chan_util_x10 / 10u);
+            cat(line, sizeof(line), "% · up ");
+            cat_num(line, sizeof(line), nd->uptime_s / 3600u);
+            cat(line, sizeof(line), " h");
+            ui->label(line, PURR_UI_ROLE_DIM);
+        }
+        if (nd->has_env) {
+            int t10 = nd->temp_x10;
+            copy(line, sizeof(line), t10 < 0 ? "-" : "");
+            t10 = t10 < 0 ? -t10 : t10;
+            cat_num(line, sizeof(line), (uint32_t)(t10 / 10));
+            cat(line, sizeof(line), ".");
+            cat_num(line, sizeof(line), (uint32_t)(t10 % 10));
+            cat(line, sizeof(line), " °C · humidity ");
+            cat_num(line, sizeof(line), nd->humidity);
+            cat(line, sizeof(line), "%");
+            ui->label(line, PURR_UI_ROLE_DIM);
         }
         ui->label(nd->has_key ? "Has a public key: direct messages can be sealed." : "No public key known yet.", PURR_UI_ROLE_DIM);
+    }
+    if (s_trace_node == num && num != 0) {
+        char them[24], route[200];
+        who(them, sizeof(them), num);
+        fmt_route(route, sizeof(route), "you", s_trace.route, s_trace.n, s_trace.snr, s_trace.nsnr, them);
+        ui->label("Route there:", PURR_UI_ROLE_DIM);
+        ui->label(route, PURR_UI_ROLE_TEXT);
+        fmt_route(route, sizeof(route), them, s_trace.back, s_trace.nback, s_trace.snr_back, s_trace.nsnr_back, "you");
+        ui->label("And back:", PURR_UI_ROLE_DIM);
+        ui->label(route, PURR_UI_ROLE_TEXT);
     }
     ui->spacer(6);
     s_h_btn[0] = ui->button("Message");
     int in = con_tab != NULL ? (int)con_tab->find("meshtastic", id) : 0;
     s_h_btn[1] = ui->button(in > 0 ? "In your contacts" : "Save to contacts");
     s_h_btn[2] = ui->button("Administer");
+    s_h_btn[3] = ui->button("Trace route");
 }
 
 static void show_channels(void)
@@ -859,7 +1167,30 @@ static void show_settings(void)
     copy(t, sizeof(t), "Listen only: ");
     cat(t, sizeof(t), yes_no(!s_tx_on));
     settings_row[6] = ui->row(t, s_tx_on ? "messages and your node's name go out" : "nothing is sent; tap to join the mesh");
+    copy(t, sizeof(t), "Distances from me: ");
+    cat(t, sizeof(t), yes_no(s_share.distances));
+    settings_row[7] = ui->row(t, loc != NULL ? "uses the GPS; nothing about it is sent" : "this system cannot read the GPS");
+    copy(t, sizeof(t), "Share position: ");
+    cat(t, sizeof(t), s_share.position == SHARE_POS_OFF ? "off" : s_share.position == SHARE_POS_COARSE ? "about 700 m" : "exact");
+    settings_row[8] = ui->row(t, "anyone on your first channel can read it");
+    copy(t, sizeof(t), "Share battery: ");
+    cat(t, sizeof(t), yes_no(s_share.battery));
+    settings_row[9] = ui->row(t, "with uptime and how busy the air is");
     (void)sub;
+}
+
+/* A sharing setting changed: kept, and the GPS permission asked now, from the screen in front, not later in the background. */
+static void share_changed(void)
+{
+    save_share();
+    s_pos_due = s_tele_due = now_ms() + SHARE_SOON_MS;
+    s_fix_asked = 0;
+    s_fix_ms = 0;
+    if (wants_gps()) {
+        purr_cc_fix_t f;
+        (void)loc->get(&f);
+    }
+    show_settings();
 }
 
 static void show_name(void)
@@ -900,6 +1231,14 @@ static void click(int h)
             }
         } else if (h == s_h_btn[2]) {
             show_admin(s_node_sel);
+        } else if (h == s_h_btn[3]) {
+            if (!s_tx_on) {
+                ui->status("Listen only is on: nothing can be sent", 1);
+            } else if (purr_mt_node_trace(&s_node, now_ms(), s_node_sel, -1) != 0) {
+                ui->status("Asked for the route", 0);
+            } else {
+                ui->status("Could not ask", 1);
+            }
         } else if (h == s_h_btn[1] && con_tab != NULL) {
             char peer[12];
             node_name(peer, s_node_sel);
@@ -989,6 +1328,15 @@ static void click(int h)
             s_tx_on = (uint8_t)!s_tx_on;
             save_tx();
             show_settings();
+        } else if (h == settings_row[7]) {
+            s_share.distances = (uint8_t)!s_share.distances;
+            share_changed();
+        } else if (h == settings_row[8]) {
+            s_share.position = (uint8_t)((s_share.position + 1u) % 3u);
+            share_changed();
+        } else if (h == settings_row[9]) {
+            s_share.battery = (uint8_t)!s_share.battery;
+            share_changed();
         }
         break;
     case P_ADMIN:
@@ -1488,6 +1836,7 @@ static void pump(void)
     if (n > 0) {
         s_n_rx++;
         s_last_rssi = info.rssi_dbm;
+        air_add((size_t)n, 0);
         purr_mt_node_rx(&s_node, now_ms(), buf, (size_t)n, info.rssi_dbm, info.snr_db);
     } else if (n < 0 && n != PURR_RADIO_LOST) {
         s_n_rx_err++;
@@ -1496,16 +1845,31 @@ static void pump(void)
         svc_online(0);
         return;
     }
-    uint8_t out[255];
-    size_t ol = 0;
-    if (purr_mt_node_tick(&s_node, now_ms(), out, sizeof(out), &ol) && s_tx_on) {      /* listen only: the packet is dropped here, the one way out */
-        s_n_tx++;
-        if (rad->send(out, ol, 4000) == PURR_RADIO_LOST) {
-            s_leased = 0;
-            svc_online(0);
+    share_tick(now_ms());
+    if (!s_tx_on) {
+        s_held_len = 0;                                                 /* listen only: nothing waits to go out */
+        s_held_tries = 0;
+    }
+    if (s_held_len != 0) {
+        if ((int32_t)(now_ms() - s_held_due) >= 0) {
+            transmit(s_held, s_held_len);
+        }
+    } else {
+        uint8_t out[255];
+        size_t ol = 0;
+        if (purr_mt_node_tick(&s_node, now_ms(), out, sizeof(out), &ol) && s_tx_on) {      /* listen only: the packet is dropped here, the one way out */
+            transmit(out, ol);
         }
     }
     deliver_events();
+    if (s_trace_new) {
+        s_trace_new = 0;
+        if (ui != NULL && s_page == P_NODE && s_node_sel == s_trace_node) {
+            show_node(s_trace_node);
+        } else if (ui != NULL) {
+            ui->status("The route answer arrived: open the node", 0);
+        }
+    }
     admin_tick(t);
     if (s_rx_waiting && t - s_rx_since_ms > 90000u) {
         s_rx_waiting = 0;
@@ -1563,7 +1927,7 @@ static int on_create(const purr_app_env_t *env, const void *state, uint32_t len)
         app = (const purr_cc_app_t *)env->catcall_get("app", 1);       /* an older system: no way to step back without closing */
     }
     con_tab = (const purr_cc_contacts_t *)env->catcall_get("contacts", 1);
-    (void)sys;
+    loc = (const purr_cc_location_t *)env->catcall_get("location", 1);
     if (sc == NULL || rad == NULL) {
         say("meshtastic: needs the sched and radio catcalls\n");
         return -1;
@@ -1576,6 +1940,14 @@ static int on_create(const purr_app_env_t *env, const void *state, uint32_t len)
     s_lease_not_before = 0;
     s_leased = 0;
     load_config();
+    load_share();
+    s_held_len = 0;
+    s_held_tries = 0;
+    s_fix_asked = 0;
+    s_fix_ms = 0;
+    s_trace_node = 0;
+    s_trace_new = 0;
+    s_pos_due = s_tele_due = now_ms() + SHARE_SOON_MS;
     admin_load();
     join_and_share();
     save_config();                                                      /* the first start writes the defaults, so Messages' settings have a file to change */
@@ -1616,6 +1988,7 @@ static void on_event(const purr_app_event_t *ev)
         svc_online(0);
         s_lease_not_before = now_ms() + 60000u;                         /* and do not grab it back at once */
     } else if (ev->type == PURR_APPEV_PERM) {
+        s_fix_asked = 0;
         s_lease_try_ms = 0;                                             /* an answer to a prompt: try again now */
         s_lease_not_before = 0;
         if (msg != NULL && s_service < 0) {

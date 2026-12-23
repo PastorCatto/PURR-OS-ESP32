@@ -21,6 +21,7 @@ static int priv_n[MAXN], priv_len[MAXN], priv_ch[MAXN];
 static uint8_t priv_data[MAXN][PURR_MT_TEXT_MAX + 1];
 static uint32_t priv_from[MAXN];
 static char last_text[MAXN][PURR_MT_TEXT_MAX + 1];
+static int traces[MAXN];
 static uint32_t last_text_from[MAXN];
 
 static uint32_t rand_cb(void)
@@ -71,6 +72,7 @@ static void reset(void)
     drop_all = 0;
     memset(pkc_seen, 0, sizeof(pkc_seen));
     memset(priv_n, 0, sizeof(priv_n));
+    memset(traces, 0, sizeof(traces));
     make_keys = 0;
     now = 1000;
 }
@@ -95,6 +97,7 @@ static void drain_events(int i)
         case PURR_MT_EV_DELIVERED: delivered[i]++; break;
         case PURR_MT_EV_FAILED: failed[i]++; break;
         case PURR_MT_EV_HEARD: heard[i]++; break;
+        case PURR_MT_EV_TRACE: traces[i]++; break;
         case PURR_MT_EV_PRIVATE: priv_n[i]++; priv_len[i] = e.len; memcpy(priv_data[i], e.text, e.len); priv_from[i] = e.from; priv_ch[i] = e.channel; break;
         default: break;
         }
@@ -353,6 +356,77 @@ static void test_rules(void)
     CHECK(purr_mt_airtime_ms(purr_mt_preset_by_name("LongSlow"), 36) > 2 * t);
 }
 
+/* Readings, a blurred position and a traceroute across a relay. */
+static void test_telemetry_position_trace(void)
+{
+    reset();
+    add_node(0x11111111u, "Alice", &K1, 1);
+    add_node(0x22222222u, "Bob", &K1, 1);
+    add_node(0x33333333u, "Carol", &K1, 1);
+    line(0, 1);
+    line(1, 2);
+
+    purr_mt_telemetry_t t = {0};
+    t.battery = 87;
+    t.voltage_mv = 3912;
+    t.chan_util_x10 = 125;
+    t.uptime_s = 4321;
+    uint8_t b[220];
+    int n = purr_mt_telemetry_put(&t, b, sizeof(b));
+    CHECK(n > 0);
+    cur = 0;
+    CHECK(purr_mt_node_send_data(&node[0], now, PURR_MT_BROADCAST, -1, PURR_MT_PORT_TELEMETRY, b, (size_t)n) == 0);
+    run(8000);
+    const purr_mt_nodeinfo_t *a = purr_mt_node_find(&node[2], 0x11111111u);
+    CHECK(a != NULL && a->has_dev && a->battery == 87 && a->voltage_mv == 3912 && a->chan_util_x10 == 125 && a->uptime_s == 4321 && !a->has_env);
+
+    /* weather readings, as another device would send them */
+    uint8_t env[32], wrap[48];
+    purr_mt_pb_w_t w, o;
+    union { float f; uint32_t u; } temp = {-7.25f}, hum = {55.4f}, hpa = {1013.2f};
+    purr_mt_pb_w_init(&w, env, sizeof(env));
+    purr_mt_pb_fixed32(&w, 1, temp.u);
+    purr_mt_pb_fixed32(&w, 2, hum.u);
+    purr_mt_pb_fixed32(&w, 3, hpa.u);
+    purr_mt_pb_w_init(&o, wrap, sizeof(wrap));
+    purr_mt_pb_bytes(&o, 3, env, w.len);
+    purr_mt_telemetry_t back;
+    CHECK(purr_mt_telemetry_get(wrap, o.len, &back) == 0 && back.has_env && !back.has_dev);
+    CHECK(back.temp_x10 == -73 && back.humidity == 55 && back.pressure_x10 == 10132);
+    CHECK(purr_mt_telemetry_get(wrap, o.len - 3, &back) == -1);          /* cut short */
+
+    /* a position blurred to 16 bits lands within its square and says how coarse it is, without the height */
+    purr_mt_pos_t pos = {.lat_e7 = 407074000, .lon_e7 = -740113000, .alt_m = 33, .has_alt = 1, .precision = 16}, got;
+    n = purr_mt_pos_put(&pos, b, sizeof(b));
+    CHECK(n > 0 && purr_mt_pos_get(b, (size_t)n, &got) == 0);
+    CHECK(got.precision == 16 && !got.has_alt);
+    CHECK(got.lat_e7 != pos.lat_e7 && got.lat_e7 - pos.lat_e7 < 65536 && pos.lat_e7 - got.lat_e7 < 65536);
+    CHECK(got.lon_e7 != pos.lon_e7 && got.lon_e7 - pos.lon_e7 < 65536 && pos.lon_e7 - got.lon_e7 < 65536);
+    pos.precision = 0;
+    n = purr_mt_pos_put(&pos, b, sizeof(b));
+    CHECK(purr_mt_pos_get(b, (size_t)n, &got) == 0 && got.lat_e7 == pos.lat_e7 && got.lon_e7 == pos.lon_e7 && got.has_alt && got.alt_m == 33);
+
+    /* a route with every hop and weak signals survives the round trip */
+    purr_mt_route_t r = {0}, r2;
+    for (int i = 0; i < PURR_MT_ROUTE_MAX; i++) r.route[r.n++] = 0xA0000000u + (uint32_t)i;
+    for (int i = 0; i <= PURR_MT_ROUTE_MAX; i++) r.snr[r.nsnr++] = (int8_t)(-128 + i);
+    r.back[r.nback++] = 0x22222222u;
+    r.snr_back[r.nsnr_back++] = -20;
+    uint8_t rb[256];
+    n = purr_mt_route_put(&r, rb, sizeof(rb));
+    CHECK(n > 0 && purr_mt_route_get(rb, (size_t)n, &r2) == 0);
+    CHECK(r2.n == PURR_MT_ROUTE_MAX && r2.route[7] == 0xA0000007u && r2.nsnr == PURR_MT_ROUTE_MAX + 1 && r2.snr[0] == -128 && r2.snr[8] == -120);
+    CHECK(r2.nback == 1 && r2.back[0] == 0x22222222u && r2.nsnr_back == 1 && r2.snr_back[0] == -20);
+
+    /* Alice traces Carol, two hops away: Carol answers, Alice learns the signal at both ends */
+    cur = 0;
+    CHECK(purr_mt_node_trace(&node[0], now, 0x33333333u, -1) != 0);
+    run(12000);
+    CHECK(traces[0] == 1 && traces[1] == 0 && traces[2] == 0);
+    CHECK(node[0].trace.nsnr == 1 && node[0].trace.snr[0] == 20 && node[0].trace.nsnr_back == 1 && node[0].trace.snr_back[0] == 20);
+    CHECK(purr_mt_node_trace(&node[0], now, PURR_MT_BROADCAST, -1) == 0);
+}
+
 int main(void)
 {
     test_broadcast();
@@ -361,6 +435,7 @@ int main(void)
     test_foreign_channel();
     test_nodeinfo_and_range();
     test_sealed_direct();
+    test_telemetry_position_trace();
     test_private_port();
     test_rules();
     TK_DONE("test_mt_node");

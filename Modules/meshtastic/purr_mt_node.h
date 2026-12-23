@@ -38,6 +38,11 @@ typedef struct {
     int32_t lat_e7, lon_e7, alt_m;
     uint32_t last_heard_ms;         /* the caller's clock; 0 = never */
     uint8_t channel;                /* the channel it was last heard on */
+    /* what it last said about itself (telemetry) */
+    uint8_t has_dev, has_env, battery, humidity;
+    uint16_t voltage_mv, chan_util_x10, pressure_x10;
+    int16_t temp_x10;
+    uint32_t uptime_s;
 } purr_mt_nodeinfo_t;
 
 typedef enum {
@@ -47,6 +52,7 @@ typedef enum {
     PURR_MT_EV_HEARD,               /* a broadcast of ours was passed on by someone else: the implicit acknowledgement (id) */
     PURR_MT_EV_NODE,                /* a node appeared or changed (from = its number) */
     PURR_MT_EV_PRIVATE,             /* a packet on the private application port (256): the bytes are in text[0..len) (not text; they may be anything) */
+    PURR_MT_EV_TRACE,               /* our traceroute was answered (from the node asked): the route is in m->trace */
 } purr_mt_event_kind_t;
 
 typedef struct {
@@ -106,6 +112,8 @@ typedef struct {
     int ev_r, ev_w;
     uint32_t next_id;
     uint32_t next_nodeinfo_ms;
+    uint32_t trace_id, trace_to;    /* the traceroute we are waiting for */
+    purr_mt_route_t trace;          /* the last answer (PURR_MT_EV_TRACE) */
     uint32_t tx_free_ms;            /* the earliest the next frame may start (a pause after each transmission) */
 } purr_mt_t;
 
@@ -120,6 +128,9 @@ void purr_mt_node_rx(purr_mt_t *m, uint32_t now_ms, const uint8_t *frame, size_t
 uint32_t purr_mt_node_send_text(purr_mt_t *m, uint32_t now_ms, uint32_t to, int channel, const char *text);
 /* Sends a packet on any port (the private application port, say) to a node or to everyone, on a channel, encrypted with the channel's key. No acknowledgement is asked for or waited
  * for: whoever needs one asks again. 0 if it was queued, -1 if the channel is not one we have or the payload is too long. */
+/* Asks which nodes a packet goes through to reach `to` (channel -1: the one it was heard on). Returns the packet id, or 0; the answer is a PURR_MT_EV_TRACE. */
+uint32_t purr_mt_node_trace(purr_mt_t *m, uint32_t now_ms, uint32_t to, int channel);
+
 int purr_mt_node_send_data(purr_mt_t *m, uint32_t now_ms, uint32_t to, int channel, uint32_t portnum, const uint8_t *payload, size_t len);
 /* Our own details on the mesh now (otherwise they go out at the start and every three hours). */
 void purr_mt_node_announce(purr_mt_t *m, uint32_t now_ms);

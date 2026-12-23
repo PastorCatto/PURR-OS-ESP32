@@ -94,6 +94,7 @@ typedef struct {
     uint32_t version;                                       /* 1; 2 adds status (a version 1 table ends at sleep: never read past it) */
     int (*configure)(void *h, const purr_lora_cfg_t *cfg);  /* applies a configuration; 0 or < 0 */
     int (*send)(void *h, const uint8_t *data, size_t len, uint32_t timeout_ms);       /* one packet; 0 when it has gone out */
+                                                            /* -3: the channel stayed busy (it listens first): nothing was sent */
     int (*receive)(void *h, uint8_t *buf, size_t cap, uint32_t timeout_ms, purr_lora_rxinfo_t *info);  /* bytes of one packet, 0 if none arrived in time */
     int (*sleep)(void *h);                                  /* lowest power until the next call */
     int (*status)(void *h, purr_lora_status_t *out);        /* version 2: what the radio last heard; 0 or < 0. Never touches the chip. */

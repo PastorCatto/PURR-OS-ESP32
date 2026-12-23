@@ -59,6 +59,8 @@ void *memset(void *dst, int c, size_t n)
 #define OP_SET_MOD_PARAMS   0x8B
 #define OP_SET_PKT_PARAMS   0x8C
 #define OP_SET_DIO_IRQ      0x08
+#define OP_SET_CAD          0xC5
+#define OP_SET_CAD_PARAMS   0x88
 #define OP_GET_IRQ          0x12
 #define OP_CLR_IRQ          0x02
 #define OP_WRITE_BUF        0x0E
@@ -75,6 +77,8 @@ void *memset(void *dst, int c, size_t n)
 #define IRQ_TX_DONE   0x0001
 #define IRQ_RX_DONE   0x0002
 #define IRQ_CRC_ERR   0x0040
+#define IRQ_CAD_DONE  0x0080
+#define IRQ_CAD_BUSY  0x0100          /* channel activity detected */
 #define IRQ_TIMEOUT   0x0200
 
 #define REG_SYNC_WORD 0x0740
@@ -212,8 +216,8 @@ static int l_configure(void *h, const purr_lora_cfg_t *cfg)
     static const uint8_t boost[4] = {0x08, 0xAC, 0x96, 0x00};           /* receive gain boosted (register 0x08AC): the difference between hearing a distant node and not */
     rc |= cmd(d, OP_WRITE_REG, boost, 3);
     d->rx_on = 0;
-    /* Interrupts: TxDone, RxDone, CRC error and timeout, all on DIO1. */
-    uint16_t m = IRQ_TX_DONE | IRQ_RX_DONE | IRQ_CRC_ERR | IRQ_TIMEOUT;
+    /* Interrupts: TxDone, RxDone, CRC error, timeout and channel-activity detection, all on DIO1. */
+    uint16_t m = IRQ_TX_DONE | IRQ_RX_DONE | IRQ_CRC_ERR | IRQ_TIMEOUT | IRQ_CAD_DONE | IRQ_CAD_BUSY;
     uint8_t irq[8] = {(uint8_t)(m >> 8), (uint8_t)m, (uint8_t)(m >> 8), (uint8_t)m, 0, 0, 0, 0};
     rc |= cmd(d, OP_SET_DIO_IRQ, irq, 8);
     if (rc != 0) return -1;
@@ -222,11 +226,59 @@ static int l_configure(void *h, const purr_lora_cfg_t *cfg)
     return 0;
 }
 
+/* Listens for a LoRa transmission on the channel (channel-activity detection over 4 symbols, the detector levels Semtech suggests for each spreading factor):
+ * 1 when one is on the air, 0 when it is quiet, -1 when the chip does not answer. */
+static int channel_active(lora_t *d, uint32_t symbol_us)
+{
+    uint8_t p[7] = {0x02, (uint8_t)(d->cfg.sf + 13), 10, 0x00, 0, 0, 0};       /* 4 symbols, peak, minimum, back to standby after */
+    int rc = cmd1(d, OP_SET_STANDBY, 0x00);
+    rc |= clear_irq(d, 0xFFFF);
+    rc |= cmd(d, OP_SET_CAD_PARAMS, p, 7);
+    rc |= cmd(d, OP_SET_CAD, p, 0);
+    if (rc != 0) return -1;
+    uint64_t t0 = s_bus->now_us();
+    for (;;) {
+        uint16_t irq = 0;
+        if (get_irq(d, &irq) != 0) return -1;
+        if (irq & IRQ_CAD_DONE) {
+            clear_irq(d, 0xFFFF);
+            return (irq & IRQ_CAD_BUSY) != 0;
+        }
+        if (s_bus->now_us() - t0 > 8u * symbol_us + 30000u) return -1;
+        s_bus->delay_ms(1);
+    }
+}
+
+/* Listen before talk: waits, a little longer each time and never the same for two nodes, while someone else is transmitting. 0 when the channel is free,
+ * -3 when it stayed busy for half of the caller's time (nothing was sent), -1 on error. */
+static int wait_for_channel(lora_t *d, uint32_t timeout_ms)
+{
+    uint32_t symbol_us = d->cfg.bw_hz ? (uint32_t)(((uint64_t)1000000 << d->cfg.sf) / d->cfg.bw_hz) : 8192u;
+    uint64_t start = s_bus->now_us();
+    uint32_t seed = (uint32_t)start * 2654435761u + (uint32_t)(uintptr_t)d;
+    for (uint32_t tries = 1;; tries++) {
+        int busy = channel_active(d, symbol_us);
+        if (busy <= 0) return busy;
+        if ((s_bus->now_us() - start) / 1000 >= timeout_ms / 2) return -3;
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        uint32_t slots = 1 + seed % (tries < 6 ? 1u << tries : 64u);
+        uint32_t wait_ms = slots * symbol_us * 2 / 1000 + 1;
+        s_bus->delay_ms(wait_ms > 500 ? 500 : wait_ms);
+    }
+}
+
 static int l_send(void *h, const uint8_t *data, size_t len, uint32_t timeout_ms)
 {
     lora_t *d = h;
     if (d == NULL || !d->in_use || !d->configured || data == NULL || len == 0 || len > 255) return -1;
     d->rx_on = 0;                                                     /* transmitting ends receive: the next receive starts it again */
+    int air = wait_for_channel(d, timeout_ms);
+    if (air != 0) {
+        cmd1(d, OP_SET_STANDBY, 0x00);
+        return air;
+    }
     int rc = cmd1(d, OP_SET_STANDBY, 0x00);
     rc |= clear_irq(d, 0xFFFF);
     uint8_t pk[6] = {(uint8_t)(d->cfg.preamble >> 8), (uint8_t)d->cfg.preamble, d->cfg.implicit_header ? 1 : 0, (uint8_t)len, d->cfg.crc_on ? 1 : 0, 0};

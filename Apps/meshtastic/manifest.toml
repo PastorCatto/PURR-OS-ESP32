@@ -1,5 +1,5 @@
 name = "meshtastic"
-version = "0.2.7"
+version = "0.2.8"
 description = "Meshtastic: text messages over the LoRa mesh (US 915 LongFast to start). Shows up in Messages."
 class = "unprivileged"
 kind = "ui"
@@ -16,9 +16,10 @@ storage = "1.0"
 messaging = "1.0"
 radio = "1.0"
 contacts = "1.0"
+location = "1.0"
 
 [permissions]
-requests = ["radio", "messaging", "contacts"]
+requests = ["radio", "messaging", "contacts", "location"]
 
 [runtime]
 stack_bytes = 6144

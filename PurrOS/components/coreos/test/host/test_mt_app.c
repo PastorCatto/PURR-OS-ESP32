@@ -13,8 +13,8 @@
 static uint32_t clock_ms = 5000;
 static char console_log[2048];
 /* the app's folder: a few named files; anything else (join.txt, link.txt) reads as missing and writes go nowhere */
-#define NFILES 6
-static const char *file_name[NFILES] = {"config.bin", "nodes.bin", "admin.bin", "adminid.bin", "admin.pub", "tx.bin"};
+#define NFILES 7
+static const char *file_name[NFILES] = {"config.bin", "nodes.bin", "admin.bin", "adminid.bin", "admin.pub", "tx.bin", "share.bin"};
 static uint8_t file_data[NFILES][sizeof(config_t) + 64 + PURR_MT_MAX_NODES * (sizeof(purr_mt_nodeinfo_t) + 8)];
 static int file_len[NFILES], file_pos[NFILES];
 static int file_open;
@@ -76,7 +76,8 @@ static int air_in_len[16], air_in_r, air_in_w;
 static int r_count(void) { return radio_present; }
 static int r_lease(const purr_cc_radio_cfg_t *c) { lease_calls++; if (lease_rc == 0) last_cfg = *c; return lease_rc; }
 static void r_release(void) { release_calls++; }
-static int r_send(const uint8_t *d, size_t n, uint32_t t) { (void)t; if (air_sent_n < 16) { memcpy(air_sent[air_sent_n], d, n); air_sent_len[air_sent_n++] = (int)n; } return 0; }
+static int air_busy;                                        /* the next this many sends find the channel taken */
+static int r_send(const uint8_t *d, size_t n, uint32_t t) { (void)t; if (air_busy > 0) { air_busy--; return PURR_RADIO_AIR_BUSY; } if (air_sent_n < 16) { memcpy(air_sent[air_sent_n], d, n); air_sent_len[air_sent_n++] = (int)n; } return 0; }
 static int r_receive(uint8_t *b, size_t cap, purr_cc_radio_rx_t *info, uint32_t t)
 {
     (void)t;
@@ -84,8 +85,8 @@ static int r_receive(uint8_t *b, size_t cap, purr_cc_radio_rx_t *info, uint32_t 
     if (air_in_r == air_in_w) {
         return 0;
     }
-    int n = air_in_len[air_in_r];
-    memcpy(b, air_in[air_in_r], (size_t)n);
+    int n = air_in_len[air_in_r % 16];
+    memcpy(b, air_in[air_in_r % 16], (size_t)n);
     air_in_r++;
     info->rssi_dbm = -90;
     info->snr_db = 6;
@@ -178,6 +179,15 @@ static const purr_cc_storage_t s_stg = {.version = 1, .open = f_open, .read = f_
 static purr_cc_messaging_t s_msg = {.version = 1};
 static purr_cc_radio_t s_rad = {.version = 1};
 
+/* the GPS and the battery */
+static int loc_rc = PURR_LOC_FIX, loc_calls;
+static purr_cc_fix_t loc_fix = {.lat_e7 = 492500000, .lon_e7 = -1231000000, .alt_m = 70, .hdop_x10 = 12, .age_ms = 500};
+static int f_loc_get(purr_cc_fix_t *out) { loc_calls++; if (loc_rc == PURR_LOC_FIX) *out = loc_fix; return loc_rc; }
+static const purr_cc_location_t s_loc = {.version = 1, .get = f_loc_get};
+static int f_battery(void) { return 87; }
+static int64_t f_unix(void) { return 1800000000; }
+static const purr_cc_system_t s_sys = {.version = 2, .battery_percent = f_battery, .unix_time = f_unix};
+
 static int headless;
 static const void *catcall_get(const char *name, uint32_t v)
 {
@@ -193,6 +203,8 @@ static const void *catcall_get(const char *name, uint32_t v)
     if (strcmp(name, "ui") == 0) return &s_ui;
     if (strcmp(name, "app") == 0) return &s_app;
     if (strcmp(name, "contacts") == 0) return &s_con_tab;
+    if (strcmp(name, "location") == 0) return &s_loc;
+    if (strcmp(name, "system") == 0) return &s_sys;
     return NULL;
 }
 
@@ -227,7 +239,7 @@ static void other_sends(uint32_t to, const char *text)
         size_t n;
         clock_ms += 10;
         if (purr_mt_node_tick(&other, clock_ms, f, sizeof(f), &n)) {
-            memcpy(air_in[air_in_w], f, n);
+            memcpy(air_in[air_in_w % 16], f, n);
             air_in_len[air_in_w++ % 16] = (int)n;
             return;
         }
@@ -712,6 +724,130 @@ int main(void)
     ticks(300);                                                                 /* more than five seconds of ticks */
     CHECK(lease_calls >= 2);
     CHECK_EQ(online_state, 1);
+
+    /* ---- the busy channel, sharing and the route ---- */
+    on_destroy(0);
+    file_len[5] = 0;
+    file_len[6] = 0;
+    CHECK_EQ(on_create(&env, NULL, 0), 0);
+    s_tx_on = 1;
+    CHECK(s_share.position == SHARE_POS_OFF && s_share.battery == 0 && s_share.distances == 0);      /* all off until asked for */
+    air_to_other();
+    ticks(3000);
+    air_to_other();
+    purr_mt_event_t ev2;
+    while (purr_mt_node_event(&other, &ev2)) {}
+    CHECK_EQ(loc_calls, 0);                                             /* and the GPS was never read */
+    const purr_mt_nodeinfo_t *me2 = purr_mt_node_find(&other, 0xA1B2C3D4u);
+    CHECK(me2 != NULL && !me2->has_pos && !me2->has_dev);
+
+    /* someone else talking: the frame waits and goes out after all */
+    air_sent_n = 0;
+    air_busy = 3;
+    purr_mt_node_send_data(&s_node, clock_ms, PURR_MT_BROADCAST, -1, PURR_MT_PORT_TEXT, (const uint8_t *)"waits", 5);
+    uint32_t sent0 = s_n_tx;
+    ticks(400);
+    CHECK_EQ(air_busy, 0);
+    CHECK(air_sent_n >= 1 && s_n_tx > sent0);
+    CHECK_EQ(s_held_len, 0);
+    air_busy = 100;                                                     /* never free: given up after a few tries, not kept for ever */
+    purr_mt_node_send_data(&s_node, clock_ms, PURR_MT_BROADCAST, -1, PURR_MT_PORT_TEXT, (const uint8_t *)"never", 5);
+    ticks(600);
+    CHECK_EQ(air_busy, 100 - 1 - HELD_TRIES);
+    CHECK_EQ(s_held_len, 0);
+    air_busy = 0;
+
+    /* turned on: an approximate position and the battery reach the other device; the permission is asked from the screen */
+    air_sent_n = 0;
+    show_settings();
+    purr_app_event_t c2;
+    memset(&c2, 0, sizeof(c2));
+    c2.type = PURR_APPEV_UI;
+    c2.name = "click";
+    c2.arg = settings_row[8];
+    loc_rc = PURR_LOC_ASK;
+    on_event(&c2);
+    CHECK(s_share.position == SHARE_POS_COARSE && loc_calls == 1);
+    CHECK(file_len[6] == 4 && file_data[6][2] == SHARE_POS_COARSE);
+    loc_rc = PURR_LOC_FIX;
+    c2.arg = settings_row[9];
+    on_event(&c2);
+    CHECK(s_share.battery == 1);
+    purr_app_event_t perm;
+    memset(&perm, 0, sizeof(perm));
+    perm.type = PURR_APPEV_PERM;
+    on_event(&perm);
+    ticks(SHARE_SOON_MS / 20 + 600);
+    air_to_other();
+    while (purr_mt_node_event(&other, &ev2)) {}
+    me2 = purr_mt_node_find(&other, 0xA1B2C3D4u);
+    CHECK(me2 != NULL && me2->has_pos && me2->has_dev);
+    CHECK(me2->lat_e7 != loc_fix.lat_e7);                               /* rounded, not the exact place */
+    CHECK(me2->lat_e7 > loc_fix.lat_e7 - 200000 && me2->lat_e7 < loc_fix.lat_e7 + 200000);
+    CHECK_EQ(me2->battery, 87);
+
+    /* listen only holds back a position too */
+    s_tx_on = 0;
+    air_sent_n = 0;
+    s_pos_due = s_tele_due = clock_ms;
+    ticks(600);
+    CHECK_EQ(air_sent_n, 0);
+    s_tx_on = 1;
+
+    /* the other node's place is shown as a distance and a direction */
+    purr_mt_pos_t op;
+    memset(&op, 0, sizeof(op));
+    op.lat_e7 = loc_fix.lat_e7 + 89831;                                 /* one kilometre north */
+    op.lon_e7 = loc_fix.lon_e7;
+    uint8_t ob[64];
+    int ol2 = purr_mt_pos_put(&op, ob, sizeof(ob));
+    purr_mt_node_send_data(&other, clock_ms, PURR_MT_BROADCAST, 0, PURR_MT_PORT_POSITION, ob, (size_t)ol2);
+    for (int i = 0; i < 400; i++) {
+        uint8_t f[255];
+        size_t fl;
+        clock_ms += 10;
+        if (purr_mt_node_tick(&other, clock_ms, f, sizeof(f), &fl)) {
+            memcpy(air_in[air_in_w % 16], f, fl);
+            air_in_len[air_in_w % 16] = (int)fl;
+            air_in_w++;
+        }
+        ticks(1);
+    }
+    show_node(0x0000BEEF);
+    int away = 0;
+    for (int i = 0; i < ui_label_n; i++) away |= strcmp(ui_labels[i], "1.0 km north of you") == 0;
+    CHECK(away);
+    char fa[32];
+    fmt_away(fa, sizeof(fa), loc_fix.lat_e7 - 45000, loc_fix.lon_e7 - 68800);       /* about half a kilometre south and west */
+    CHECK(strcmp(fa, "710 m southwest") == 0);
+
+    /* asking the way there, and the answer on the node's page */
+    air_sent_n = 0;
+    c2.arg = s_h_btn[3];
+    on_event(&c2);
+    ticks(120);
+    air_to_other();
+    for (int i = 0; i < 400; i++) {
+        uint8_t f[255];
+        size_t fl;
+        clock_ms += 10;
+        if (purr_mt_node_tick(&other, clock_ms, f, sizeof(f), &fl)) {
+            memcpy(air_in[air_in_w % 16], f, fl);
+            air_in_len[air_in_w % 16] = (int)fl;
+            air_in_w++;
+        }
+        ticks(1);
+    }
+    int there = 0;
+    for (int i = 0; i < ui_label_n; i++) there |= strncmp(ui_labels[i], "you > OTHR", 10) == 0;
+    CHECK(there);
+
+    /* without the GPS asked for, nothing is read */
+    s_share.distances = 0;
+    s_share.position = SHARE_POS_OFF;
+    loc_calls = 0;
+    show_node(0x0000BEEF);
+    CHECK_EQ(loc_calls, 0);
 
     TK_DONE("test_mt_app");
 }

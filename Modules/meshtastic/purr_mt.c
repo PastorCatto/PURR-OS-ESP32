@@ -464,17 +464,30 @@ int purr_mt_user_get(const uint8_t *in, size_t n, purr_mt_user_t *u)
     return rc < 0 ? -1 : 0;
 }
 
+/* Coarsens a coordinate to `bits` of its 32, in the middle of the square that leaves. */
+static int32_t blur(int32_t v, int bits)
+{
+    if (bits <= 0 || bits >= 32) {
+        return v;
+    }
+    return (int32_t)(((uint32_t)v & (0xFFFFFFFFu << (32 - bits))) + (1u << (31 - bits)));
+}
+
 int purr_mt_pos_put(const purr_mt_pos_t *p, uint8_t *out, size_t cap)
 {
     purr_mt_pb_w_t w;
     purr_mt_pb_w_init(&w, out, cap);
-    purr_mt_pb_fixed32(&w, 1, (uint32_t)p->lat_e7);
-    purr_mt_pb_fixed32(&w, 2, (uint32_t)p->lon_e7);
-    if (p->has_alt) {
+    purr_mt_pb_fixed32(&w, 1, (uint32_t)blur(p->lat_e7, p->precision));
+    purr_mt_pb_fixed32(&w, 2, (uint32_t)blur(p->lon_e7, p->precision));
+    int coarse = p->precision != 0 && p->precision < 32;
+    if (p->has_alt && !coarse) {                                        /* a blurred place does not say its height either */
         purr_mt_pb_varint(&w, 3, (uint64_t)(int64_t)p->alt_m);          /* a negative int32 is sign-extended to 64 bits */
     }
     if (p->time != 0) {
         purr_mt_pb_fixed32(&w, 4, p->time);
+    }
+    if (p->precision != 0) {
+        purr_mt_pb_varint(&w, 23, p->precision);                        /* precision_bits */
     }
     return w.err ? -1 : (int)w.len;
 }
@@ -492,7 +505,178 @@ int purr_mt_pos_get(const uint8_t *in, size_t n, purr_mt_pos_t *p)
         case 2: p->lon_e7 = (int32_t)(uint32_t)f.v; break;
         case 3: p->alt_m = (int32_t)(int64_t)f.v; p->has_alt = 1; break;
         case 4: p->time = (uint32_t)f.v; break;
+        case 23: p->precision = (uint8_t)(f.v > 32 ? 32 : f.v); break;
         default: break;
+        }
+    }
+    return rc < 0 ? -1 : 0;
+}
+
+/* A float field as a whole number of 1/scale units, clamped; a value that is not a number counts as 0. */
+static int32_t fixed_of(uint64_t v, float scale, int32_t lo, int32_t hi)
+{
+    union { uint32_t u; float f; } c = {(uint32_t)v};
+    float x = c.f * scale;
+    if (!(x >= (float)lo)) {
+        return x < (float)lo ? lo : 0;
+    }
+    return x > (float)hi ? hi : (int32_t)(x + (x >= 0 ? 0.5f : -0.5f));
+}
+
+static void put_float(purr_mt_pb_w_t *w, int field, float v)
+{
+    union { float f; uint32_t u; } c = {v};
+    purr_mt_pb_fixed32(w, field, c.u);
+}
+
+int purr_mt_telemetry_put(const purr_mt_telemetry_t *t, uint8_t *out, size_t cap)
+{
+    uint8_t dev[40];
+    purr_mt_pb_w_t d;
+    purr_mt_pb_w_init(&d, dev, sizeof(dev));
+    if (t->battery <= 101) {
+        purr_mt_pb_varint(&d, 1, t->battery);
+    }
+    if (t->voltage_mv != 0) {
+        put_float(&d, 2, (float)t->voltage_mv / 1000.0f);
+    }
+    put_float(&d, 3, (float)t->chan_util_x10 / 10.0f);
+    put_float(&d, 4, (float)t->air_util_x10 / 10.0f);
+    purr_mt_pb_varint(&d, 5, t->uptime_s);
+    purr_mt_pb_w_t w;
+    purr_mt_pb_w_init(&w, out, cap);
+    if (t->time != 0) {
+        purr_mt_pb_fixed32(&w, 1, t->time);
+    }
+    purr_mt_pb_bytes(&w, 2, dev, d.len);
+    return w.err || d.err ? -1 : (int)w.len;
+}
+
+int purr_mt_telemetry_get(const uint8_t *in, size_t n, purr_mt_telemetry_t *t)
+{
+    memset(t, 0, sizeof(*t));
+    purr_mt_pb_r_t r, m;
+    purr_mt_pb_field_t f, g;
+    purr_mt_pb_r_init(&r, in, n);
+    int rc;
+    while ((rc = purr_mt_pb_next(&r, &f)) > 0) {
+        if (f.field == 1 && f.wire == 5) {
+            t->time = (uint32_t)f.v;
+        } else if ((f.field == 2 || f.field == 3) && f.wire == 2) {
+            purr_mt_pb_r_init(&m, f.data, f.len);
+            int irc;
+            while ((irc = purr_mt_pb_next(&m, &g)) > 0) {
+                if (f.field == 2) {
+                    t->has_dev = 1;
+                    switch (g.field) {
+                    case 1: t->battery = (uint8_t)(g.v > 101 ? 101 : g.v); break;
+                    case 2: t->voltage_mv = (uint16_t)fixed_of(g.v, 1000.0f, 0, 65535); break;
+                    case 3: t->chan_util_x10 = (uint16_t)fixed_of(g.v, 10.0f, 0, 1000); break;
+                    case 4: t->air_util_x10 = (uint16_t)fixed_of(g.v, 10.0f, 0, 1000); break;
+                    case 5: t->uptime_s = (uint32_t)g.v; break;
+                    default: break;
+                    }
+                } else {
+                    t->has_env = 1;
+                    switch (g.field) {
+                    case 1: t->temp_x10 = (int16_t)fixed_of(g.v, 10.0f, -1000, 2000); break;
+                    case 2: t->humidity = (uint8_t)fixed_of(g.v, 1.0f, 0, 100); break;
+                    case 3: t->pressure_x10 = (uint16_t)fixed_of(g.v, 10.0f, 0, 20000); break;
+                    default: break;
+                    }
+                }
+            }
+            if (irc < 0) {
+                return -1;
+            }
+        }
+    }
+    return rc < 0 ? -1 : 0;
+}
+
+/* One direction of a route: node numbers as packed fixed32 in `field`, signal values as packed int32 in `field + 1`. */
+static void put_hops(purr_mt_pb_w_t *w, int field, const uint32_t *route, int n, const int8_t *snr, int nsnr)
+{
+    uint8_t buf[10 * (PURR_MT_ROUTE_MAX + 1)];
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < 4; k++) {
+            buf[4 * i + k] = (uint8_t)(route[i] >> (8 * k));
+        }
+    }
+    if (n > 0) {
+        purr_mt_pb_bytes(w, field, buf, 4u * (size_t)n);
+    }
+    size_t len = 0;
+    for (int i = 0; i < nsnr; i++) {
+        uint64_t v = (uint64_t)(int64_t)snr[i];
+        do {
+            buf[len++] = (uint8_t)((v & 0x7F) | (v > 0x7F ? 0x80 : 0));
+            v >>= 7;
+        } while (v != 0);
+    }
+    if (len > 0) {
+        purr_mt_pb_bytes(w, field + 1, buf, len);
+    }
+}
+
+int purr_mt_route_put(const purr_mt_route_t *r, uint8_t *out, size_t cap)
+{
+    if (r->n > PURR_MT_ROUTE_MAX || r->nback > PURR_MT_ROUTE_MAX || r->nsnr > PURR_MT_ROUTE_MAX + 1 || r->nsnr_back > PURR_MT_ROUTE_MAX + 1) {
+        return -1;
+    }
+    purr_mt_pb_w_t w;
+    purr_mt_pb_w_init(&w, out, cap);
+    put_hops(&w, 1, r->route, r->n, r->snr, r->nsnr);
+    put_hops(&w, 3, r->back, r->nback, r->snr_back, r->nsnr_back);
+    return w.err ? -1 : (int)w.len;
+}
+
+static void add_snr(int8_t *snr, uint8_t *n, uint64_t v)
+{
+    int64_t x = (int64_t)v;
+    if (*n < PURR_MT_ROUTE_MAX + 1) {
+        snr[(*n)++] = (int8_t)(x < -128 ? -128 : x > 127 ? 127 : x);
+    }
+}
+
+int purr_mt_route_get(const uint8_t *in, size_t n, purr_mt_route_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    purr_mt_pb_r_t r;
+    purr_mt_pb_field_t f;
+    purr_mt_pb_r_init(&r, in, n);
+    int rc;
+    while ((rc = purr_mt_pb_next(&r, &f)) > 0) {
+        if (f.field == 1 || f.field == 3) {
+            uint32_t *route = f.field == 1 ? out->route : out->back;
+            uint8_t *count = f.field == 1 ? &out->n : &out->nback;
+            if (f.wire == 5 && *count < PURR_MT_ROUTE_MAX) {
+                route[(*count)++] = (uint32_t)f.v;
+            } else if (f.wire == 2) {
+                for (size_t i = 0; i + 4 <= f.len && *count < PURR_MT_ROUTE_MAX; i += 4) {
+                    route[(*count)++] = (uint32_t)f.data[i] | ((uint32_t)f.data[i + 1] << 8) | ((uint32_t)f.data[i + 2] << 16) | ((uint32_t)f.data[i + 3] << 24);
+                }
+            }
+        } else if (f.field == 2 || f.field == 4) {
+            int8_t *snr = f.field == 2 ? out->snr : out->snr_back;
+            uint8_t *count = f.field == 2 ? &out->nsnr : &out->nsnr_back;
+            if (f.wire == 0) {
+                add_snr(snr, count, f.v);
+            } else if (f.wire == 2) {
+                uint64_t v = 0;
+                int shift = 0;
+                for (size_t i = 0; i < f.len; i++) {
+                    if (shift < 64) {
+                        v |= (uint64_t)(f.data[i] & 0x7F) << shift;
+                    }
+                    shift += 7;
+                    if (!(f.data[i] & 0x80)) {
+                        add_snr(snr, count, v);
+                        v = 0;
+                        shift = 0;
+                    }
+                }
+            }
         }
     }
     return rc < 0 ? -1 : 0;

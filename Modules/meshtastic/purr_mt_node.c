@@ -412,6 +412,57 @@ static void cancel_relay(purr_mt_t *m, uint32_t from, uint32_t id)
     }
 }
 
+static int8_t snr_x4(int snr)
+{
+    int v = snr * 4;
+    return (int8_t)(v < -127 ? -127 : v > 127 ? 127 : v);
+}
+
+/* A traceroute packet: request_id 0 asks (the route so far), else it answers the request with that id. */
+static uint32_t send_route(purr_mt_t *m, uint32_t now_ms, uint32_t to, int ch, const purr_mt_route_t *rt, uint32_t request_id)
+{
+    uint8_t body[220];
+    int bn = rt != NULL ? purr_mt_route_put(rt, body, sizeof(body)) : 0;
+    if (bn < 0) {
+        return 0;
+    }
+    purr_mt_data_t d;
+    memset(&d, 0, sizeof(d));
+    d.portnum = PURR_MT_PORT_TRACEROUTE;
+    d.payload = body;
+    d.payload_len = (size_t)bn;
+    d.want_response = request_id == 0;
+    d.request_id = request_id;
+    uint8_t f[255];
+    uint32_t id = new_id(m);
+    int fl = build_frame_ex(m, to, id, ch, 0, m->cfg.hop_limit, &d, f, sizeof(f), 0);
+    if (fl <= 0) {
+        return 0;
+    }
+    queue(m, f, (size_t)fl, now_ms + 100u + (rnd(m) % 300u), id, m->cfg.my_num, 0);
+    return id;
+}
+
+uint32_t purr_mt_node_trace(purr_mt_t *m, uint32_t now_ms, uint32_t to, int channel)
+{
+    if (to == 0 || to == PURR_MT_BROADCAST || to == m->cfg.my_num) {
+        return 0;
+    }
+    if (channel < 0) {
+        purr_mt_nodeinfo_t *n = node_get(m, to, now_ms, 0);
+        channel = n != NULL && n->channel < PURR_MT_MAX_CHANNELS && m->cfg.channels[n->channel].role != 0 ? n->channel : primary_channel(m);
+    }
+    if (channel < 0) {
+        return 0;
+    }
+    uint32_t id = send_route(m, now_ms, to, channel, NULL, 0);
+    if (id != 0) {
+        m->trace_id = id;
+        m->trace_to = to;
+    }
+    return id;
+}
+
 static void handle_data(purr_mt_t *m, uint32_t now_ms, const purr_mt_hdr_t *h, int ch, const purr_mt_data_t *d, int rssi, int snr, int pkc)
 {
     int for_me = h->to == m->cfg.my_num;
@@ -448,6 +499,49 @@ static void handle_data(purr_mt_t *m, uint32_t now_ms, const purr_mt_hdr_t *h, i
             if (d->want_response && (for_me || bcast) && h->from != m->cfg.my_num) {
                 queue_nodeinfo(m, now_ms, h->from, 0, h->id);           /* they asked who we are: told to them, not to everyone */
             }
+        }
+        break;
+    }
+    case PURR_MT_PORT_TELEMETRY: {
+        purr_mt_telemetry_t t;
+        if (d->payload != NULL && purr_mt_telemetry_get(d->payload, d->payload_len, &t) == 0 && (t.has_dev || t.has_env)) {
+            purr_mt_nodeinfo_t *n = node_get(m, h->from, now_ms, 1);
+            if (t.has_dev) {
+                n->has_dev = 1;
+                n->battery = t.battery;
+                n->voltage_mv = t.voltage_mv;
+                n->chan_util_x10 = t.chan_util_x10;
+                n->uptime_s = t.uptime_s;
+            }
+            if (t.has_env) {
+                n->has_env = 1;
+                n->temp_x10 = t.temp_x10;
+                n->humidity = t.humidity;
+                n->pressure_x10 = t.pressure_x10;
+            }
+            e.kind = PURR_MT_EV_NODE;
+            ev_push(m, &e);
+        }
+        break;
+    }
+    case PURR_MT_PORT_TRACEROUTE: {
+        purr_mt_route_t rt;
+        if (!for_me || purr_mt_route_get(d->payload, d->payload != NULL ? d->payload_len : 0, &rt) != 0) {
+            break;
+        }
+        if (d->request_id == 0 && d->want_response) {                   /* someone asks the way to us: we add how well we heard it, and answer */
+            if (rt.nsnr < PURR_MT_ROUTE_MAX + 1) {
+                rt.snr[rt.nsnr++] = snr_x4(snr);
+            }
+            send_route(m, now_ms, h->from, ch, &rt, h->id);
+        } else if (d->request_id != 0 && d->request_id == m->trace_id && h->from == m->trace_to) {
+            if (rt.nsnr_back < PURR_MT_ROUTE_MAX + 1) {
+                rt.snr_back[rt.nsnr_back++] = snr_x4(snr);
+            }
+            m->trace_id = 0;
+            m->trace = rt;
+            e.kind = PURR_MT_EV_TRACE;
+            ev_push(m, &e);
         }
         break;
     }

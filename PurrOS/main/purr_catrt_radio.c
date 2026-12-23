@@ -161,7 +161,8 @@ static int cc_send(const uint8_t *data, size_t len, uint32_t timeout_ms)
     if (ops == NULL || data == NULL || len == 0 || len > 255) {
         return ops == NULL ? PURR_RADIO_NORADIO : PURR_RADIO_BAD;
     }
-    return ops->send(h, data, len, timeout_ms) < 0 ? PURR_RADIO_TIMEOUT : PURR_RADIO_OK;
+    int sent = ops->send(h, data, len, timeout_ms);
+    return sent == -3 ? PURR_RADIO_AIR_BUSY : sent < 0 ? PURR_RADIO_TIMEOUT : PURR_RADIO_OK;
 }
 
 static int cc_receive(uint8_t *buf, size_t cap, purr_cc_radio_rx_t *info, uint32_t timeout_ms)

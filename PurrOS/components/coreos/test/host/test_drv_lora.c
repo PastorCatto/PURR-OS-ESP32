@@ -18,6 +18,8 @@ static struct {
     int rx_entered_before_start;
     uint8_t last_sync[2];
     int standby_calls, set_rx_calls;
+    int air_busy, cads, sends;      /* CADs that will find a transmission; CADs made; packets sent */
+    uint8_t cad_peak;
 } chip;
 
 static void chip_time(void)
@@ -46,7 +48,14 @@ static void chip_spi(const uint8_t *tx, uint8_t *rx, size_t n)
             chip.pkt_alive = 1;                                         /* listening before the packet began: it will be heard to the end if nothing interrupts */
         }
         break;
-    case 0x83: chip.mode = 6; chip.irq |= 0x0001; chip.mode = 2; break; /* SetTx: done at once */
+    case 0x83: chip.sends++; chip.mode = 6; chip.irq |= 0x0001; chip.mode = 2; break; /* SetTx: done at once */
+    case 0x88: chip.cad_peak = tx[2]; break;                            /* SetCadParams */
+    case 0xC5:                                                          /* SetCad: done at once, back to standby */
+        chip.cads++;
+        chip.irq |= 0x0080;
+        if (chip.air_busy > 0) { chip.irq |= 0x0100; chip.air_busy--; }
+        chip.mode = 2;
+        break;
     case 0x02: {                                                        /* ClearIrqStatus */
         uint16_t m = (uint16_t)((tx[1] << 8) | tx[2]);
         chip.irq &= (uint16_t)~m;
@@ -159,6 +168,33 @@ int main(void)
         fb_now += 3000;
     }
     CHECK(n == 13 && memcmp(buf, "after a lapse", 13) == 0);
+
+    /* listen before talk: a quiet channel is listened to once, then the packet goes out */
+    chip.cads = chip.sends = chip.air_busy = 0;
+    CHECK(s_ops.send(d, (const uint8_t *)"quiet", 5, 4000) == 0);
+    CHECK(chip.cads == 1 && chip.sends == 1 && chip.cad_peak == 11 + 13);
+
+    /* someone else is transmitting for three detections: it waits and then sends */
+    chip.cads = chip.sends = 0;
+    chip.air_busy = 3;
+    uint64_t t0 = fb_now;
+    CHECK(s_ops.send(d, (const uint8_t *)"wait", 4, 4000) == 0);
+    CHECK(chip.cads == 4 && chip.sends == 1 && fb_now > t0);
+
+    /* the channel never clears: nothing is sent, the call says busy within the caller's time, and receiving works afterwards */
+    chip.cads = chip.sends = 0;
+    chip.air_busy = 100000;
+    t0 = fb_now;
+    CHECK(s_ops.send(d, (const uint8_t *)"never", 5, 4000) == -3);
+    CHECK(chip.sends == 0 && chip.cads > 1 && fb_now - t0 < 3000000);
+    chip.air_busy = 0;
+    air(fb_now + 10000, 50000, "heard anyway!");
+    n = 0;
+    for (int call = 0; call < 10 && n == 0; call++) {
+        n = s_ops.receive(d, buf, sizeof(buf), 60, &info);
+        fb_now += 3000;
+    }
+    CHECK(n == 13);
 
     TK_DONE("test_drv_lora");
 }

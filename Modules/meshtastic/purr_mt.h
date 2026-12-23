@@ -135,10 +135,38 @@ typedef struct {
     int32_t alt_m;
     uint32_t time;                  /* seconds since 1970, 0 if unknown */
     uint8_t has_alt;
+    uint8_t precision;              /* bits of latitude and longitude kept: 0 or 32 all of them, 16 about 700 m */
 } purr_mt_pos_t;
 
 int purr_mt_pos_put(const purr_mt_pos_t *p, uint8_t *out, size_t cap);
 int purr_mt_pos_get(const uint8_t *in, size_t n, purr_mt_pos_t *p);
+
+/* Telemetry (device and environment readings), with the floating-point values as whole numbers. */
+typedef struct {
+    uint32_t time;
+    uint8_t has_dev, has_env;
+    uint8_t battery;                /* percent; 101 = running from external power; 255 = unknown, not sent */
+    uint16_t voltage_mv;
+    uint16_t chan_util_x10, air_util_x10;       /* percent x 10 */
+    uint32_t uptime_s;
+    int16_t temp_x10;               /* degrees Celsius x 10 */
+    uint8_t humidity;               /* percent */
+    uint16_t pressure_x10;          /* hPa x 10 */
+} purr_mt_telemetry_t;
+
+int purr_mt_telemetry_put(const purr_mt_telemetry_t *t, uint8_t *out, size_t cap);  /* device readings only (what this device has) */
+int purr_mt_telemetry_get(const uint8_t *in, size_t n, purr_mt_telemetry_t *t);
+
+/* A traceroute: the nodes a packet went through towards the destination and back, and the signal at each step (dB x 4, -128 unknown). */
+#define PURR_MT_ROUTE_MAX 8
+typedef struct {
+    uint32_t route[PURR_MT_ROUTE_MAX], back[PURR_MT_ROUTE_MAX];
+    int8_t snr[PURR_MT_ROUTE_MAX + 1], snr_back[PURR_MT_ROUTE_MAX + 1];
+    uint8_t n, nsnr, nback, nsnr_back;
+} purr_mt_route_t;
+
+int purr_mt_route_put(const purr_mt_route_t *r, uint8_t *out, size_t cap);
+int purr_mt_route_get(const uint8_t *in, size_t n, purr_mt_route_t *r);
 
 /* A Routing message carrying only an error code (0 = an acknowledgement). */
 int purr_mt_routing_put(uint32_t error_reason, uint8_t *out, size_t cap);

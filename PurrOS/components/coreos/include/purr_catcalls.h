@@ -307,6 +307,29 @@ typedef struct {
     int  (*error)(char *out, size_t cap);           /* why the last get() failed */
 } purr_cc_net_t;
 
+/* "location" (purr_cc_location_t): where the device is, from its GPS receiver. Behind the "location" permission; get() from a foreground screen
+ * asks for it. Nothing is stored or sent by the system. */
+#define PURR_LOC_FIX           1
+#define PURR_LOC_NO_FIX        0        /* the receiver has not found the position yet */
+#define PURR_LOC_BAD          -1
+#define PURR_LOC_DENIED       -2
+#define PURR_LOC_ASK          -3        /* the user is being asked: wait for PURR_APPEV_PERM, then call again */
+#define PURR_LOC_NO_RECEIVER  -5        /* this device has none, or its driver is not loaded */
+
+typedef struct {
+    int32_t  lat_e7, lon_e7;            /* degrees x 10^7, south and west negative */
+    int32_t  alt_m;                     /* above mean sea level */
+    uint32_t speed_mmps;                /* over the ground */
+    int32_t  course_cdeg;               /* degrees x 100, true north */
+    uint16_t hdop_x10;                  /* 0 = unknown */
+    uint32_t age_ms;                    /* since the receiver last updated it */
+} purr_cc_fix_t;
+
+typedef struct {
+    uint32_t version;                   /* 1 */
+    int (*get)(purr_cc_fix_t *out);     /* PURR_LOC_FIX with *out filled, or a code above */
+} purr_cc_location_t;
+
 /* -------------------------------------------------------------------- devices */
 /* Finding and setting up hardware, keeping drivers and the system up to date, and the developer server (what the Device Manager app does).
  * One dangerous permission, "manage-devices", for administrators only: the first call asks, answers PURR_DEVICES_ASK until they decide, and the app then
@@ -557,6 +580,7 @@ typedef struct {
 #define PURR_RADIO_NORADIO  -5      /* this device has no LoRa radio, or its driver is not loaded */
 #define PURR_RADIO_LOST     -6      /* the lease was taken back: ask for it again if the app still wants the radio */
 #define PURR_RADIO_TIMEOUT  -7
+#define PURR_RADIO_AIR_BUSY -8      /* send: someone else kept transmitting (the radio listens first), nothing was sent: try again shortly */
 
 typedef struct {
     uint32_t freq_hz;
