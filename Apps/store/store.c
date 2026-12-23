@@ -263,14 +263,24 @@ NO_OPT static void show_home(void)
         h_home[3] = ui->row("Repositories", "Add one, or see what you trust");
         return;
     }
-    int up = st->updates();
+    int up = st->updates(), gone = 0;
+    for (int i = 0; i < n; i++) {
+        gone += st->item(i, &s_item) == 0 && s_item.state == PURR_STORE_WITHDRAWN;
+    }
     char sub[48];
     h_home[0] = 0;
     h_home[4] = 0;
-    if (up > 0) {
+    if (up > 0 || gone > 0) {
         put(sub, "", sizeof(sub));
-        append_num(sub, up, sizeof(sub));
-        append(sub, up == 1 ? " waiting" : " waiting", sizeof(sub));
+        if (up > 0) {
+            append_num(sub, up, sizeof(sub));
+            append(sub, " waiting", sizeof(sub));
+        }
+        if (gone > 0) {
+            append(sub, up > 0 ? ", " : "", sizeof(sub));
+            append_num(sub, gone, sizeof(sub));
+            append(sub, " withdrawn", sizeof(sub));
+        }
         h_home[0] = ui->row("Updates", sub);
     }
     h_home[1] = ui->row("Apps", "From your repositories");
@@ -286,7 +296,7 @@ NO_OPT static void show_home(void)
 NO_OPT static int visible(const purr_store_item_t *it, int mode)
 {
     if (mode == 2) {
-        return it->state == PURR_STORE_UPDATE;
+        return it->state == PURR_STORE_UPDATE || it->state == PURR_STORE_WITHDRAWN;        /* "Updates" is what wants attention */
     }
     if (mode == 1) {
         return it->type != 0;
@@ -320,6 +330,8 @@ NO_OPT static void show_list(int mode, int off)
             append(sub, ")", sizeof(sub));
         } else if (s_item.state == PURR_STORE_INSTALLED) {
             append(sub, "  installed", sizeof(sub));
+        } else if (s_item.state == PURR_STORE_WITHDRAWN) {
+            append(sub, "  withdrawn", sizeof(sub));
         }
         append(sub, "  ", sizeof(sub));
         append(sub, s_item.state == PURR_STORE_UNFIT ? s_item.perms : s_item.tier, sizeof(sub));    /* a row that cannot be installed says why instead of its tier */
@@ -388,6 +400,11 @@ NO_OPT static void show_detail(int idx)
         ui->label(t, PURR_UI_ROLE_DIM);
         h_act = 0;
         h_remove = 0;
+        return;
+    }
+    if (s_item.state == PURR_STORE_WITHDRAWN) {      /* nothing to install: the only thing to do with a withdrawn version is to take it off */
+        h_act = 0;
+        h_remove = action("Remove");
         return;
     }
     actions(s_item.state == PURR_STORE_UPDATE ? "Update" : s_item.state == PURR_STORE_INSTALLED ? "Install again" : "Install",

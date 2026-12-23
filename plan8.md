@@ -91,7 +91,12 @@ is remembered.
 | 2 | Device integration: `purr_repo_dev` (discover, index, install), devapps folder, loader rule, no-redirect fetch, DEV marks | **written, compiles** (kernel 1.65 MB); not yet exercised on the VM |
 | 3 | Developer Portal app (`purr_w10m_devportal.c`) | **written, compiles**; not yet exercised on the VM |
 | 4 | Host tool `purrstrap dev publish / index / list / serve` + discovery responder | **done and cross-checked** against the device's C parser |
-| 5 | Store backend pieces (signed index, Settings "Store" source) | todo |
+| 5 | Store backend pieces (signed index, Settings "Store" source) | done since (`purr_store.c`, `Repositories/SPEC.md`); this table is the 2026-10 portal plan |
+| 6 | Withdrawn versions (`"removed": 1`, `Repositories/SPEC.md` 3.2): never offered, installed copies flagged | **done 2026-12-22**, host-tested (`test_repo.c`), kernel compiles, not run on a device |
+
+Item 6: the parser keeps withdrawn entries apart from the offered ones (16 remembered), so a withdrawal can sit beside a newer version and wins over an offered entry with the same version number.
+The Store flags the installed copy if it came from that repository (its receipt; a copy with no receipt is flagged too): an update if something newer is offered, else the new item state
+`PURR_STORE_WITHDRAWN` (4) with only Remove, listed under Updates, and a check's notification counts them. An older Store app on a newer OS shows Install for it, which finds nothing newer.
 
 ## Test setup
 

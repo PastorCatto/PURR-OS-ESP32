@@ -136,7 +136,7 @@ class TheTheme(unittest.TestCase):
         self.assertGreaterEqual(widgets.count("purr_theme_type_look()"), 3)           # title, switch row, tappable row
         settings = read("PurrOS", "main", "purr_ui_settings.c")
         i = settings.index("static void page_main(void)")
-        main = settings[i:i + 4200]
+        main = settings[i:settings.index("\n}\n", i)]                         # to the end of page_main, however long it grows
         branch = main[main.index("if (purr_theme_type_look())"):]
         self.assertLess(branch.index("continue;"), branch.index("w10m_img(sec->icon)"))     # no Windows-style pictures in the Type layout
         self.assertIn("purr_theme_type_look() && !purr_theme_wheel_look() ? \"SETTINGS\"", settings)

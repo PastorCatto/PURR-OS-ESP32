@@ -82,7 +82,7 @@ The v1 format of `purr_repo.h`, with these changes: `"format": 2`, `"repo.kind":
 | `category`, `changelog`, `icon` | what the Store shows |
 | `min_os` | the oldest OS it works on |
 | `abi_min`, `abi_max` | for anything that runs: the app/driver ABI range |
-| `removed` | `1` marks a version as withdrawn (never offered; installed copies are flagged) |
+| `removed` | `1` marks a version as withdrawn (never offered; installed copies are flagged). Such an entry needs only `name` and `version` (and `type` if it is not an app); it may sit beside the entry that is offered, and it wins over an offered entry with the same version |
 
 The index is advisory in the old sense: size and SHA-256 are checked, then the package is checked as before. What changes is that **the index is signed**, so the
 SHA-256 in it vouches for the package (section 5).

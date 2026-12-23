@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "purr_repo.h"
+#include "purr_repo_trust.h"
 #include "purr_util.h"
 #include "testkit.h"
 
@@ -377,8 +378,73 @@ static void test_requirements(void)
     CHECK_EQ(purr_repo_fits(m, &mini, why, sizeof(why)), 1);
 }
 
+/* "removed": 1 (Repositories/SPEC.md 3.2): a withdrawn version is never offered, and the index remembers it so that installed copies can be flagged. */
+static void test_withdrawn(void)
+{
+    char hex[65], doc[4096];
+    hex_of(BODY, sizeof(BODY) - 1, hex);
+    int n = snprintf(doc, sizeof(doc),
+             "{\"format\":1,\"repo\":{\"id\":\"r\",\"kind\":\"sdk\"},\"apps\":["
+             /* a current version, with a withdrawn older one listed after it: both kept, the old one not offered */
+             "{\"name\":\"clock\",\"version\":\"1.2.0\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"a.cat\"},"
+             "{\"name\":\"clock\",\"version\":\"1.1.0\",\"removed\":1},"
+             /* a withdrawn entry written before the offered one does not take its place */
+             "{\"name\":\"calc\",\"version\":\"2.0\",\"removed\":true,\"title\":\"Calculator\",\"type\":\"app\"},"
+             "{\"name\":\"calc\",\"version\":\"1.9\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"b.cat\"},"
+             /* the same version both offered and withdrawn: withdrawn wins, whichever comes first ("1.0" is "1.0.0") */
+             "{\"name\":\"notes\",\"version\":\"1.0.0\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"c.cat\"},"
+             "{\"name\":\"notes\",\"version\":\"1.0\",\"removed\":1},"
+             /* only the withdrawal left, with faults elsewhere (a title too long, a type this OS does not know): it still counts */
+             "{\"name\":\"old\",\"version\":\"0.9\",\"removed\":1,\"title\":\"0123456789012345678901234567890123456789\",\"type\":\"robot\"},"
+             /* a withdrawal without a usable name or version counts for nothing */
+             "{\"name\":\"../x\",\"version\":\"1.0\",\"removed\":1},{\"name\":\"noversion\",\"removed\":1},"
+             /* removed: 0 is an ordinary entry */
+             "{\"name\":\"keep\",\"version\":\"3.0\",\"removed\":0,\"size\":%u,\"sha256\":\"%s\",\"url\":\"d.cat\"}]}",
+             (unsigned)(sizeof(BODY) - 1), hex, (unsigned)(sizeof(BODY) - 1), hex, (unsigned)(sizeof(BODY) - 1), hex, (unsigned)(sizeof(BODY) - 1), hex);
+    CHECK(n > 0 && n < (int)sizeof(doc));
+    static purr_repo_index_t idx;
+    CHECK_EQ(parse(doc, &idx, NULL), 0);
+    CHECK_EQ(idx.count, 3);                                  /* clock 1.2.0, calc 1.9, keep */
+    CHECK_EQ(idx.nwithdrawn, 4);                             /* clock 1.1.0, calc 2.0, notes 1.0, old 0.9 */
+    CHECK(purr_repo_index_find(&idx, "clock") != NULL);
+    CHECK(strcmp(purr_repo_index_find(&idx, "clock")->version, "1.2.0") == 0);
+    CHECK(strcmp(purr_repo_index_find(&idx, "calc")->version, "1.9") == 0);
+    CHECK(purr_repo_index_find(&idx, "notes") == NULL);
+    CHECK(purr_repo_index_find(&idx, "old") == NULL);
+    CHECK(purr_repo_index_find(&idx, "keep") != NULL);
+    CHECK_EQ(purr_repo_withdrawn(&idx, "clock", "1.1.0"), 1);
+    CHECK_EQ(purr_repo_withdrawn(&idx, "clock", "1.1"), 1);  /* the same number */
+    CHECK_EQ(purr_repo_withdrawn(&idx, "clock", "1.2.0"), 0);
+    CHECK_EQ(purr_repo_withdrawn(&idx, "calc", "2.0.0"), 1);
+    CHECK_EQ(purr_repo_withdrawn(&idx, "notes", "1.0.0"), 1);
+    CHECK_EQ(purr_repo_withdrawn(&idx, "old", "0.9"), 1);
+    CHECK_EQ(purr_repo_withdrawn(&idx, "keep", "3.0"), 0);
+    for (int i = 0; i < idx.nwithdrawn; i++) {
+        if (strcmp(idx.withdrawn[i].name, "calc") == 0) {
+            CHECK(strcmp(idx.withdrawn[i].title, "Calculator") == 0);
+        }
+        if (strcmp(idx.withdrawn[i].name, "old") == 0) {
+            CHECK(strcmp(idx.withdrawn[i].title, "old") == 0);   /* the title that did not fit is dropped, the name stands in */
+        }
+    }
+    CHECK_EQ(purr_repo_vouches(&idx, "clock", purr_repo_index_find(&idx, "clock")->sha256), 1);
+    /* more withdrawals than are remembered: nothing is offered that should not be, the rest are counted */
+    int m = snprintf(doc, sizeof(doc), "{\"format\":1,\"repo\":{\"kind\":\"sdk\"},\"apps\":[");
+    for (int i = 0; i < PURR_REPO_MAX_WITHDRAWN + 3; i++) {
+        m += snprintf(doc + m, sizeof(doc) - (size_t)m, "%s{\"name\":\"w%d\",\"version\":\"1\",\"removed\":1}", i ? "," : "", i);
+    }
+    snprintf(doc + m, sizeof(doc) - (size_t)m, "]}");
+    CHECK_EQ(parse(doc, &idx, NULL), 0);
+    CHECK_EQ(idx.count, 0);
+    CHECK_EQ(idx.nwithdrawn, PURR_REPO_MAX_WITHDRAWN);
+    CHECK_EQ(idx.dropped, 3);
+    /* "removed" that is not a number or true/false makes the document malformed */
+    CHECK(parse("{\"format\":1,\"apps\":[{\"name\":\"a\",\"version\":\"1\",\"removed\":\"yes\"}]}", &idx, NULL) != 0);
+}
+
 int main(void)
 {
+    test_withdrawn();
     test_parse_good();
     test_requirements();
     test_unknown_fields_and_escapes();

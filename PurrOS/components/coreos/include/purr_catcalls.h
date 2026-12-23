@@ -354,7 +354,8 @@ typedef struct {
 #define PURR_STORE_NOT_INSTALLED 0
 #define PURR_STORE_INSTALLED     1
 #define PURR_STORE_UPDATE        2
-#define PURR_STORE_UNFIT         3      /* not installed and this device cannot run it (the requirements block); `category` then holds the reason, e.g. "needs a screen". The struct did not grow: an older Store app still gets the same bytes and just shows Install, which the OS refuses */
+#define PURR_STORE_UNFIT         3      /* not installed and this device cannot run it (the requirements block); `perms` then holds the reason, e.g. "needs a screen". The struct did not grow: an older Store app still gets the same bytes and just shows Install, which the OS refuses */
+#define PURR_STORE_WITHDRAWN     4      /* the installed version was withdrawn by its repository and it offers nothing newer: `desc` says so; remove it. An older Store app shows Install, which finds nothing newer. A newer version on offer is PURR_STORE_UPDATE with the warning in `desc` */
 
 typedef struct {
     char name[32];
