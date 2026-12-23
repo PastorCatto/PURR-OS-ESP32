@@ -18,7 +18,7 @@ static struct {
     int rx_entered_before_start;
     uint8_t last_sync[2];
     int standby_calls, set_rx_calls;
-    int air_busy, cads, sends;      /* CADs that will find a transmission; CADs made; packets sent */
+    int air_busy, cads, sends, cad_dead;  /* CADs that will find a transmission; CADs made; packets sent; a chip that never finishes one */
     uint8_t cad_peak;
 } chip;
 
@@ -52,6 +52,7 @@ static void chip_spi(const uint8_t *tx, uint8_t *rx, size_t n)
     case 0x88: chip.cad_peak = tx[2]; break;                            /* SetCadParams */
     case 0xC5:                                                          /* SetCad: done at once, back to standby */
         chip.cads++;
+        if (chip.cad_dead) { chip.mode = 2; break; }
         chip.irq |= 0x0080;
         if (chip.air_busy > 0) { chip.irq |= 0x0100; chip.air_busy--; }
         chip.mode = 2;
@@ -188,6 +189,14 @@ int main(void)
     CHECK(s_ops.send(d, (const uint8_t *)"never", 5, 4000) == -3);
     CHECK(chip.sends == 0 && chip.cads > 1 && fb_now - t0 < 3000000);
     chip.air_busy = 0;
+
+    /* a chip that never answers the check: the packet goes out all the same, after one bounded wait */
+    chip.cads = chip.sends = 0;
+    chip.cad_dead = 1;
+    t0 = fb_now;
+    CHECK(s_ops.send(d, (const uint8_t *)"dead", 4, 4000) == 0);
+    CHECK(chip.sends == 1 && chip.cads == 1 && fb_now - t0 < 1000000);
+    chip.cad_dead = 0;
     air(fb_now + 10000, 50000, "heard anyway!");
     n = 0;
     for (int call = 0; call < 10 && n == 0; call++) {

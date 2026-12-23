@@ -150,6 +150,8 @@ class FakeSx1262(dh.Bus):
                 self.buf[tx[1] + i] = b
         elif op == 0x83:                                # SetTx: it transmits at once
             self.irq |= 0x0001
+        elif op == 0xC5:                                # SetCad: done at once, the channel free
+            self.irq |= 0x0080
         elif op == 0x82:                                # SetRx: a packet is waiting
             if self.pending_rx is not None:
                 self.irq |= 0x0002

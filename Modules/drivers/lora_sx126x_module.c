@@ -250,15 +250,14 @@ static int channel_active(lora_t *d, uint32_t symbol_us)
 }
 
 /* Listen before talk: waits, a little longer each time and never the same for two nodes, while someone else is transmitting. 0 when the channel is free,
- * -3 when it stayed busy for half of the caller's time (nothing was sent), -1 on error. */
+ * -3 when it stayed busy for half of the caller's time (nothing was sent). */
 static int wait_for_channel(lora_t *d, uint32_t timeout_ms)
 {
     uint32_t symbol_us = d->cfg.bw_hz ? (uint32_t)(((uint64_t)1000000 << d->cfg.sf) / d->cfg.bw_hz) : 8192u;
     uint64_t start = s_bus->now_us();
     uint32_t seed = (uint32_t)start * 2654435761u + (uint32_t)(uintptr_t)d;
     for (uint32_t tries = 1;; tries++) {
-        int busy = channel_active(d, symbol_us);
-        if (busy <= 0) return busy;
+        if (channel_active(d, symbol_us) <= 0) return 0;              /* free, or a chip that does not answer the check: it is not kept from sending */
         if ((s_bus->now_us() - start) / 1000 >= timeout_ms / 2) return -3;
         seed ^= seed << 13;
         seed ^= seed >> 17;
