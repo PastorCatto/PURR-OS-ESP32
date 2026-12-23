@@ -21,7 +21,7 @@ table = "tdeck.csv"       # a file in PurrOS/partitions/ (named shared layouts c
 
 [ui]
 default_mode = "android"       # the shell planted in /ui/mode.conf on first boot
-shell = "none"                 # the shell compiled in as the official one: ipod, type, wheel or none
+shell = "none"                 # the shell compiled in as the official one: holo, ipod, type, wheel or none
 fonts = [12, 16, 20, 28, 40]   # the Montserrat sizes LVGL is built with
 lvgl_clib_malloc = true        # LVGL takes its memory from the system heap
 

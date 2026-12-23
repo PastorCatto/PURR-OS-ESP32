@@ -23,7 +23,7 @@ SCHEMA_VERSION = 1
 CHIPS = ("esp32s3", "esp32")
 FLASH_MB = (4, 8, 16, 32)
 PSRAM_MODES = ("oct", "quad", "none")
-SHELLS = ("ipod", "type", "wheel", "none")
+SHELLS = ("holo", "ipod", "type", "wheel", "none")
 UI_MODES = ("android", "nav", "w10m")
 FONT_SIZES = (12, 14, 16, 20, 28, 40)          # sizes the LVGL build can be given (lv_conf: CONFIG_LV_FONT_MONTSERRAT_<n>)
 # The capabilities a board may claim (purr_caps.h gives each a PURR_CAP_<NAME>). Adding one is a change to this list, its doc and the C code that tests it.
