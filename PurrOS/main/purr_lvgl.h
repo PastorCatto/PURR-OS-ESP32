@@ -50,6 +50,19 @@ void purr_lvgl_report_critical_error(const char *why);
 /* True once purr_lvgl_report_critical_error() has been called. */
 int purr_lvgl_critical_error_pending(void);
 
+/* Waits until the last area LVGL handed to the panel has gone out (the full OS sends it from a task of its own while the next one is drawn). Call it on
+ * the UI task before something else draws on the panel, or before showing it (the backlight). Returns at once when there is nothing to wait for. */
+void purr_lvgl_flush_wait(void);
+
+/* What drawing and sending cost since the last call (plan2.md A1): refreshes that drew something, their time on the UI task (waiting for the panel
+ * included), the time spent sending, and the part of it the UI task waited for. UI task only. */
+typedef struct {
+    uint32_t frames;
+    uint32_t draw_us, send_us, wait_us;
+    uint32_t sender_stack_free;                 /* the least stack the sending task has ever had left; 0 without one */
+} purr_lvgl_perf_t;
+void purr_lvgl_perf_take(purr_lvgl_perf_t *out);
+
 /* Screen orientation, in degrees clockwise from the panel's own: 0, 90, 180 or 270. The display
  * is rotated in software and LVGL swaps its width and height for 90 and 270, so a layout that
  * reads lv_display_get_horizontal_resolution() reflows on its own; touch is mapped by LVGL.
