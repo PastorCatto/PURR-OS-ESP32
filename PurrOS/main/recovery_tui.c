@@ -23,6 +23,7 @@
 #include "purr_kernel.h"
 #include "purr_kitten.h"
 #include "purr_reason.h"
+#include "purr_recovery_src.h"
 #include "purr_trust_os.h"
 #include "purr_tui_dev.h"
 #include "purr_users.h"
@@ -32,7 +33,7 @@ static const char *TAG = "recovery-tui";
 static oobe_job_t *s_job;
 static uint16_t s_reasons;
 static int s_open;                          /* damaged system, or no accounts: reinstalling and erasing need no password */
-static int s_source, s_version;
+static int s_source;
 
 static int set_flags(uint32_t set)
 {
@@ -150,15 +151,20 @@ static int k_dev_mode(void *c)
 static int k_get_source(void *c) { (void)c; return s_source; }
 static void k_set_source(void *c, int s) { (void)c; s_source = s; }                     /* remembered for this session; the install path does not read it yet */
 static int k_dev_allowed(void *c) { (void)c; return 0; }
+/* The update channels (purr_channel.h): stable always, beta and edge with developer mode. The row's number is the channel's. */
 static int k_versions(void *c, char (*out)[24], int max, int *cur)
 {
     (void)c;
-    (void)max;
-    snprintf(out[0], 24, "Latest release");
-    *cur = s_version;
-    return 1;
+    int dev = purr_recovery_channel_dev(), n = 0;
+    for (int ch = PURR_CHANNEL_STABLE; ch < PURR_CHANNEL_COUNT && n < max; ch++) {
+        if (purr_channel_allowed(ch, dev)) {
+            snprintf(out[n++], 24, "Latest %s", purr_channel_name(ch));
+        }
+    }
+    *cur = purr_recovery_channel();
+    return n;
 }
-static void k_set_version(void *c, int i) { (void)c; s_version = i; }
+static void k_set_version(void *c, int i) { (void)c; purr_recovery_set_channel(i); }
 static int k_sd_list(void *c, const char *path, purr_kt_dirent_t *out, int max) { (void)c; (void)path; (void)out; (void)max; return -1; }   /* no SD driver yet */
 static int k_log_line(void *c, int i, char *out, size_t cap)
 {

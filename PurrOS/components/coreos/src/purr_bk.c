@@ -56,6 +56,20 @@ static purr_tui_rect_t list_rect(const purr_bk_t *bk)
     return (purr_tui_rect_t){d.x + 1, d.y + 1, d.w - 2, bk->small ? 12 : 5};
 }
 
+/* The version pages use a taller frame on the full layout: a header line, the list, two footer lines. */
+static purr_tui_rect_t ver_rect(const purr_bk_t *bk)
+{
+    return bk->small ? dlg_rect(bk) : (purr_tui_rect_t){1, 1, bk->cols - 2, 13};
+}
+
+static purr_tui_rect_t ver_list_rect(const purr_bk_t *bk)
+{
+    purr_tui_rect_t d = ver_rect(bk);
+    return (purr_tui_rect_t){d.x + 1, d.y + 3, d.w - 2, bk->small ? 12 : 6};
+}
+
+static int older_btn_y(const purr_bk_t *bk) { purr_tui_rect_t d = ver_rect(bk); return d.y + d.h - 3; }
+
 static int btn_x(const purr_bk_t *bk) { return dlg_rect(bk).x + 2; }
 static int btn_y(const purr_bk_t *bk) { purr_tui_rect_t d = dlg_rect(bk); return d.y + d.h - 3; }
 
@@ -171,10 +185,105 @@ static void open_wifi_scan(purr_bk_t *bk)
 
 static void open_weaken(purr_bk_t *bk)
 {
-    static const char *const b[2] = {"Weaken", "Cancel"};
-    purr_tui_buttons_init(&bk->btn, b, 2);
+    static const char *const b[2] = {"Weaken", "Cancel"}, *const narrow[2] = {"Yes", "No"};      /* 25 columns: the title asks the question */
+    purr_tui_buttons_init(&bk->btn, bk->small ? narrow : b, 2);
     bk->btn.focus = 1;                                  /* Cancel is the default: Enter alone never weakens */
     bk->screen = PURR_BK_WEAKEN;
+}
+
+/* The network is up and the owner asked to restore it: offer the versions, or (no picker) restore the usual source at once. */
+static void restore_net(purr_bk_t *bk, const char *first_msg)
+{
+    if (bk->ops->version_results != NULL && bk->ops->pick_version != NULL) {
+        start(bk, PURR_BK_JOB_VERSIONS, NULL, NULL, "Versions", "Looking for versions");
+    } else {
+        start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", first_msg);
+    }
+}
+
+static const char *installed_text(const purr_bk_t *bk)
+{
+    return bk->ops->installed_version != NULL ? bk->ops->installed_version(bk->ctx) : NULL;
+}
+
+static void open_versions(purr_bk_t *bk)
+{
+    int n = 0, legacy = 0;
+    for (int i = 0; i < bk->n_ver; i++) {
+        const purr_bk_ver_t *v = &bk->ver[i];
+        if (v->legacy) {
+            legacy = 1;
+            continue;
+        }
+        snprintf(bk->ver_label[n], sizeof(bk->ver_label[n]), bk->small ? "%-7.11s %.11s" : "%-9.11s %.11s", v->name,
+                 v->version[0] ? v->version : "none yet");
+        bk->ver_map[n++] = i;
+    }
+    if (legacy) {
+        snprintf(bk->ver_label[n], sizeof(bk->ver_label[n]), "%s", bk->small ? "Legacy" : "Legacy versions");
+        bk->ver_map[n++] = -1;
+    }
+    snprintf(bk->ver_label[n], sizeof(bk->ver_label[n]), "Back");
+    bk->ver_map[n++] = -2;
+    for (int i = 0; i < n; i++) {
+        bk->ver_item[i] = bk->ver_label[i];
+    }
+    purr_tui_menu_init(&bk->vm, bk->ver_item, n);
+    bk->note[0] = '\0';
+    bk->screen = PURR_BK_VERSIONS;
+}
+
+static void open_legacy(purr_bk_t *bk)
+{
+    int n = 0;
+    for (int i = 0; i < bk->n_ver; i++) {
+        if (bk->ver[i].legacy) {
+            snprintf(bk->legacy_label[n], sizeof(bk->legacy_label[n]), "%s %.11s", bk->ver[i].name, bk->ver[i].version);
+            bk->legacy_map[n++] = i;
+        }
+    }
+    snprintf(bk->legacy_label[n], sizeof(bk->legacy_label[n]), "Back");
+    bk->legacy_map[n++] = -2;
+    for (int i = 0; i < n; i++) {
+        bk->legacy_item[i] = bk->legacy_label[i];
+    }
+    purr_tui_menu_init(&bk->lm, bk->legacy_item, n);
+    bk->screen = PURR_BK_LEGACY;
+}
+
+/* A version older than the installed one (or below the floor): say what it costs first. Cancel is the default, so Enter alone never goes back. */
+static void open_older(purr_bk_t *bk, int idx, int code, purr_bk_screen_t from)
+{
+    static const char *const ok[1] = {"OK"};
+    bk->pick = idx;
+    bk->pick_code = code;
+    bk->older_from = from;
+    if (code == PURR_PICK_HARDENED) {
+        purr_tui_buttons_init(&bk->btn, ok, 1);
+    } else {
+        snprintf(bk->older_install, sizeof(bk->older_install), "%s", bk->small ? "Yes" : code == PURR_PICK_WEAKEN ? "Weaken, install" : "Install");
+        bk->older_btn[0] = bk->older_install;
+        bk->older_btn[1] = bk->small ? "No" : "Cancel";
+        purr_tui_buttons_init(&bk->btn, bk->older_btn, 2);
+        bk->btn.focus = 1;
+    }
+    bk->screen = PURR_BK_OLDER;
+}
+
+static void choose_version(purr_bk_t *bk, int idx, purr_bk_screen_t from)
+{
+    if (bk->ver[idx].version[0] == '\0') {
+        snprintf(bk->note, sizeof(bk->note), "%s", bk->small ? "Nothing there yet." : "Nothing published there yet.");
+        return;
+    }
+    int r = bk->ops->pick_version(bk->ctx, idx);
+    if (r == PURR_PICK_OK) {
+        start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", "Reading KittenOS");
+    } else if (r == PURR_PICK_OLDER || r == PURR_PICK_WEAKEN || r == PURR_PICK_HARDENED) {
+        open_older(bk, idx, r, from);
+    } else {
+        fail(bk, "Could not use it", "Try another version.");
+    }
 }
 
 static void home_choose(purr_bk_t *bk, int i)
@@ -182,7 +291,7 @@ static void home_choose(purr_bk_t *bk, int i)
     switch (i) {
     case HOME_WIFI:
         if (bk->ops->wired(bk->ctx)) {
-            start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", "Reading KittenOS");
+            restore_net(bk, "Reading KittenOS");
         } else {
             bk->after_connect = 1;
             open_wifi_scan(bk);
@@ -409,8 +518,54 @@ void purr_bk_event(purr_bk_t *bk, const purr_tui_event_t *ev)
             if (bk->ops->use_server == NULL || bk->ops->use_server(bk->ctx, i) != 0) {
                 fail(bk, "Could not use it", "The server was not saved.");
             } else {
-                start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", bk->server[i].name);
+                restore_net(bk, bk->server[i].name);
             }
+        }
+        break;
+    case PURR_BK_VERSIONS:
+        if (is_key(ev, PURR_TUI_K_ESC)) {
+            go_home(bk);
+        } else if (purr_tui_menu_event(&bk->vm, ver_list_rect(bk), pitch_of(bk), ev) == PURR_TUI_ACT_ACTIVATED) {
+            int i = bk->ver_map[bk->vm.sel];
+            if (i == -2) {
+                go_home(bk);
+            } else if (i == -1) {
+                open_legacy(bk);
+            } else {
+                choose_version(bk, i, PURR_BK_VERSIONS);
+            }
+        }
+        break;
+    case PURR_BK_LEGACY:
+        if (is_key(ev, PURR_TUI_K_ESC)) {
+            open_versions(bk);
+        } else if (purr_tui_menu_event(&bk->lm, ver_list_rect(bk), pitch_of(bk), ev) == PURR_TUI_ACT_ACTIVATED) {
+            int i = bk->legacy_map[bk->lm.sel];
+            if (i == -2) {
+                open_versions(bk);
+            } else {
+                choose_version(bk, i, PURR_BK_LEGACY);
+            }
+        }
+        break;
+    case PURR_BK_OLDER:
+        if (is_key(ev, PURR_TUI_K_ESC) ||
+            (purr_tui_buttons_event(&bk->btn, btn_x(bk), older_btn_y(bk), ev) == PURR_TUI_ACT_ACTIVATED &&
+             (bk->pick_code == PURR_PICK_HARDENED || bk->btn.focus == 1))) {
+            if (bk->older_from == PURR_BK_LEGACY) {
+                open_legacy(bk);
+            } else {
+                open_versions(bk);
+            }
+        } else if (bk->pick_code != PURR_PICK_HARDENED && is_key(ev, PURR_TUI_K_ENTER) && bk->btn.focus == 0) {
+            if (bk->pick_code == PURR_PICK_WEAKEN) {
+                int r = bk->ops->relax != NULL ? bk->ops->relax(bk->ctx, 1) : -1;
+                if (r != 0 || (bk->pick_code = bk->ops->pick_version(bk->ctx, bk->pick)) < 0) {
+                    fail(bk, "Could not weaken", r == -2 ? "This device is hardened." : "Could not write the setting.");
+                    break;
+                }
+            }
+            start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", "Reading KittenOS");
         }
         break;
     case PURR_BK_RUN:
@@ -440,7 +595,8 @@ static void job_finished(purr_bk_t *bk, int failed)
     bk->job_running = 0;
     if (failed) {
         const char *what = j == PURR_BK_JOB_SCAN ? "Could not scan" : j == PURR_BK_JOB_CONNECT ? "Could not connect" : j == PURR_BK_JOB_HARDEN ? "Could not harden" :
-                           j == PURR_BK_JOB_LOCK_FETCH ? "No lock block" : j == PURR_BK_JOB_DEVSCAN ? "No dev server" : "Restore failed";
+                           j == PURR_BK_JOB_LOCK_FETCH ? "No lock block" : j == PURR_BK_JOB_DEVSCAN ? "No dev server" :
+                           j == PURR_BK_JOB_VERSIONS ? "Could not check" : "Restore failed";
         char why[64];
         snprintf(why, sizeof(why), "%s", bk->msg);
         fail(bk, what, why);
@@ -467,7 +623,16 @@ static void job_finished(purr_bk_t *bk, int failed)
         } else if (bk->lock_net) {
             start(bk, PURR_BK_JOB_LOCK_FETCH, NULL, NULL, "Fetching", "Fetching the lock block");
         } else {
-            start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Restoring", "Reading KittenOS");
+            restore_net(bk, "Reading KittenOS");
+        }
+        break;
+    case PURR_BK_JOB_VERSIONS:
+        bk->after_connect = 0;
+        bk->n_ver = bk->ops->version_results(bk->ctx, bk->ver, PURR_BK_MAX_VER);
+        if (bk->n_ver <= 0) {
+            fail(bk, "No versions found", "Check the network.");
+        } else {
+            open_versions(bk);
         }
         break;
     case PURR_BK_JOB_DEVSCAN:
@@ -714,6 +879,61 @@ void purr_bk_draw(const purr_bk_t *bk, purr_tui_t *t)
         purr_tui_buttons_draw(t, &bk->btn, btn_x(bk), btn_y(bk) - 1, look);
         keys(bk, t, "Select", "Back");
         break;
+    case PURR_BK_VERSIONS:
+    case PURR_BK_LEGACY: {
+        int legacy = bk->screen == PURR_BK_LEGACY;
+        purr_tui_rect_t v = ver_rect(bk);
+        purr_tui_dialog(t, v, legacy ? "Legacy versions" : "Which version?", st->dlg, st->dlg_title);
+        char line[48];
+        const char *now = installed_text(bk);
+        snprintf(line, sizeof(line), now != NULL ? (bk->small ? "Now: %.11s" : "Installed now: %.11s") : "Nothing installed", now);
+        purr_tui_text_n(t, v.x + 2, v.y + 1, line, v.w - 4, st->dlg);
+        purr_tui_rect_t lr = ver_list_rect(bk);
+        const purr_tui_menu_t *m = legacy ? &bk->lm : &bk->vm;
+        purr_tui_menu_draw(t, m, lr, pitch_of(bk), look);
+        draw_menu_arrow(bk, t, lr, m->sel - m->top);
+        const char *foot = bk->note[0] ? bk->note : legacy ? (bk->small ? "Emergencies only." : "For emergencies only.")
+                                                  : (bk->small ? "Stable is safest." : "Stable is the safe choice.");
+        purr_tui_text_n(t, v.x + 2, bk->small ? v.y + 15 : v.y + 10, foot, v.w - 4, bk->note[0] ? st->warn : st->dlg);
+        keys(bk, t, "Select", "Back");
+        break;
+    }
+    case PURR_BK_OLDER: {
+        purr_tui_rect_t v = ver_rect(bk);
+        int hx = v.x + 2;
+        const char *now = installed_text(bk);
+        char line[48];
+        purr_tui_dialog(t, v, "Older version", st->dlg, st->dlg_title);
+        const char *was = now != NULL ? now : "this one";
+        int y = v.y + 3;
+        if (bk->small) {                                         /* the sentence takes two rows on 25 columns */
+            snprintf(line, sizeof(line), "%.11s is OLDER", bk->ver[bk->pick].version);
+            purr_tui_text_n(t, hx, v.y + 1, line, v.w - 4, st->warn);
+            snprintf(line, sizeof(line), "than %.11s.", was);
+            purr_tui_text_n(t, hx, v.y + 2, line, v.w - 4, st->warn);
+            y = v.y + 4;
+        } else {
+            snprintf(line, sizeof(line), "%.11s is OLDER than %.11s.", bk->ver[bk->pick].version, was);
+            purr_tui_text_n(t, hx, v.y + 1, line, v.w - 4, st->warn);
+        }
+        if (bk->pick_code == PURR_PICK_HARDENED) {
+            purr_tui_text(t, hx, y, bk->small ? "Hardened device:" : "This device is hardened:", st->dlg);
+            purr_tui_text(t, hx, y + 1, bk->small ? "no going back." : "it cannot go back.", st->dlg);
+        } else if (bk->pick_code == PURR_PICK_WEAKEN) {
+            purr_tui_text(t, hx, y, bk->small ? "Needs developer" : "It needs developer mode: the", st->warn);
+            purr_tui_text(t, hx, y + 1, bk->small ? "mode. Risky." : "checks only warn from then on.", st->warn);
+            purr_tui_text(t, hx, y + 2, bk->small ? "Files are kept." : "Your files are kept.", st->dlg);
+        } else {
+            purr_tui_text(t, hx, y, bk->small ? "Fixes may be" : "Older systems may lack fixes.", st->warn);
+            purr_tui_text(t, hx, y + 1, bk->small ? "missing." : "Your files are kept.", bk->small ? st->warn : st->dlg);
+        }
+        if (bk->small && bk->pick_code != PURR_PICK_HARDENED) {
+            purr_tui_text(t, hx, older_btn_y(bk) - 2, "Install it?", st->dlg);
+        }
+        purr_tui_buttons_draw(t, &bk->btn, btn_x(bk), older_btn_y(bk), look);
+        keys(bk, t, "Select", "Back");
+        break;
+    }
     case PURR_BK_DONE:
         purr_tui_dialog(t, d, "Done", st->dlg, st->dlg_title);
         purr_tui_text_n(t, x, y, bk->msg, d.w - 4, st->dlg_title);

@@ -62,7 +62,8 @@ def main(argv):
         shots.append((n, w, h, rgb))
         print("wrote", os.path.join(outdir, n + ".png"))
     # the sheets: the T-Deck screens in a grid (2 across), the Waveshare ones beside them; sheet.png is the first mock-ups, sheet-v2.png the loader/KittenOS split
-    for sheet, keep in (("sheet.png", lambda n: "-v2-" not in n), ("sheet-v2.png", lambda n: "-v2-" in n)):
+    for sheet, keep in (("sheet.png", lambda n: "-v2-" not in n and "-bk-" not in n), ("sheet-v2.png", lambda n: "-v2-" in n),
+                        ("sheet-bk.png", lambda n: "-bk-" in n)):
         part = [s for s in shots if keep(s[0])]
         tdeck = [s for s in part if s[0].startswith("tdeck")]
         others = [s for s in part if not s[0].startswith("tdeck")]

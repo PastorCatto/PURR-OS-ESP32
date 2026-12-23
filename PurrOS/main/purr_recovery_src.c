@@ -20,6 +20,7 @@
 #include "purr_crypto_mbedtls.h"
 #include "commands.h"
 #include "purr_settings.h"
+#include "purr_trust_os.h"
 
 static const char *TAG = "recsrc";
 
@@ -28,6 +29,14 @@ static int s_loaded, s_relay;
 /* The official source a signed move file set (purr_move.h): empty while the compiled default is in use. */
 static char s_off_rec[PURR_NETREC_OFF_URL_LEN], s_off_mod[PURR_NETREC_OFF_URL_LEN], s_off_msg[PURR_NETREC_OFF_MSG_LEN];
 static uint32_t s_off_seq;
+static char s_pick[200];             /* a release picked for this recovery (purr_recovery_pick) */
+
+int purr_recovery_channel_dev(void)
+{
+    purr_secure_status_t st;
+    purr_secure_status(&st);
+    return st.dev_now;
+}
 
 int purr_recovery_dev_mode(void)
 {
@@ -37,7 +46,7 @@ int purr_recovery_dev_mode(void)
 
 int purr_recovery_beta_allowed(void)
 {
-    return CONFIG_PURR_RECOVERY_BETA_MANIFEST_URL[0] != '\0' && CONFIG_PURR_MODULE_BETA_INDEX_URL[0] != '\0' && purr_recovery_dev_mode();
+    return CONFIG_PURR_RECOVERY_BETA_MANIFEST_URL[0] != '\0' && CONFIG_PURR_MODULE_BETA_INDEX_URL[0] != '\0' && purr_recovery_channel_dev();
 }
 
 #ifdef CONFIG_PURR_BETA_BUILD
@@ -46,22 +55,25 @@ int purr_recovery_beta_allowed(void)
 #define BETA_BUILD_DEFAULT 0
 #endif
 
-int purr_recovery_beta_active(void)
+int purr_recovery_channel(void)
 {
-    /* a beta build starts on the beta channel (its owner can switch to stable); every other build starts on stable. Developer mode is required either way. */
-    return purr_recovery_beta_allowed() && purr_settings_kv_int("update.beta", BETA_BUILD_DEFAULT) == 1;
+    /* the choice saved in netrec (Broken Kitty, KittenOS and Settings write it); before there was one, the old beta switch; a beta build starts on
+     * beta. Developer mode is required for beta and edge whatever is saved. */
+    int fallback = purr_settings_kv_int("update.beta", BETA_BUILD_DEFAULT) == 1 ? PURR_CHANNEL_BETA : PURR_CHANNEL_STABLE;
+    int ch = purr_channel_active(purr_netrec_load_channel(), fallback, purr_recovery_channel_dev());
+    return ch == PURR_CHANNEL_BETA && !purr_recovery_beta_allowed() ? PURR_CHANNEL_STABLE : ch;
 }
 
-#if CONFIG_PURR_OTA_FROM_REPO
-/* OTA/channels/<channel>/recovery/<file> in the repository, on the branch the base names. Two buffers: the manifest and the module index are both asked for. */
-static const char *repo_url(char *buf, size_t cap, const char *channel, const char *file)
+void purr_recovery_set_channel(int channel)
 {
-    snprintf(buf, cap, "%s/%s/recovery/%s", CONFIG_PURR_OTA_BASE, channel, file);
-    return buf;
+    if (purr_channel_allowed(channel, purr_recovery_channel_dev())) {
+        purr_netrec_save_channel(channel);
+    }
 }
-#endif
 
-int purr_recovery_source_is_relay(void) { return s_relay && s_base[0] != '\0'; }
+int purr_recovery_beta_active(void) { return purr_recovery_channel() == PURR_CHANNEL_BETA; }
+
+int purr_recovery_source_is_relay(void) { return s_relay && s_base[0] != '\0' && !s_pick[0]; }      /* a picked release comes from its own address */
 
 int purr_recovery_server_allowed(const char *id)
 {
@@ -97,35 +109,56 @@ static void load_once(void)
     }
 }
 
-/* The official addresses: what a signed move set, else the compiled default. A dev server does not change these. */
-const char *purr_recovery_official_manifest_url(void)
+/* The official addresses of a channel. stable: what a signed move set, else the repository's stable folder, else the compiled default. */
+const char *purr_recovery_channel_url(int channel, int modules)
 {
+    static char url[2][200];
+    const char *file = modules ? "modules.manifest" : "recovery.manifest";
+    char *buf = url[modules ? 1 : 0];
     load_once();
-    if (purr_recovery_beta_active()) {
-        return CONFIG_PURR_RECOVERY_BETA_MANIFEST_URL;       /* the beta channel: developer mode only, checked on every call */
+    if (channel == PURR_CHANNEL_BETA) {
+        return modules ? CONFIG_PURR_MODULE_BETA_INDEX_URL : CONFIG_PURR_RECOVERY_BETA_MANIFEST_URL;
+    }
+    if (channel == PURR_CHANNEL_EDGE && purr_channel_url(CONFIG_PURR_OTA_BASE, PURR_CHANNEL_EDGE, file, buf, sizeof(url[0])) == 0) {
+        return buf;
+    }
+    const char *moved = modules ? s_off_mod : s_off_rec;
+    if (moved[0]) {
+        return moved;
     }
 #if CONFIG_PURR_OTA_FROM_REPO
-    static char url[160];
-    if (!s_off_rec[0]) {
-        return repo_url(url, sizeof(url), "stable", "recovery.manifest");     /* the repository's stable folder (a signed move still wins) */
+    if (purr_channel_url(CONFIG_PURR_OTA_BASE, PURR_CHANNEL_STABLE, file, buf, sizeof(url[0])) == 0) {
+        return buf;
     }
 #endif
-    return s_off_rec[0] ? s_off_rec : CONFIG_PURR_RECOVERY_MANIFEST_URL;
+    return modules ? CONFIG_PURR_MODULE_INDEX_URL : CONFIG_PURR_RECOVERY_MANIFEST_URL;
 }
 
-const char *purr_recovery_official_modules_url(void)
+/* The official addresses of the channel in force. A dev server does not change these. */
+const char *purr_recovery_official_manifest_url(void) { return purr_recovery_channel_url(purr_recovery_channel(), 0); }
+
+const char *purr_recovery_official_modules_url(void) { return purr_recovery_channel_url(purr_recovery_channel(), 1); }
+
+void purr_recovery_pick(const char *manifest_url)
 {
-    load_once();
-    if (purr_recovery_beta_active()) {
-        return CONFIG_PURR_MODULE_BETA_INDEX_URL;
+    snprintf(s_pick, sizeof(s_pick), "%s", manifest_url != NULL ? manifest_url : "");
+}
+
+#define LEGACY_DOWNLOADS "https://github.com/PastorCatto/PURR-OS-ESP32/releases/download/"
+static const char k_legacy_builtin[] = "1.1|" LEGACY_DOWNLOADS "JumpingJaguar1/recovery.manifest\n";
+
+int purr_recovery_legacy(purr_legacy_t *out, int max)
+{
+    static const char *const prefixes[2] = {LEGACY_DOWNLOADS, CONFIG_PURR_OTA_BASE "/"};
+    static char list[1024];
+    char url[200];
+    size_t n = 0;
+    int found = 0;
+    if (snprintf(url, sizeof(url), "%s/legacy.list", CONFIG_PURR_OTA_BASE) < (int)sizeof(url) &&
+        purr_fetch_into(url, (uint8_t *)list, sizeof(list) - 1, &n) == ESP_OK && n > 0 && n < sizeof(list)) {
+        found = purr_legacy_parse(list, n, prefixes, 2, out, max);
     }
-#if CONFIG_PURR_OTA_FROM_REPO
-    static char url[160];
-    if (!s_off_mod[0]) {
-        return repo_url(url, sizeof(url), "stable", "modules.manifest");
-    }
-#endif
-    return s_off_mod[0] ? s_off_mod : CONFIG_PURR_MODULE_INDEX_URL;
+    return found > 0 ? found : purr_legacy_parse(k_legacy_builtin, sizeof(k_legacy_builtin) - 1, prefixes, 2, out, max);
 }
 
 int purr_recovery_official_moved(void)
@@ -234,13 +267,20 @@ const char *purr_recovery_manifest_url(void)
 {
     static char url[128];
     load_once();
+    if (s_pick[0]) {
+        return s_pick;
+    }
     return s_base[0] ? dev_url(url, sizeof(url), "recovery.manifest") : purr_recovery_official_manifest_url();
 }
 
 const char *purr_recovery_modules_url(void)
 {
-    static char url[128];
+    static char url[200];
     load_once();
+    if (s_pick[0]) {
+        file_next_to(s_pick, "modules.manifest", url, sizeof(url));
+        return url;
+    }
     return s_base[0] ? dev_url(url, sizeof(url), "modules.manifest") : purr_recovery_official_modules_url();
 }
 
@@ -248,10 +288,10 @@ const char *purr_recovery_legal_url(void)
 {
     static char url[256];
     load_once();
-    if (s_base[0]) {
+    if (s_base[0] && !s_pick[0]) {
         return dev_url(url, sizeof(url), "legal.txt");
     }
-    const char *m = purr_recovery_official_manifest_url();   /* the official server keeps legal.txt next to the manifest */
+    const char *m = s_pick[0] ? s_pick : purr_recovery_official_manifest_url();   /* the official server keeps legal.txt next to the manifest */
     const char *slash = strrchr(m, '/');
     size_t dir = slash ? (size_t)(slash - m) + 1 : 0;
     if (dir + sizeof("legal.txt") > sizeof(url)) {
@@ -265,7 +305,7 @@ const char *purr_recovery_legal_url(void)
 const char *purr_recovery_source_name(void)
 {
     load_once();
-    return s_base[0] ? (s_name[0] ? s_name : s_base) : NULL;
+    return s_base[0] && !s_pick[0] ? (s_name[0] ? s_name : s_base) : NULL;
 }
 
 int purr_recovery_verify(const char *base, char *msg, size_t cap)

@@ -662,7 +662,7 @@ VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 # The OTA files kept in the repository: OTA/channels/stable and OTA/channels/beta, each a folder `dev serve --dir` hosts as it is (recovery/ inside,
 # the boards told apart by file name). The beta channel is offered by a device only while developer mode is on (PurrOS/main/purr_recovery_src.c).
-CHANNELS = ("stable", "beta")
+CHANNELS = ("stable", "beta", "edge")
 
 
 def repo_root():
@@ -1022,7 +1022,7 @@ SCRIPT = Script(
                        Param("drivers_abi", "int", default=0, help="the driver bus ABI those drivers need (default: this source tree's)"),
                        Param("legal", "path", default="", help="the legal and credits text file"),
                        Param("unsigned", "bool", default=False, help="host the images unsigned (a device in enforce mode refuses them)"),
-                       Param("channel", "str", default="", help="stable or beta: publish into the repository's OTA/channels/<channel> folder (the dir is then ignored)"),
+                       Param("channel", "str", default="", help="stable, beta or edge: publish into the repository's OTA/channels/<channel> folder (the dir is then ignored)"),
                        Param("modules", "str", default="", help="module images (command modules, kernel modules) to host with the build: files, or a folder of .cat files"),
                        Param("bootloader_bin", "path", default="", help="the bootloader build's bootloader.bin (signed with the boot key and hosted as the bootloader component)"))),
         Action("status", "Status", status,

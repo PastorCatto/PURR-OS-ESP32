@@ -553,6 +553,18 @@ static int partition_trailer_ok(const esp_partition_t *p, uint8_t want_type, uin
 /* 1 if the server lists a NEWER version of this component than the one sitting in the slot. The payload hash alone cannot tell: a relabelled or
  * re-signed image with the same bytes has the same hash, so it would be "already good" forever. The installed version is read from the slot's
  * signed header (the trailer, or the container itself for the boot package); if it cannot be read, the other checks decide as before. */
+/* The header of the image in a slot (its trailer, else its first bytes). 0, or -1 when there is none. */
+static int slot_header(const esp_partition_t *p, purr_image_header_t *h)
+{
+    if (p == NULL) {
+        return -1;
+    }
+    if (purr_slot_trailer_header(p, h) != 0 && (esp_partition_read(p, 0, h, sizeof(*h)) != ESP_OK || h->magic != PURR_IMAGE_MAGIC)) {
+        return -1;
+    }
+    return 0;
+}
+
 static int installed_is_older(const esp_partition_t *p, const purr_manifest_entry_t *entry)
 {
     uint32_t want, have;
@@ -560,10 +572,8 @@ static int installed_is_older(const esp_partition_t *p, const purr_manifest_entr
         return 0;
     }
     purr_image_header_t h;
-    if (purr_slot_trailer_header(p, &h) != 0) {
-        if (esp_partition_read(p, 0, &h, sizeof(h)) != ESP_OK || h.magic != PURR_IMAGE_MAGIC) {
-            return 0;
-        }
+    if (slot_header(p, &h) != 0) {
+        return 0;
     }
     if (purr_version_parse(h.version, strnlen(h.version, sizeof(h.version)), &have) != 0) {
         return 0;
@@ -580,10 +590,8 @@ static int installed_is_newer(const esp_partition_t *p, const purr_manifest_entr
         return 0;
     }
     purr_image_header_t h;
-    if (purr_slot_trailer_header(p, &h) != 0) {
-        if (esp_partition_read(p, 0, &h, sizeof(h)) != ESP_OK || h.magic != PURR_IMAGE_MAGIC) {
-            return 0;
-        }
+    if (slot_header(p, &h) != 0) {
+        return 0;
     }
     size_t n = strnlen(h.version, sizeof(h.version));
     if (purr_version_parse(h.version, n, &have) != 0 || have <= want) {
@@ -802,6 +810,7 @@ static void fetch_progress(size_t got, size_t total)
  * the modules in the background (stage 2, commands.c). include_kernel is the old "restore everything at once" (the F key in the text
  * flow). Failures return -1 except the boot package, which never stops the restore. */
 static bool s_emergency_ok;                        /* nobody to ask (automatic recovery): the loader may pick a recovery computer by itself */
+static bool s_allow_older;                         /* the owner chose an older release and confirmed it (Broken Kitty): a newer kernel and KittenOS are replaced too */
 
 /* The release's `drivers` component (OTA/SPEC.md): the display, keyboard and touch drivers a device cannot start without. They live in the raw `drivers` partition, which
  * KittenOS and the kernel read; a blank device has to get them from the release before KittenOS can draw anything. A release that has none (an older one) or a board without
@@ -882,7 +891,7 @@ static int restore_components(int include_kernel)
         const purr_manifest_entry_t *kentry = purr_manifest_find(&man, "kernel", CONFIG_IDF_TARGET,
                                                                   purr_board()->name);
         char nv[12];
-        if (kp != NULL && !purr_slot_marked_bad(kp) && partition_trailer_ok(kp, PURR_IMG_MODULE, PURR_MOD_KERNEL) && installed_is_newer(kp, kentry, nv)) {
+        if (!s_allow_older && kp != NULL && !purr_slot_marked_bad(kp) && partition_trailer_ok(kp, PURR_IMG_MODULE, PURR_MOD_KERNEL) && installed_is_newer(kp, kentry, nv)) {
             statusf("kernel: %s is installed, newer than the server's; left alone", nv);
         } else if (kp != NULL && !purr_slot_marked_bad(kp) && partition_matches_manifest(kp, kentry) &&    /* F-14 */
             partition_trailer_ok(kp, PURR_IMG_MODULE, PURR_MOD_KERNEL) && !installed_is_older(kp, kentry)) {
@@ -921,7 +930,7 @@ static int restore_components(int include_kernel)
     const purr_manifest_entry_t *kosentry = purr_manifest_find(&man, "kittenos", CONFIG_IDF_TARGET,
                                                                  purr_board()->name);
     char ov[12];
-    if (kop != NULL && !purr_slot_marked_bad(kop) && partition_trailer_ok(kop, PURR_IMG_RECOVERY, 0) && installed_is_newer(kop, kosentry, ov)) {
+    if (!s_allow_older && kop != NULL && !purr_slot_marked_bad(kop) && partition_trailer_ok(kop, PURR_IMG_RECOVERY, 0) && installed_is_newer(kop, kosentry, ov)) {
         statusf(PURR_BRAND_RECOVERY " %s is installed, newer than the server's; left alone", ov);
     } else if (kop != NULL && !purr_slot_marked_bad(kop) && partition_matches_manifest(kop, kosentry) &&    /* F-14 */
         partition_trailer_ok(kop, PURR_IMG_RECOVERY, 0) && !installed_is_older(kop, kosentry)) {
@@ -1345,13 +1354,157 @@ static int bk_scan_results(void *c, purr_bk_ap_t *out, int max)
     }
     return n;
 }
+/* ---- the version picker: what each channel and legacy release holds, and whether this device may go there (purr_channel.h). */
+static struct {
+    int channel;                                       /* PURR_CHANNEL_*, VER_LEGACY or VER_DEV */
+    char name[12], version[12], url[200];
+} s_ver[PURR_BK_MAX_VER];
+static int s_nver, s_picked = -1;
+#define VER_LEGACY (-1)
+#define VER_DEV    (-2)
+
+/* The version of PURR OS a release offers this device (its kernel, else its KittenOS); "" when it has nothing for it. */
+static void offered_version(const char *url, char *out, size_t cap)
+{
+    uint8_t *buf = NULL;
+    size_t len = 0;
+    out[0] = '\0';
+    if (purr_fetch_alloc(url, &buf, &len, MAX_MANIFEST_SIZE) != ESP_OK) {
+        return;
+    }
+    purr_manifest_t *man = malloc(sizeof(*man));        /* several KB: not on the job's stack */
+    if (man != NULL) {
+        purr_manifest_parse(man, (const char *)buf, len);
+        const purr_manifest_entry_t *e = purr_manifest_find(man, "kernel", CONFIG_IDF_TARGET, purr_board()->name);
+        if (e == NULL) {
+            e = purr_manifest_find(man, "kittenos", CONFIG_IDF_TARGET, purr_board()->name);
+        }
+        if (e != NULL) {
+            snprintf(out, cap, "%.*s", (int)cap - 1, e->version);
+        }
+        free(man);
+    }
+    free(buf);
+}
+
+static void add_version(int channel, const char *name, const char *version, const char *url)
+{
+    if (s_nver >= PURR_BK_MAX_VER) {
+        return;
+    }
+    s_ver[s_nver].channel = channel;
+    snprintf(s_ver[s_nver].name, sizeof(s_ver[0].name), "%s", name);
+    snprintf(s_ver[s_nver].url, sizeof(s_ver[0].url), "%s", url);
+    if (version != NULL) {
+        snprintf(s_ver[s_nver].version, sizeof(s_ver[0].version), "%s", version);
+    } else {
+        offered_version(s_ver[s_nver].url, s_ver[s_nver].version, sizeof(s_ver[0].version));
+    }
+    s_nver++;
+}
+
+static int job_versions(oobe_job_t *job, void *arg)
+{
+    (void)arg;
+    s_nver = 0;
+    s_picked = -1;
+    s_allow_older = false;
+    purr_recovery_pick(NULL);
+    oobe_job_report(job, "Checking the channels...", -1);
+    purr_recovery_check_moved(NULL, 0);                 /* a signed move file may have shifted the official address */
+    if (purr_recovery_source_name() != NULL) {
+        add_version(VER_DEV, "Dev server", NULL, purr_recovery_manifest_url());
+    }
+    int dev = purr_recovery_channel_dev();
+    for (int ch = PURR_CHANNEL_STABLE; ch < PURR_CHANNEL_COUNT; ch++) {
+        if (purr_channel_allowed(ch, dev)) {
+            add_version(ch, purr_channel_label(ch), NULL, purr_recovery_channel_url(ch, 0));
+        }
+    }
+    oobe_job_report(job, "Checking older releases...", -1);
+    purr_legacy_t legacy[PURR_LEGACY_MAX];
+    int n = purr_recovery_legacy(legacy, PURR_LEGACY_MAX);
+    for (int i = 0; i < n; i++) {
+        add_version(VER_LEGACY, "PURR OS", legacy[i].version, legacy[i].url);
+    }
+    return 0;
+}
+
+static int bk_version_results(void *c, purr_bk_ver_t *out, int max)
+{
+    (void)c;
+    int n = s_nver < max ? s_nver : max;
+    for (int i = 0; i < n; i++) {
+        snprintf(out[i].name, sizeof(out[i].name), "%s", s_ver[i].name);
+        snprintf(out[i].version, sizeof(out[i].version), "%s", s_ver[i].version);
+        out[i].legacy = s_ver[i].channel == VER_LEGACY;
+    }
+    return n;
+}
+
+/* The installed PURR OS: the version in the kernel slot, else in KittenOS's. NULL when neither reads. */
+static const char *bk_installed_version(void *c)
+{
+    static char v[12];
+    (void)c;
+    const esp_partition_t *p[2] = {
+        esp_partition_find_first(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, "kernel"),
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, "kittenos"),
+    };
+    for (int i = 0; i < 2; i++) {
+        purr_image_header_t h;
+        if (slot_header(p[i], &h) == 0 && h.version[0] != '\0') {
+            snprintf(v, sizeof(v), "%.*s", (int)strnlen(h.version, sizeof(h.version)), h.version);
+            return v;
+        }
+    }
+    return NULL;
+}
+
+/* PURR_PICK_* for one result. OK and OLDER set it as this restore's source; Broken Kitty asks before acting on OLDER. */
+static int bk_pick_version(void *c, int idx)
+{
+    if (idx < 0 || idx >= s_nver) {
+        return -1;
+    }
+    uint32_t target = 0, installed = 0, floor = 0;
+    purr_version_parse(s_ver[idx].version, sizeof(s_ver[idx].version), &target);
+    const char *now = bk_installed_version(c);
+    if (now != NULL) {
+        purr_version_parse(now, strlen(now), &installed);
+    }
+    purr_flash_t fl;
+    purr_cfg_t cfg, view;
+    if (purr_cfgstore_open(&fl) != 0 || purr_cfg_load(&fl, &cfg, NULL) < 0) {
+        purr_cfg_defaults(&cfg);
+    }
+    for (int i = 0; i < PURR_FLOOR_SLOTS; i++) {
+        if (cfg.floors[i].component == PURR_COMP_KERNEL) {
+            floor = cfg.floors[i].version;
+        }
+    }
+    os_cfg_view(&cfg, &view);                          /* developer mode, if on, has already lowered enforce to warn here */
+    int r = purr_pick_check(installed, target, floor, view.secure_mode == PURR_SECURE_ENFORCE, purr_secure_dev_locked());
+    if (r == PURR_PICK_OK || r == PURR_PICK_OLDER) {
+        purr_recovery_pick(s_ver[idx].channel == VER_DEV ? NULL : s_ver[idx].url);     /* the dev server stays the normal source */
+        s_picked = idx;
+        s_allow_older = r == PURR_PICK_OLDER;
+    }
+    return r;
+}
+
 static int bk_job_start(void *c, purr_bk_job_t kind, const char *a, const char *b)
 {
     (void)c;
     switch (kind) {
     case PURR_BK_JOB_SCAN: return op_job_start(PURR_OOBE_JOB_SCAN, a, b);
     case PURR_BK_JOB_CONNECT: return op_job_start(PURR_OOBE_JOB_CONNECT, a, b);
-    case PURR_BK_JOB_RESTORE_NET: return op_job_start(PURR_OOBE_JOB_RESTORE, a, b);
+    case PURR_BK_JOB_VERSIONS: return oobe_job_start_stack(s_job, job_versions, NULL, OOBE_STACK_NET);
+    case PURR_BK_JOB_RESTORE_NET:
+        if (s_picked >= 0 && s_ver[s_picked].channel >= 0) {
+            purr_recovery_set_channel(s_ver[s_picked].channel);     /* the rest of the install, and later updates, follow this channel */
+        }
+        return op_job_start(PURR_OOBE_JOB_RESTORE, a, b);
     case PURR_BK_JOB_DEVSCAN: return op_job_start(PURR_OOBE_JOB_DEVSCAN, a, b);
     default: return -1;
     }
@@ -1393,7 +1546,8 @@ static int bk_use_server(void *c, int idx)
 }
 
 static const purr_bk_ops_t k_bk_ops = {bk_reason, bk_wired, bk_sd, bk_lock, bk_scan_results, bk_job_start, bk_job_poll, bk_kitten, bk_reboot,
-                                       bk_dev_allowed, bk_server_results, bk_use_server, bk_check_failed, bk_relax};
+                                       bk_dev_allowed, bk_server_results, bk_use_server, bk_check_failed, bk_relax,
+                                       bk_version_results, bk_pick_version, bk_installed_version};
 static purr_bk_t s_bk;
 
 static void bk_draw(void *c, purr_tui_t *t) { purr_bk_draw(c, t); }

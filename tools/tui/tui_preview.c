@@ -387,6 +387,57 @@ static void v2_finish(purr_tui_t *t, const style_t *st, const char *what, int pc
     purr_finish_draw(&f, t);
 }
 
+/* The version picker drawn by the REAL Broken Kitty screens (purr_bk.c), driven by keys over a small stand-in system. */
+static int rk_pick = PURR_PICK_OLDER;
+static const char *rk_reason(void *c) { (void)c; return "Check failed."; }
+static int rk_wired(void *c) { (void)c; return 1; }
+static void rk_sd(void *c, purr_bk_sd_t *o) { (void)c; memset(o, 0, sizeof(*o)); }
+static purr_bk_lock_t rk_lock(void *c) { (void)c; return PURR_BK_LOCK_NONE; }
+static int rk_scan(void *c, purr_bk_ap_t *o, int max) { (void)c; (void)o; (void)max; return 0; }
+static int rk_start(void *c, purr_bk_job_t k, const char *a, const char *b) { (void)c; (void)k; (void)a; (void)b; return 0; }
+static int rk_poll(void *c, purr_bk_job_t k, char *m, size_t cap, int *pm) { (void)c; (void)k; (void)m; (void)cap; (void)pm; return 0; }
+static void rk_none(void *c) { (void)c; }
+static int rk_versions(void *c, purr_bk_ver_t *o, int max)
+{
+    static const purr_bk_ver_t v[4] = {{"Stable", "1.3.0", 0}, {"Beta", "1.3.0", 0}, {"Edge", "", 0}, {"PURR OS", "1.1", 1}};
+    (void)c;
+    int n = max < 4 ? max : 4;
+    memcpy(o, v, (size_t)n * sizeof(o[0]));
+    return n;
+}
+static int rk_do_pick(void *c, int i) { (void)c; (void)i; return rk_pick; }
+static const char *rk_installed(void *c) { (void)c; return "1.3.0"; }
+static const purr_bk_ops_t rk_ops = {rk_reason, rk_wired, rk_sd, rk_lock, rk_scan, rk_start, rk_poll, rk_none, rk_none, NULL, NULL, NULL, NULL, NULL,
+                                     rk_versions, rk_do_pick, rk_installed};
+
+static void rk_key(purr_bk_t *bk, int k)
+{
+    purr_tui_event_t ev = {PURR_TUI_EV_KEY, k, 0, 0};
+    purr_bk_event(bk, &ev);
+}
+
+/* page: 0 the list, 1 legacy, 2 older, 3 older below the floor (weaken), 4 hardened */
+static void rk_screen(purr_tui_t *t, int page, int small)
+{
+    purr_bk_t bk;
+    rk_pick = page == 3 ? PURR_PICK_WEAKEN : page == 4 ? PURR_PICK_HARDENED : PURR_PICK_OLDER;
+    purr_bk_init(&bk, &rk_ops, NULL, small ? &purr_bk_style_paper : &purr_bk_style_dos, t->cols, t->rows, small);
+    rk_key(&bk, PURR_TUI_K_ENTER);
+    for (int i = 0; i < 4; i++) {
+        purr_bk_tick(&bk, 100);
+    }
+    if (page >= 1) {
+        for (int i = 0; i < 3; i++) {
+            rk_key(&bk, PURR_TUI_K_DOWN);
+        }
+        rk_key(&bk, PURR_TUI_K_ENTER);
+    }
+    if (page >= 2) {
+        rk_key(&bk, PURR_TUI_K_ENTER);
+    }
+    purr_bk_draw(&bk, t);
+}
+
 static int write_ppm(const char *dir, const char *name, const purr_tui_t *t, const purr_tui_font_t *f, const purr_tui_theme_t *th)
 {
     int w = t->cols * f->w, h = t->rows * f->h;
@@ -470,6 +521,21 @@ int main(int argc, char **argv)
     V2("h-loader-relax-offer", v2_loader_relax(&t, &k_dos, 1));
     V2("j-finish-modules", v2_finish(&t, &k_dos, "(3/3) Installing modules", 46, 0));
     V2("k-finish-failed", v2_finish(&t, &k_dos, "", 30, 1));
+    static const char *const rk_names[5] = {"1-versions", "2-legacy", "3-older", "4-older-weaken", "5-older-hardened"};
+    for (int i = 0; i < 5; i++) {
+        purr_tui_init(&t, 40, 15, front, shown);
+        rk_screen(&t, i, 0);
+        snprintf(name, sizeof(name), "tdeck-bk-%s", rk_names[i]);
+        if (write_ppm(argv[1], name, &t, &purr_tui_font_8x16, &purr_tui_theme_dos) != 0) {
+            return 1;
+        }
+        purr_tui_init(&t, 25, 25, front, shown);
+        rk_screen(&t, i, 1);
+        snprintf(name, sizeof(name), "waveshare-bk-%s", rk_names[i]);
+        if (write_ppm(argv[1], name, &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0) {
+            return 1;
+        }
+    }
     purr_tui_init(&t, 25, 25, front, shown);
     v2_loader_home(&t, &k_paper, 1);
     if (write_ppm(argv[1], "waveshare-v2-1-loader-home", &t, &purr_tui_font_8x8, &purr_tui_theme_paper) != 0) {

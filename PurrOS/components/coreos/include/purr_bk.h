@@ -14,6 +14,7 @@
 
 #include "purr_tui.h"
 #include "purr_tui_ui.h"
+#include "purr_channel.h"      /* PURR_PICK_*, what installing a version needs */
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,9 +23,12 @@ extern "C" {
 #define PURR_BK_MAX_AP 8
 #define PURR_BK_MAX_IMG 4
 #define PURR_BK_MAX_SRV 4
+#define PURR_BK_MAX_VER 8          /* a dev server, the three channels and the legacy releases */
 
 typedef struct { char ssid[33]; int rssi; int secure; } purr_bk_ap_t;
 typedef struct { char name[16]; char version[12]; } purr_bk_img_t;
+/* A version on offer: a channel or a dev server ("Stable", its version, empty = nothing published there), or a legacy release (legacy = 1). */
+typedef struct { char name[12]; char version[12]; uint8_t legacy; } purr_bk_ver_t;
 typedef struct { char name[24]; char base[40]; } purr_bk_server_t;      /* a dev server found on the network: its name and where it listens */
 
 typedef struct {
@@ -48,7 +52,8 @@ typedef enum {
     PURR_BK_JOB_RESTORE_SD,             /* restore from the SD card */
     PURR_BK_JOB_LOCK_FETCH,             /* fetch the lock block over the network (the glue connects with the remembered network first) */
     PURR_BK_JOB_HARDEN,                 /* write the checked lock block */
-    PURR_BK_JOB_DEVSCAN                 /* listen for dev servers on the network */
+    PURR_BK_JOB_DEVSCAN,                /* listen for dev servers on the network */
+    PURR_BK_JOB_VERSIONS                /* find what each channel and legacy release holds */
 } purr_bk_job_t;
 
 typedef struct {
@@ -70,10 +75,14 @@ typedef struct {
     /* Weaken security (turn developer mode on, which lowers enforce to warn). relax(ctx, 0): 1 if this device may be weakened (not hardened). relax(ctx, 1): do it,
      * 0 = done, -2 = the device is hardened, other = could not write. NULL = the option is not offered. */
     int (*relax)(void *ctx, int do_it);
+    /* The version picker (after the network is up). A NULL version_results or pick_version = no picker: restore the usual source at once. */
+    int (*version_results)(void *ctx, purr_bk_ver_t *out, int max);    /* after a VERSIONS job: channels first, then legacy releases */
+    int (*pick_version)(void *ctx, int idx);        /* PURR_PICK_* for result idx; on OK and OLDER it is the restore source from now on */
+    const char *(*installed_version)(void *ctx);    /* "1.3.0", or NULL when unknown */
 } purr_bk_ops_t;
 
 typedef enum {
-    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR, PURR_BK_SERVERS, PURR_BK_WEAKEN
+    PURR_BK_HOME, PURR_BK_SCANNING, PURR_BK_WIFI, PURR_BK_PASSWORD, PURR_BK_SD, PURR_BK_HARDEN, PURR_BK_RUN, PURR_BK_DONE, PURR_BK_ERROR, PURR_BK_SERVERS, PURR_BK_WEAKEN, PURR_BK_VERSIONS, PURR_BK_LEGACY, PURR_BK_OLDER
 } purr_bk_screen_t;
 
 /* The attributes the screens use (themes give the colours; see purr_tui.h for PURR_TUI_ATTR). */
@@ -109,6 +118,16 @@ typedef struct {
     char srv_label[PURR_BK_MAX_SRV][40];
     const char *srv_item[PURR_BK_MAX_SRV];
     int dev_net;                        /* the connect was for the dev server scan */
+    purr_bk_ver_t ver[PURR_BK_MAX_VER];
+    int n_ver;
+    purr_tui_menu_t vm, lm;             /* the version list and the legacy list */
+    char ver_label[PURR_BK_MAX_VER + 2][40], legacy_label[PURR_BK_MAX_VER + 1][24];
+    const char *ver_item[PURR_BK_MAX_VER + 2], *legacy_item[PURR_BK_MAX_VER + 1];
+    int ver_map[PURR_BK_MAX_VER + 2], legacy_map[PURR_BK_MAX_VER + 1];    /* the result each row is; -1 legacy list, -2 back */
+    int pick, pick_code;                /* the version being confirmed, and what it needs (PURR_PICK_*) */
+    purr_bk_screen_t older_from;        /* where Cancel on the older-version page goes */
+    char older_install[20];
+    const char *older_btn[2];
     int hfocus;                         /* the harden page: 0 the confirmation field, 1 the buttons */
     char note[48];                      /* a one-line hint on the current page */
     purr_bk_sd_t sd;

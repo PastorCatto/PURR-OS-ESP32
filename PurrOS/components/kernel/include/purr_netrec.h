@@ -45,6 +45,10 @@ int purr_netrec_load_official(char recovery[PURR_NETREC_OFF_URL_LEN], char modul
  * survives it, in this sector (outside the data partition). `why` is a PURR_RESET_* value (purr_resetnote.h), `detail` the file system's error code (0 if none),
  * `had_data` whether the storage held a file system, `seq` counts the notices. save keeps seq rising; clear removes the notice (seq is kept); load returns 0 if a
  * notice is pending. */
+/* The update channel the owner picked (purr_channel.h), so the recovery loader, KittenOS and the system agree on it. load: -1 = none. */
+void purr_netrec_save_channel(int channel);
+int purr_netrec_load_channel(void);
+
 void purr_netrec_save_resetnote(uint8_t why, int16_t detail, uint8_t had_data);
 int purr_netrec_load_resetnote(uint8_t *why, int16_t *detail, uint8_t *had_data, uint32_t *seq);
 void purr_netrec_clear_resetnote(void);

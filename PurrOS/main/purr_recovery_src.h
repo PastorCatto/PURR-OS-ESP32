@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include "purr_lan_discover.h"
+#include "purr_channel.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +28,8 @@ int purr_recovery_verify(const char *base, char *msg, size_t cap);
 
 /* 1 if the bootloader's secure state says developer mode is on. */
 int purr_recovery_dev_mode(void);
+/* 1 if developer mode is on as purrcfg has it now (a change made since the boot counts at once). It decides which channels are offered. */
+int purr_recovery_channel_dev(void);
 
 /* The beta channel (OTA/channels/beta in the repository). Allowed only while developer mode is on and a beta address is set; a hardened device (no developer
  * mode) is never offered it. Active when it is allowed AND the owner switched to it ("update.beta" in the settings). Whatever is saved, with developer mode off
@@ -34,6 +37,15 @@ int purr_recovery_dev_mode(void);
 int purr_recovery_beta_allowed(void);
 int purr_recovery_beta_active(void);
 
+/* The update channel in force (purr_channel.h): the saved choice while it is allowed (beta and edge need developer mode), else stable. */
+int purr_recovery_channel(void);
+void purr_recovery_set_channel(int channel);        /* saved for Broken Kitty, KittenOS and the system; one that is not allowed is not saved */
+/* One channel's official recovery manifest (modules = 0) or module index (1). Valid until the next call with the same `modules`. */
+const char *purr_recovery_channel_url(int channel, int modules);
+/* Use this manifest for this recovery only (a channel picked in Broken Kitty, or a legacy release); NULL goes back to the normal choice. */
+void purr_recovery_pick(const char *manifest_url);
+/* The legacy releases: the OTA folder's legacy.list, else the built-in one. The network must be up (a worker task). */
+int purr_recovery_legacy(purr_legacy_t *out, int max);
 /* 1 if the source in use is a relay (a computer running broken-kitten-recovery, discovered with an id starting "relay-"). */
 int purr_recovery_source_is_relay(void);
 

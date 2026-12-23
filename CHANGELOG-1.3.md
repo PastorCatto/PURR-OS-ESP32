@@ -8,5 +8,10 @@
 - `commands.c` is 5,860 lines (was 7,125): the bootloader swap, the driver crash bookkeeping and the network install are their own files under `PurrOS/main/services/`.
 - The test console (test builds only, never in a release) gained `memc`, `printfchk`, `indevs`, `wp`, `wpclear`, `wpindev`.
 
+## Update channels and the version picker (2026-12-22; host-tested and compiled, not run on a device)
+- The OTA folder serves three channels: **stable** (every device), **beta** and **edge** (developer mode only). Stable is empty until 1.3 is published. The unified builds now read the OTA folder (`CONFIG_PURR_OTA_FROM_REPO=y`); the virtual-device flavour does not.
+- Broken Kitty asks **Which version?** after the network is up: each channel with its version, the legacy releases (`OTA/channels/legacy.list`, today 1.1), and a dev server when one was picked. An older version needs a confirmation (Cancel is the default); below the system's floor it needs developer mode first, and a hardened device refuses.
+- The system modules are rebuilt from source, signed with the developer key, and carried from one generated file (`tools/release/system_modules.py`, `PurrOS/main/system_modules.inc`). A built-in module now replaces an older copy, or one signed with a retired key.
+
 ## Not started or not finished
 Waveshare audio and mic (bus ABI 9, catcalls `audio` 1.0 and `mic` 1.0 are decided), the SD card and Doom on the device, the Messages overhaul, the window server, UI packages, the Auditor, the no-PSRAM tiers. See plan1.md, D18 to D25.

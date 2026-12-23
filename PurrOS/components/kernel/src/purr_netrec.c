@@ -68,6 +68,27 @@ typedef struct {
     uint32_t crc32;
 } rst_record_t;
 
+/* The update channel the owner picked (purr_channel.h), between the official source record and the reset notice. */
+#define CHN_MAGIC 0x4E484350u   /* 'PCHN' little-endian */
+#define CHN_OFFSET 0x380
+_Static_assert(OFF_OFFSET + sizeof(off_record_t) <= CHN_OFFSET, "the official source record runs into the channel record");
+
+typedef struct {
+    uint32_t magic;
+    uint8_t channel;
+    uint8_t pad[3];
+    uint32_t crc32;
+} chn_record_t;
+_Static_assert(CHN_OFFSET + sizeof(chn_record_t) <= RST_OFFSET, "the channel record runs into the reset notice");
+
+static int read_chn(const esp_partition_t *p, chn_record_t *chn)
+{
+    if (purr_io_partition_read(p, CHN_OFFSET, chn, sizeof(*chn)) != ESP_OK) {
+        return -1;
+    }
+    return chn->magic == CHN_MAGIC && chn->crc32 == purr_crc32(0, chn, offsetof(chn_record_t, crc32)) ? 0 : -1;
+}
+
 static int read_net(const esp_partition_t *p, record_t *rec)
 {
     if (purr_io_partition_read(p, 0, rec, sizeof(*rec)) != ESP_OK) {
@@ -102,15 +123,60 @@ static int read_off(const esp_partition_t *p, off_record_t *off)
 
 /* Writes the records that are given (one that is left out reads as empty). The whole sector is erased first, so a caller that changes one record passes the others
  * it read before. */
-static void write_all(const esp_partition_t *p, const record_t *net, const src_record_t *src, const off_record_t *off, const rst_record_t *rst)
+static void write_records(const esp_partition_t *p, const record_t *net, const src_record_t *src, const off_record_t *off, const rst_record_t *rst,
+                          const chn_record_t *chn)
 {
     if (purr_io_partition_erase_range(p, 0, p->erase_size) != ESP_OK ||
+        (chn != NULL && purr_io_partition_write(p, CHN_OFFSET, chn, sizeof(*chn)) != ESP_OK) ||
         (net != NULL && purr_io_partition_write(p, 0, net, sizeof(*net)) != ESP_OK) ||
         (src != NULL && purr_io_partition_write(p, SRC_OFFSET, src, sizeof(*src)) != ESP_OK) ||
         (off != NULL && purr_io_partition_write(p, OFF_OFFSET, off, sizeof(*off)) != ESP_OK) ||
         (rst != NULL && purr_io_partition_write(p, RST_OFFSET, rst, sizeof(*rst)) != ESP_OK)) {
         ESP_LOGW(TAG, "could not save the recovery record");
     }
+}
+
+/* The same, keeping the saved channel. */
+static void write_all(const esp_partition_t *p, const record_t *net, const src_record_t *src, const off_record_t *off, const rst_record_t *rst)
+{
+    chn_record_t chn;
+    int have_chn = read_chn(p, &chn) == 0;
+    write_records(p, net, src, off, rst, have_chn ? &chn : NULL);
+}
+
+void purr_netrec_save_channel(int channel)
+{
+    const esp_partition_t *p = find();
+    if (p == NULL || p->size < RST_OFFSET + sizeof(rst_record_t) || channel < 0 || channel > 0xFF) {
+        return;
+    }
+    chn_record_t chn;
+    if (read_chn(p, &chn) == 0 && chn.channel == (uint8_t)channel) {
+        return;                                                   /* unchanged: no flash wear */
+    }
+    memset(&chn, 0, sizeof(chn));
+    chn.magic = CHN_MAGIC;
+    chn.channel = (uint8_t)channel;
+    chn.crc32 = purr_crc32(0, &chn, offsetof(chn_record_t, crc32));
+    record_t net;
+    int have_net = read_net(p, &net) == 0;
+    src_record_t src;
+    int have_src = read_src(p, &src) == 0;
+    off_record_t off;
+    int have_off = read_off(p, &off) == 0;
+    rst_record_t rst;
+    int have_rst = read_rst(p, &rst) == 0;
+    write_records(p, have_net ? &net : NULL, have_src ? &src : NULL, have_off ? &off : NULL, have_rst ? &rst : NULL, &chn);
+}
+
+int purr_netrec_load_channel(void)
+{
+    const esp_partition_t *p = find();
+    chn_record_t chn;
+    if (p == NULL || p->size < RST_OFFSET + sizeof(rst_record_t) || read_chn(p, &chn) != 0) {
+        return -1;
+    }
+    return chn.channel;
 }
 
 void purr_netrec_save(const char *ssid, const char *pass)

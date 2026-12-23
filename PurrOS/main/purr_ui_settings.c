@@ -2208,12 +2208,14 @@ static void upd_default_cb(lv_event_t *e)
 static void upd_channel_cb(lv_event_t *e)
 {
     (void)e;
-    int beta = !purr_recovery_beta_active();
-    if (beta && !purr_recovery_beta_allowed()) {
-        return;                                          /* developer mode went off: nothing to switch to */
+    if (!purr_recovery_beta_allowed()) {
+        return;                                          /* developer mode went off: only stable */
     }
-    purr_settings_kv_set("update.beta", beta ? "1" : "0");
-    say(beta ? "Updates come from the beta channel now. Restart this page to see it." : "Updates come from the stable channel again. Restart this page to see it.", 1);
+    int ch = (purr_recovery_channel() + 1) % PURR_CHANNEL_COUNT;          /* stable, beta, edge, and round again */
+    purr_recovery_set_channel(ch);
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Updates come from the %s channel now. Restart this page to see it.", purr_channel_name(ch));
+    say(msg, 1);
 }
 
 static void about_system_section(void)
@@ -2228,10 +2230,12 @@ static void about_system_section(void)
         snprintf(buf, sizeof(buf), "Beta build, commit %s", purr_build_id());
         cm_dim(s_body, buf);
     }
-    if (purr_recovery_beta_allowed()) {                  /* the beta channel exists only with developer mode on */
-        snprintf(buf, sizeof(buf), "Channel: %s", purr_recovery_beta_active() ? "beta" : "stable");
+    if (purr_recovery_beta_allowed()) {                  /* beta and edge exist only with developer mode on */
+        int ch = purr_recovery_channel();
+        snprintf(buf, sizeof(buf), "Channel: %s", purr_channel_name(ch));
         cm_dim(s_body, buf);
-        lv_obj_t *cb = cm_button(s_body, purr_recovery_beta_active() ? "Switch to the stable channel" : "Switch to the beta channel", upd_channel_cb, NULL);
+        snprintf(buf, sizeof(buf), "Switch to the %s channel", purr_channel_name((ch + 1) % PURR_CHANNEL_COUNT));
+        lv_obj_t *cb = cm_button(s_body, buf, upd_channel_cb, NULL);
         lv_obj_set_width(cb, LV_PCT(100));
     }
     {
