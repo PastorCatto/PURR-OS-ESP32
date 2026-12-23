@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import unittest
@@ -114,6 +115,80 @@ class Repository(unittest.TestCase):
             repo.add(folder, shell, type_="shell", dest="somewhere/else.cat", name="w2", version="1")
         with self.assertRaises(repo.RepoError):
             repo.add(folder, driver)                                                        # and a module still cannot be added as an ordinary item
+
+    def test_details_file_is_written_and_vouched_for(self):
+        d, folder, _ = self.make()
+        k = helpers.Key()
+        pkg = os.path.join(d, "clock2.cat")
+        with open(pkg, "wb") as fh:
+            fh.write(k.sign_image(helpers.make(name="clock", version="1.3.0", image_type=4, subtype=0), 4))
+        repo.add(folder, pkg, title="Clock", desc="Tells the time", source="https://example.org/clock", changelog="1.3: alarms é\n1.2: first",
+                 perms=["keep-awake"], about={"author": "Zoë", "licence": "GPL-3.0"}, why=["keep-awake: while a timer runs"])
+        for layout, rel in (("flat", "clock-1.3.0.about.json"), ("tree", "apps/clock/1.3.0/about.json")):
+            out = os.path.join(d, "out-" + layout)
+            repo.build(folder, out, "secretpw", layout)
+            v = repo.verify(out)
+            self.assertTrue(v["ok"], v["problems"])
+            base = out if layout == "flat" else os.path.join(out, "purr", "v1")
+            idx = json.load(open(os.path.join(base, "index.json")))
+            clock = [a for a in idx["apps"] if a["name"] == "clock"]
+            self.assertEqual([a["version"] for a in clock], ["1.3.0"])               # the older 1.2.0 is left out: a device takes one entry per name
+            self.assertEqual(clock[0]["about"], rel)
+            raw = open(os.path.join(base, rel), "rb").read()
+            self.assertEqual(clock[0]["about_sha256"], hashlib.sha256(raw).hexdigest())
+            about = json.loads(raw)
+            self.assertEqual((about["name"], about["version"], about["author"], about["licence"]), ("clock", "1.3.0", "Zoë", "GPL-3.0"))
+            self.assertEqual(about["changelog"], "1.3: alarms é\n1.2: first")
+            self.assertEqual(about["source"], "https://example.org/clock")
+            self.assertEqual(about["perms"], {"keep-awake": "while a timer runs"})
+            self.assertIn("Zoë".encode("utf-8"), raw)                               # UTF-8, not \u escapes (a device reads those as ?)
+            with open(os.path.join(base, rel), "ab") as fh:
+                fh.write(b" ")
+            self.assertIn("does not match the hash", " ".join(repo.verify(out)["problems"]))
+        # no details beyond source and changelog: no file, as before
+        out = os.path.join(d, "plain")
+        d2, folder2, _ = self.make()
+        repo.build(folder2, out, "secretpw")
+        self.assertFalse([f for f in os.listdir(out) if f.endswith(".about.json")])
+
+    def test_withdraw_lists_the_version_and_publishes_no_file(self):
+        d, folder, _ = self.make()
+        k = helpers.Key()
+        pkg = os.path.join(d, "clock2.cat")
+        with open(pkg, "wb") as fh:
+            fh.write(k.sign_image(helpers.make(name="clock", version="1.3.0", image_type=4, subtype=0), 4))
+        repo.add(folder, pkg, title="Clock")
+        repo.withdraw(folder, "clock", "1.3.0")
+        out = os.path.join(d, "out")
+        repo.build(folder, out, "secretpw")
+        idx = json.load(open(os.path.join(out, "index.json")))
+        clock = [a for a in idx["apps"] if a["name"] == "clock"]
+        self.assertEqual(sorted((a["version"], a.get("removed", 0)) for a in clock), [("1.2.0", 0), ("1.3.0", 1)])    # the older one is offered again
+        self.assertNotIn("clock-1.3.0.cat", os.listdir(out))
+        self.assertTrue(repo.verify(out)["ok"], repo.verify(out)["problems"])
+        with self.assertRaises(repo.RepoError):
+            repo.withdraw(folder, "clock", "9.9")
+
+    def test_what_a_device_would_drop_is_refused(self):
+        d, folder, _ = self.make()
+        repo.add(folder, os.path.join(d, "mono.bin"), name="long-desc", version="1", type_="asset", dest="x.bin", desc="d" * 80)
+        with self.assertRaises(repo.RepoError) as e:
+            repo.build(folder, os.path.join(d, "o"), "secretpw")
+        self.assertIn("desc", str(e.exception))
+        self.assertEqual(repo.entry_problems({"name": "a", "version": "1.0", "url": "a.cat", "desc": "é" * 39}), [])     # 78 bytes: fits
+        self.assertTrue(repo.entry_problems({"name": "a", "version": "1.0", "url": "a.cat", "desc": "é" * 40}))       # 80 bytes: the device counts bytes
+        for bad in ({"name": "a b", "version": "1"}, {"name": "a", "version": "v1"}, {"name": "a", "version": "1", "url": "../a.cat"},
+                    {"name": "a", "version": "1", "perms": ["x" * 24]}):
+            self.assertTrue(repo.entry_problems(bad), bad)
+        with self.assertRaises(repo.RepoError):
+            repo.add(folder, os.path.join(d, "mono.bin"), name="x", version="1", type_="asset", dest="x.bin", why=["no reason given"])
+        repo.add(folder, os.path.join(d, "mono.bin"), name="x2", version="1", type_="asset", dest="x.bin", about={"author": "y" * 80})
+        with self.assertRaises(repo.RepoError) as e:
+            repo.build(folder, os.path.join(d, "o"), "secretpw")
+
+    def test_device_version_order(self):
+        order = ["1.0", "1.9.0", "1.10.0", "2.0-rc1", "2.0", "v2.1"]
+        self.assertEqual(sorted(reversed(order), key=repo.version_key), order)
 
     def test_bad_input_is_explained(self):
         d, folder, _ = self.make()

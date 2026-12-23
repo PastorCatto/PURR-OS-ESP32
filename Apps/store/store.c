@@ -1,7 +1,8 @@
 /*
  * store.c - the Store, a UI app: a window onto the `store` catcall (Repositories/SPEC.md). No libc.
  *
- * It lists what the repositories you trust offer (apps, assets and extras), shows who made it, how far it is trusted and which permissions it asks for, and asks
+ * It lists what the repositories you trust offer (apps, assets and extras), shows who made it, how far it is trusted and what it asks to do (and, from the item's
+ * details file, its author, licence, changes and source), and asks
  * the OS to install, update or remove it. The OS does the work and keeps going if this window closes; the Store's companion (storesvc) looks for updates in the
  * background. Adding a repository (administrators) shows its name, its maintainer and its fingerprint first, and only a tap on "Trust it" adds it.
  *
@@ -16,13 +17,14 @@
 #define NO_OPT __attribute__((noinline, optimize("no-tree-loop-distribute-patterns")))
 #define PAGE_ROWS 8
 #define MAX_PAIRS 6
+#define MAX_PARAS 30                                 /* a details page's labels, well inside the system's 48 widgets per window */
 
 static const purr_cc_ui_t *ui;
 static const purr_cc_store_t *st;
 static const purr_cc_app_t *app;
 
 enum { PG_HOME, PG_LIST, PG_DETAIL, PG_REPOS, PG_REPO, PG_ADD, PG_CONFIRM, PG_WAIT };
-enum { J_NONE, J_REFRESH, J_CHECK, J_INSTALL, J_UPDATE_ALL, J_REMOVE, J_ADD, J_CONFIRM, J_REPO_REMOVE, J_BOOTSTRAP, J_COMPANION };
+enum { J_NONE, J_REFRESH, J_CHECK, J_INSTALL, J_UPDATE_ALL, J_REMOVE, J_ADD, J_CONFIRM, J_REPO_REMOVE, J_BOOTSTRAP, J_COMPANION, J_ABOUT };
 
 static int s_page = PG_HOME;
 static int s_mode;                                   /* the list: 0 apps, 1 assets and extras, 2 updates */
@@ -33,6 +35,12 @@ static int s_cur_msg;
 static int s_sel;                                    /* the item on the detail page: index into the OS's list */
 static char s_repo_id[20], s_repo_name[40];          /* the repository on the repository page */
 static purr_store_item_t s_item;
+static char s_det[3072];                             /* the details page's text, from the system */
+static char s_asked[56];                             /* "name/repo" whose details file was asked for, so a failed fetch is not asked again and again */
+static struct {                                      /* a button pressed while the details were still being fetched: run after */
+    int job;
+    char what[16], a[40], b[20], text[32];
+} s_next;
 
 static int s_pair_btn[MAX_PAIRS], s_pair_msg[MAX_PAIRS], s_npair, s_ui3;
 static int s_row[PAGE_ROWS + 4], s_row_val[PAGE_ROWS + 4], s_nrow;
@@ -173,27 +181,39 @@ static void show_repo(const char *id, const char *name);
 static void show_add(void);
 static void show_confirm(void);
 
+/* One label a line (labels wrap at word ends by themselves); a very long line is cut at a space. At most MAX_PARAS labels. */
 NO_OPT static void lines(const char *text, int role)
 {
-    char buf[48];
-    int n = 0;
-    for (const char *p = text;; p++) {
-        if (*p == '\n' || *p == '\0') {
-            buf[n] = '\0';
-            if (n > 0) {
-                ui->label(buf, role);
+    char buf[200];
+    int used = 0;
+    for (const char *p = text; *p && used < MAX_PARAS; used++) {
+        int len = 0;
+        while (p[len] && p[len] != '\n') {
+            len++;
+        }
+        int take = len;
+        if (take > (int)sizeof(buf) - 1) {
+            take = (int)sizeof(buf) - 1;
+            while (take > 100 && p[take] != ' ') {
+                take--;
             }
-            n = 0;
-            if (*p == '\0') {
-                break;
+            if (p[take] != ' ') {
+                take = (int)sizeof(buf) - 1;
+                while (take > 0 && (p[take] & 0xC0) == 0x80) {
+                    take--;                          /* never cut a character in half */
+                }
             }
-        } else if (n < 47) {
-            buf[n++] = *p;
-        } else {                                   /* a long line: break it where the label is full */
-            buf[n] = '\0';
+        }
+        for (int i = 0; i < take; i++) {
+            buf[i] = p[i];
+        }
+        buf[take] = '\0';
+        if (take > 0) {
             ui->label(buf, role);
-            n = 0;
-            buf[n++] = *p;
+        }
+        p += take;
+        while (*p == '\n' || *p == ' ') {
+            p++;
         }
     }
 }
@@ -222,6 +242,15 @@ NO_OPT static void begin_job(int job, const char *what, const char *a, const cha
         fail("Not allowed. The Store needs permission to install apps and use the network (Settings, Apps). Adding repositories takes an administrator.");
         return;
     }
+    if (rc == PURR_STORE_BUSY && s_job == J_ABOUT) {      /* a few seconds at most: do it when the details have come */
+        s_next.job = job;
+        put(s_next.what, what, sizeof(s_next.what));
+        put(s_next.a, a ? a : "", sizeof(s_next.a));
+        put(s_next.b, b ? b : "", sizeof(s_next.b));
+        put(s_next.text, busy_text, sizeof(s_next.text));
+        status(busy_text, 0);
+        return;
+    }
     if (rc == PURR_STORE_BUSY) {
         fail("Still busy with the last request.");
         return;
@@ -238,6 +267,7 @@ NO_OPT static void begin_job(int job, const char *what, const char *a, const cha
 
 NO_OPT static void show_home(void)
 {
+    s_asked[0] = '\0';
     begin_page(PG_HOME, "Store");
     int n = st->item_count();
     if (n == PURR_STORE_ASK) {
@@ -306,6 +336,7 @@ NO_OPT static int visible(const purr_store_item_t *it, int mode)
 
 NO_OPT static void show_list(int mode, int off)
 {
+    s_asked[0] = '\0';
     s_mode = mode;
     s_off = off;
     begin_page(PG_LIST, mode == 2 ? "Updates" : mode == 1 ? "Assets and extras" : "Apps");
@@ -375,7 +406,12 @@ NO_OPT static void show_detail(int idx)
     append(t, s_item.tier, sizeof(t));
     append(t, ")", sizeof(t));
     ui->label(t, PURR_UI_ROLE_DIM);
-    if (s_item.perms[0] && s_item.state != PURR_STORE_UNFIT) {
+    int more = -1;                                   /* the system's details text (store catcall 2), if it has one */
+    s_det[0] = '\0';
+    if (st->version >= 2 && st->details != NULL) {
+        more = st->details(s_item.name, s_item.repo_id, s_det, sizeof(s_det));
+    }
+    if (more < 0 && s_item.perms[0] && s_item.state != PURR_STORE_UNFIT) {
         put(t, "Asks for: ", sizeof(t));
         append(t, s_item.perms, sizeof(t));
         lines(t, PURR_UI_ROLE_DIM);
@@ -400,15 +436,24 @@ NO_OPT static void show_detail(int idx)
         ui->label(t, PURR_UI_ROLE_DIM);
         h_act = 0;
         h_remove = 0;
-        return;
-    }
-    if (s_item.state == PURR_STORE_WITHDRAWN) {      /* nothing to install: the only thing to do with a withdrawn version is to take it off */
+    } else if (s_item.state == PURR_STORE_WITHDRAWN) {   /* nothing to install: the only thing to do with a withdrawn version is to take it off */
         h_act = 0;
         h_remove = action("Remove");
-        return;
+    } else {
+        actions(s_item.state == PURR_STORE_UPDATE ? "Update" : s_item.state == PURR_STORE_INSTALLED ? "Install again" : "Install",
+                s_item.installed[0] ? "Remove" : NULL, &h_act, &h_remove);
     }
-    actions(s_item.state == PURR_STORE_UPDATE ? "Update" : s_item.state == PURR_STORE_INSTALLED ? "Install again" : "Install",
-            s_item.installed[0] ? "Remove" : NULL, &h_act, &h_remove);
+    lines(s_det, PURR_UI_ROLE_DIM);
+    char key[56];
+    put(key, s_item.name, sizeof(key));
+    append(key, "/", sizeof(key));
+    append(key, s_item.repo_id, sizeof(key));
+    if (more == 1 && s_job == J_NONE && !same(s_asked, key)) {        /* fetch the details file (who made it, the licence, ...) once a visit; quiet if the Store is busy */
+        put(s_asked, key, sizeof(s_asked));
+        if (st->start("about", s_item.name, s_item.repo_id) == PURR_STORE_OK) {
+            s_job = J_ABOUT;
+        }
+    }
 }
 
 NO_OPT static void show_repos(void)
@@ -476,6 +521,19 @@ NO_OPT static void on_job(int arg)
     }
     int job = s_job;
     s_job = J_NONE;
+    if (job == J_ABOUT) {                            /* quiet unless it failed; then the page is drawn again with what came */
+        if (r[0]) {
+            status(r, arg == 1);
+        }
+        if (s_next.job != J_NONE) {
+            int j = s_next.job;
+            s_next.job = J_NONE;
+            begin_job(j, s_next.what, s_next.a, s_next.b, s_next.text);
+        } else if (s_page == PG_DETAIL && arg != 1) {
+            show_detail(s_sel);
+        }
+        return;
+    }
     if (arg == 1) {
         fail(r[0] ? r : "That did not work.");
         return;
@@ -634,7 +692,7 @@ static int on_create(const purr_app_env_t *env, const void *state, uint32_t len)
     if (ui == NULL) {
         ui = (const purr_cc_ui_t *)env->catcall_get("ui", 1);
     }
-    st = (const purr_cc_store_t *)env->catcall_get("store", 1);
+    st = (const purr_cc_store_t *)env->catcall_get("store", 1);     /* 2 adds details(); the page does without it on an older system */
     app = (const purr_cc_app_t *)env->catcall_get("app", 1);
     if (ui == NULL || st == NULL || app == NULL) {
         return -1;

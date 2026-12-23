@@ -40,10 +40,17 @@ mine = [os.path.join(HERE, "host_render.c"), os.path.join(HERE, "stubs.c"),
 for n in ("purr_oobe.c", "purr_ui_theme.c", "purr_ui_widgets.c"):
     shutil.copyfile(os.path.join(MAIN, n), os.path.join(SRCCOPY, n))
     mine.append(os.path.join(SRCCOPY, n))
-APP_MODE = any("HOST_APP_DEVICES" in d for d in DEFS)        # render the real Device Manager through the real app painter (app_devices.inc)
+# render a real app through the real app painter: -DHOST_APP_DEVICES (app_devices.inc) or -DHOST_APP_STORE (app_store.inc)
+APP_STORE = any("HOST_APP_STORE" in d for d in DEFS)
+APP_MODE = APP_STORE or any("HOST_APP_DEVICES" in d for d in DEFS)
 if APP_MODE:
     shutil.copyfile(os.path.join(MAIN, "purr_catrt_ui.c"), os.path.join(SRCCOPY, "purr_catrt_ui.c"))
-    mine += [os.path.join(SRCCOPY, "purr_catrt_ui.c"), os.path.join(ROOT, "Apps", "devices", "devices.c")]
+    mine.append(os.path.join(SRCCOPY, "purr_catrt_ui.c"))
+    if APP_STORE:
+        core = os.path.join(ROOT, "PurrOS", "components", "coreos", "src")
+        mine += [os.path.join(ROOT, "Apps", "store", "store.c")] + [os.path.join(core, n) for n in ("purr_repo.c", "purr_perm.c", "purr_util.c")]
+    else:
+        mine.append(os.path.join(ROOT, "Apps", "devices", "devices.c"))
 
 def build(src):
     obj = os.path.join(OBJ, src.replace("/", "_") + ".o")

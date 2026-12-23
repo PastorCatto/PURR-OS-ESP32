@@ -72,7 +72,10 @@ typedef struct {
     uint8_t removed;                    /* "removed": 1 (only while parsing: such an entry goes to the index's withdrawn list, never to apps[]) */
     char dest[PURR_REPO_DEST_LEN];      /* an asset or extra: its path under the destination folder */
     char min_os[12];                    /* the oldest OS it works on, "" for any */
-    char perms[48];                     /* the permissions an app asks for, comma separated, for the Store to show */
+    char perms[128];                    /* the permissions an app asks for, comma separated, for the Store to show */
+    uint8_t perms_more;                 /* more were listed than fit in `perms` */
+    char about[PURR_REPO_URL_LEN];      /* the details file (Repositories/SPEC.md 3.4), relative like url; "" if none */
+    uint8_t about_sha256[32];
     char category[16];
     /* The requirements block (plan6.md, "one listing per app"): what a device must have for the app to be worth installing.
      * Advisory like the rest of the index; purr_repo_fits() answers it. 0 means no demand. */
@@ -135,6 +138,38 @@ int purr_repo_index_parse(const char *json, size_t len, purr_repo_index_t *out,
                           const purr_repo_kind_t *kind, char *err, size_t errcap);
 
 const purr_repo_app_t *purr_repo_index_find(const purr_repo_index_t *idx, const char *name);
+
+/* ---- the details file (Repositories/SPEC.md 3.4): fetched when an item's page is opened, checked against about_sha256, parsed here ------------------ */
+
+#define PURR_REPO_MAX_ABOUT   4096u     /* a details file larger than this is not read */
+#define PURR_REPO_ABOUT_PERMS 8
+
+typedef struct {
+    char name[24];                      /* a permission */
+    char why[96];                       /* the maintainer's reason */
+} purr_repo_reason_t;
+
+typedef struct {
+    char author[64];
+    char licence[32];
+    char licence_url[128];
+    char summary[480];
+    char source[128];
+    char commit[48];
+    char homepage[128];
+    char changelog[600];
+    char kernel[16];
+    purr_repo_reason_t perms[PURR_REPO_ABOUT_PERMS];
+    int nperms;
+} purr_repo_about_t;
+
+/* Parses a details file for the item `name` `version`. Control characters are made spaces (the summary and the changelog keep their line breaks); a field that
+ * does not fit is cut. Returns 0, or -1 if it is not a JSON object, is too large, or is for another item or version. */
+int purr_repo_about_parse(const char *json, size_t len, const char *name, const char *version, purr_repo_about_t *out);
+
+/* The text of an item's details page, one paragraph per line: who made it and under what licence, the summary, what it asks to do (the words `describe` gives for
+ * each permission, the maintainer's reason beside it), what changed, the source. `about` may be NULL (only the permissions then). Returns the length. */
+int purr_repo_details_text(const char *perms_csv, int perms_more, const purr_repo_about_t *about, const char *(*describe)(const char *perm), char *out, size_t cap);
 
 /* 1 if this repository has withdrawn that version of `name` (versions compare as numbers, so "1.0" is "1.0.0"). */
 int purr_repo_withdrawn(const purr_repo_index_t *idx, const char *name, const char *version);

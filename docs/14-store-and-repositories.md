@@ -78,7 +78,8 @@ The store engine runs one job at a time. `start(what, a, b)` returns at once and
 | `refresh` | Fetch and check signed indexes |
 | `install` / `update-all` | Install an item, or every offered update |
 | `remove` | Remove an item |
-| `check` | Refresh, count updates, post a notification (what a schedule calls) |
+| `check` | Refresh, count updates and withdrawn items, post a notification (what a schedule calls) |
+| `about` | Fetch one item's details file, check it against the signed index, hold it for the item's page |
 | `bootstrap` | Add the official repository and install the Store and companion |
 
 The Store app and the companion are two clients, so closing the Store never interrupts an install. Settings keys: `store.companion` (off by default; the companion holds about 10 KB of fast RAM), `store.auto_update` (default off), `store.check_hours` (default 12).
@@ -104,7 +105,7 @@ repos/official/
 
 ### The Store keeps itself current
 
-The kernel seeds the Store from its baked-in copy once per user and leaves an installed copy alone, so a new kernel never replaced it. Since 1.0.35 the Store is also a hub item (`store/`), and a kernel task installs a newer `store` or `storesvc` from the official repository only, a minute after sign-in and then every `store.check_hours`, but **only while `store.auto_update` is on** (off by default) and not while the companion runs. A running Store is left until the next sign-in. Not run on a device.
+The kernel seeds the Store from its baked-in copy once per user. A built-in copy counts only while it is exactly what the running firmware carries, so since 2026-12-22 a sign-in after an OS update writes the new firmware's copy over an older one (a copy installed from a repository is left alone). Before that, a new kernel with a changed Store left the old copy behind, unverified and hidden. Since 1.0.35 the Store is also a hub item (`store/`), and a kernel task installs a newer `store` or `storesvc` from the official repository only, a minute after sign-in and then every `store.check_hours`, but **only while `store.auto_update` is on** (off by default) and not while the companion runs. A running Store is left until the next sign-in. Not run on a device.
 
 ### The companion
 
@@ -116,7 +117,7 @@ The Store and companion ride inside the kernel image, which the boot key checks,
 
 ### Assets and extras
 
-An index entry has a `type` (`app`, `asset`, `extra`, `theme`, `shell`: a theme is one `pack.bin` up to 4 MB under `/ui/themes/<name>/`; a shell is one signed `shell.cat` up to 1 MB under `/ui/shells/<name>/` that carries its own pictures and is chosen in Settings, Interface), a `target` (`flash`, `sd`, `any`), a `dest` (no `..`, no absolute path), `needs_sd`, `source`, `perms`, `category`, `min_os`, and `removed`. Flash targets go to `/home/<user>/assets/<name>/<dest>`; SD targets to `/sd/purr/<name>/<dest>`. A download is refused if it would take the file system past 90 percent. Fonts are listed in the spec as assets, which is how Part D plans to deliver them ([chapter 12](12-picture-pack-and-fonts.md)).
+An index entry has a `type` (`app`, `asset`, `extra`, `theme`, `shell`: a theme is one `pack.bin` up to 4 MB under `/ui/themes/<name>/`; a shell is one signed `shell.cat` up to 1 MB under `/ui/shells/<name>/` that carries its own pictures and is chosen in Settings, Interface), a `target` (`flash`, `sd`, `any`), a `dest` (no `..`, no absolute path), `needs_sd`, `source`, `perms`, `category`, `min_os`, `about` with `about_sha256` (the details file: author, licence, summary, changes, source, the reason for each permission; [Repositories/SPEC.md](../Repositories/SPEC.md) 3.4), and `removed` (a withdrawn version: never offered, and an installed copy is flagged in the Store). Flash targets go to `/home/<user>/assets/<name>/<dest>`; SD targets to `/sd/purr/<name>/<dest>`. A download is refused if it would take the file system past 90 percent. Fonts are listed in the spec as assets, which is how Part D plans to deliver them ([chapter 12](12-picture-pack-and-fonts.md)).
 
 ### The SD card
 
@@ -146,7 +147,7 @@ The `sd-spi` driver (class BLOCK) and `purr_sd.c` mount FAT at `/sd`, lazily, wi
 ## What is not finished
 
 - **Official repository:** it is live at the hub's raw address, signed by the hub key (id 5) and verified from that address (official, 6 items) on 2026-11-07. Not verified: that a T-Deck fetches it over TLS on every network. Revocation and bundles are open ([Repositories/SPEC.md](../Repositories/SPEC.md) section 10).
-- **Drivers in the hub, the details page** (author, licence, longer text, version, size on tapping an item) and a **licence prompt** are not built; the owner decided there is no prompt before installing, only the page.
+- **Drivers in the hub** are not built. The **details page** is built (2026-12-22, host-tested and rendered, not run on a device): the hub's tool still has to write the details files. There is no licence prompt before installing (the owner's decision).
 - **Companion installs missing drivers by itself** (`store.auto_drivers`): designed on 2026-11-05, not built ([plan8.md](../plan8.md)).
 - **Plan status table is stale:** the table in plan8 lists item 5 (Store backend) as "todo" while the session log records the Store, engine and companion as built. The log is newer.
 - Not verified on a device: the Store app, the companion, community-path installs, the SD card driver.

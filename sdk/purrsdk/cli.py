@@ -400,8 +400,15 @@ def cmd_repo(a):
             print("Keep keys/repo.key private (it is already in .gitignore).")
         elif a.action == "add":
             m = repo.add(a.folder, a.file, a.title or "", a.desc or "", a.category or "", a.source or "", (a.perms or "").split(",") if a.perms else [], a.type, a.target, a.dest or "",
-                         a.min_os or "", "", None, a.version, a.needs_sd)
+                         a.min_os or "", (a.changelog or "").replace("\\n", "\n"), None, a.version, a.needs_sd,
+                         about={k: (getattr(a, k) or "").replace("\\n", "\n") for k in ("author", "licence", "licence_url", "summary", "commit", "homepage", "kernel")}, why=a.why or [])
             print(paint("Added ", "ok") + "%s %s (%s)" % (m["name"], m["version"], m["type"]))
+        elif a.action == "withdraw":
+            if not a.file or not a.version:
+                print(paint("Not this time: ", "bad") + "`withdraw` needs the item's name and --version.")
+                return 1
+            repo.withdraw(a.folder, a.file, a.version)
+            print(paint("Withdrawn ", "ok") + "%s %s. Build and publish again: devices stop offering it and flag installed copies." % (a.file, a.version))
         elif a.action == "build":
             pw = password(a, "Repository key password: ")
             out = a.out or os.path.join(a.folder, "out")
@@ -685,13 +692,17 @@ def build_parser():
     s.set_defaults(fn=cmd_flash)
 
     s = sub.add_parser("repo", help="make and run a repository of apps (init, add, build, release, endorse, move, verify)")
-    s.add_argument("action", choices=("init", "add", "build", "release", "endorse", "move", "verify"))
+    s.add_argument("action", choices=("init", "add", "withdraw", "build", "release", "endorse", "move", "verify"))
     s.add_argument("folder", help="the repository folder (for `add`, the folder; for `verify`, a folder or https address)")
-    s.add_argument("file", nargs="?", help="for `add`: the package")
+    s.add_argument("file", nargs="?", help="for `add`: the package; for `withdraw`: the item's name (with --version)")
     s.add_argument("--name"); s.add_argument("--maintainer"); s.add_argument("--url"); s.add_argument("--description")
     s.add_argument("--title"); s.add_argument("--desc"); s.add_argument("--category"); s.add_argument("--source"); s.add_argument("--perms", help="comma separated")
     s.add_argument("--type", choices=repo.TYPES); s.add_argument("--target", default="flash", choices=repo.TARGETS); s.add_argument("--dest"); s.add_argument("--min-os"); s.add_argument("--version"); s.add_argument("--needs-sd", action="store_true")
     s.add_argument("--layout", default="flat", choices=("flat", "tree")); s.add_argument("--out")
+    s.add_argument("--author", help="for `add`, the details page: who made it"); s.add_argument("--licence", "--license", dest="licence", help="a short name such as MIT")
+    s.add_argument("--licence-url"); s.add_argument("--summary", help="a longer description"); s.add_argument("--commit", help="the source commit it was built from")
+    s.add_argument("--homepage"); s.add_argument("--changelog", help="what changed (use a \\n for a new line)"); s.add_argument("--kernel", help="for a shell: the OS it was built for")
+    s.add_argument("--why", action="append", help="`permission: why the app needs it` (once per permission)")
     s.add_argument("--key", help="for `endorse` and `move`: the project key a device trusts (today the boot key)"); s.add_argument("--key-id", type=int, default=1)
     s.add_argument("--from-url", help="for `move`: the recovery.manifest address the devices ask now"); s.add_argument("--recovery", help="for `move`: the new recovery.manifest address")
     s.add_argument("--modules", help="for `move`: the new modules.manifest address"); s.add_argument("--seq", type=int, help="for `move`: 1 for the first move, then higher each time")

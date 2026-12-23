@@ -364,9 +364,9 @@ typedef struct {
 #define PURR_DEVICES_BUSY    -4
 
 typedef struct {
-    uint32_t version;                                   /* 1 */
+    uint32_t version;                                   /* 2 */
     int  (*is_admin)(void);
-    int  (*start)(const char *what, const char *a, const char *b);
+    int  (*start)(const char *what, const char *a, const char *b);     /* version 2 adds "about" name repo_id: fetch an item's details file and check it against the signed index */
     int  (*result)(char *out, size_t cap);              /* the last job's sentence; its length */
     int  (*list)(const char *what, int i, char *a, size_t acap, char *b, size_t bcap);
     int  (*info)(const char *what, char *out, size_t cap);
@@ -435,6 +435,10 @@ typedef struct {
     int  (*sd_present)(void);
     /* A Store setting (keys starting "store."): "store.auto_update" (1 = install updates when a check finds them), "store.check_hours" (how often to check). */
     int  (*setting)(const char *key, int fallback);
+    /* ---- version 2: an item's details page. `out` gets its text, one paragraph per line: what it asks to do (in the system's words) and, once start("about", ...)
+     * has fetched the details file, who made it, its licence, what changed and its source. Returns 1 when start("about", ...) would add to it, 0 when there is
+     * nothing more to fetch, or a negative PURR_STORE_*. */
+    int  (*details)(const char *name, const char *repo_id, char *out, size_t cap);
 } purr_cc_store_t;
 
 /* ------------------------------------------------------------------ game

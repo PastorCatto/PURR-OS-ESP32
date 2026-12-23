@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "purr_repo.h"
@@ -442,8 +443,102 @@ static void test_withdrawn(void)
     CHECK(parse("{\"format\":1,\"apps\":[{\"name\":\"a\",\"version\":\"1\",\"removed\":\"yes\"}]}", &idx, NULL) != 0);
 }
 
+static const char *words(const char *perm)
+{
+    if (strcmp(perm, "install-apps") == 0) return "install, update and remove apps";
+    if (strcmp(perm, "radio") == 0) return "use the LoRa radio";
+    return NULL;
+}
+
+/* The entry's "about" and "about_sha256" (Repositories/SPEC.md 3.2): both or neither, and a fault in them costs the details, never the item. */
+static void test_about_entry(void)
+{
+    char hex[65], doc[2048];
+    hex_of(BODY, sizeof(BODY) - 1, hex);
+    snprintf(doc, sizeof(doc),
+             "{\"format\":1,\"repo\":{\"kind\":\"sdk\"},\"apps\":["
+             "{\"name\":\"a\",\"version\":\"1\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"a.cat\",\"about\":\"apps/a-1.about.json\",\"about_sha256\":\"%s\"},"
+             "{\"name\":\"b\",\"version\":\"1\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"b.cat\",\"about\":\"../up.json\",\"about_sha256\":\"%s\"},"
+             "{\"name\":\"c\",\"version\":\"1\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"c.cat\",\"about\":\"c.about.json\",\"about_sha256\":\"123\"},"
+             "{\"name\":\"d\",\"version\":\"1\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"d.cat\",\"about\":\"d.about.json\"},"
+             "{\"name\":\"e\",\"version\":\"1\",\"size\":%u,\"sha256\":\"%s\",\"url\":\"e.cat\",\"perms\":[\"keep-awake\",\"wake-alarm\",\"shared-storage\",\"system-files\",\"manage-devices\",\"install-apps\",\"messaging\",\"contacts\",\"radio\",\"audio\",\"link\",\"mic\",\"a-very-long-permission\",\"another-long-one-x\"]}]}",
+             (unsigned)(sizeof(BODY) - 1), hex, hex, (unsigned)(sizeof(BODY) - 1), hex, hex, (unsigned)(sizeof(BODY) - 1), hex,
+             (unsigned)(sizeof(BODY) - 1), hex, (unsigned)(sizeof(BODY) - 1), hex);
+    static purr_repo_index_t idx;
+    CHECK_EQ(parse(doc, &idx, NULL), 0);
+    CHECK_EQ(idx.count, 5);
+    CHECK(strcmp(idx.apps[0].about, "apps/a-1.about.json") == 0);
+    CHECK_EQ(idx.apps[0].about_sha256[0], (int)strtol((char[]){hex[0], hex[1], 0}, NULL, 16));
+    CHECK(idx.apps[1].about[0] == '\0');                    /* not a plain relative path */
+    CHECK(idx.apps[2].about[0] == '\0');                    /* not a hash */
+    CHECK(idx.apps[3].about[0] == '\0');                    /* no hash */
+    CHECK_EQ(idx.apps[3].perms_more, 0);
+    CHECK_EQ(idx.apps[4].perms_more, 1);                     /* the list is longer than is kept, and it says so */
+    CHECK(strstr(idx.apps[4].perms, "keep-awake,wake-alarm") == idx.apps[4].perms);
+}
+
+static void test_about_file(void)
+{
+    static purr_repo_about_t a;
+    const char *doc = "{\"name\":\"clock\",\"version\":\"1.1.0\",\"author\":\"PastorCatto\",\"licence\":\"GPL-3.0\",\"licence_url\":\"https://x/gpl\","
+                      "\"summary\":\"Line one.\\nLine\\ttwo \\u00e9.\",\"source\":\"https://x/src\",\"commit\":\"1f0c\",\"homepage\":\"https://x\","
+                      "\"changelog\":\"1.1: better\\n1.0: first\",\"kernel\":\"1.3.0\",\"perms\":{\"radio\":\"to chat\",\"mic\":5},\"extra\":{\"a\":[1]}}";
+    CHECK_EQ(purr_repo_about_parse(doc, strlen(doc), "clock", "1.1", &a), 0);     /* "1.1" is "1.1.0" */
+    CHECK(strcmp(a.author, "PastorCatto") == 0);
+    CHECK(strcmp(a.licence, "GPL-3.0") == 0);
+    CHECK(strcmp(a.summary, "Line one.\nLine two ?.") == 0);    /* line breaks kept, a tab is a space, a \u escape a '?' */
+    CHECK_EQ(a.nperms, 1);                                     /* a reason that is not text is left out */
+    CHECK(strcmp(a.perms[0].name, "radio") == 0 && strcmp(a.perms[0].why, "to chat") == 0);
+    CHECK(purr_repo_about_parse(doc, strlen(doc), "clocks", "1.1.0", &a) != 0);  /* another item's */
+    CHECK(purr_repo_about_parse(doc, strlen(doc), "clock", "1.2.0", &a) != 0);   /* another version's */
+    CHECK_EQ(a.author[0], '\0');                              /* and nothing of it is left */
+    const char *no_version = "{\"name\":\"clock\"}";
+    CHECK(purr_repo_about_parse(no_version, strlen(no_version), "clock", "1.0", &a) != 0);
+    const char *bad[] = {"", "[]", "{\"name\":\"clock\",\"version\":\"1\"", "{\"name\" \"clock\"}", "{\"name\":\"clock\",\"version\":\"1\",}",
+                         "{\"name\":\"clock\",\"version\":\"1\",\"perms\":{\"x\":\"y\",}}"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK(purr_repo_about_parse(bad[i], strlen(bad[i]), "clock", "1", &a) != 0);
+    }
+    static char big[PURR_REPO_MAX_ABOUT + 64];
+    memset(big, ' ', sizeof(big));
+    memcpy(big, "{\"name\":\"clock\",\"version\":\"1\"}", 30);
+    CHECK_EQ(purr_repo_about_parse(big, PURR_REPO_MAX_ABOUT, "clock", "1", &a), 0);
+    CHECK(purr_repo_about_parse(big, PURR_REPO_MAX_ABOUT + 1, "clock", "1", &a) != 0);
+    /* long fields are cut, never in the middle of a character */
+    static char longdoc[2048];
+    int n = snprintf(longdoc, sizeof(longdoc), "{\"name\":\"clock\",\"version\":\"1\",\"author\":\"");
+    for (int i = 0; i < 60; i++) {
+        n += snprintf(longdoc + n, sizeof(longdoc) - (size_t)n, "%s", "\xc3\xa9");     /* 120 bytes of two-byte letters into 63 */
+    }
+    snprintf(longdoc + n, sizeof(longdoc) - (size_t)n, "\"}");
+    CHECK_EQ(purr_repo_about_parse(longdoc, strlen(longdoc), "clock", "1", &a), 0);
+    CHECK_EQ((int)strlen(a.author), 62);
+    for (int i = 0; i < 60; i += 2) {
+        CHECK((unsigned char)a.author[i] == 0xc3);
+    }
+    /* the page */
+    CHECK_EQ(purr_repo_about_parse(doc, strlen(doc), "clock", "1.1.0", &a), 0);
+    char out[1024];
+    int len = purr_repo_details_text("radio,install-apps,unknown-one", 0, &a, words, out, sizeof(out));
+    CHECK_EQ(len, (int)strlen(out));
+    CHECK(strstr(out, "Made by PastorCatto\n") == out);
+    CHECK(strstr(out, "Licence: GPL-3.0 (https://x/gpl)\n") != NULL);
+    CHECK(strstr(out, "It asks to:\n- use the LoRa radio: \"to chat\"\n- install, update and remove apps\n- unknown-one\n") != NULL);
+    CHECK(strstr(out, "What changed:\n1.1: better\n1.0: first\n") != NULL);
+    CHECK(strstr(out, "Source: https://x/src (1f0c)\n") != NULL);
+    CHECK(strstr(out, "Built for OS 1.3.0\n") != NULL);
+    purr_repo_details_text("radio", 1, NULL, words, out, sizeof(out));
+    CHECK(strcmp(out, "It asks to:\n- use the LoRa radio\n- and more\n") == 0);
+    CHECK_EQ(purr_repo_details_text("", 0, NULL, words, out, sizeof(out)), 0);
+    char tiny[24];
+    purr_repo_details_text("radio,install-apps", 0, &a, words, tiny, sizeof(tiny));    /* cut to fit, always ends */
+    CHECK_EQ((int)strlen(tiny), (int)sizeof(tiny) - 1);
+}
+
 int main(void)
 {
+    test_about_entry();
+    test_about_file();
     test_withdrawn();
     test_parse_good();
     test_requirements();

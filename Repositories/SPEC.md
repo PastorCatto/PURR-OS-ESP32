@@ -83,6 +83,7 @@ The v1 format of `purr_repo.h`, with these changes: `"format": 2`, `"repo.kind":
 | `min_os` | the oldest OS it works on |
 | `abi_min`, `abi_max` | for anything that runs: the app/driver ABI range |
 | `removed` | `1` marks a version as withdrawn (never offered; installed copies are flagged). Such an entry needs only `name` and `version` (and `type` if it is not an app); it may sit beside the entry that is offered, and it wins over an offered entry with the same version |
+| `about`, `about_sha256` | the item's details file (section 3.4) as a relative path, and its SHA-256; both or neither |
 
 The index is advisory in the old sense: size and SHA-256 are checked, then the package is checked as before. What changes is that **the index is signed**, so the
 SHA-256 in it vouches for the package (section 5).
@@ -91,6 +92,28 @@ SHA-256 in it vouches for the package (section 5).
 
 - `app`: a `.cat` container (`Modules/SPEC.md`). It may be signed by its author's key, or carry no signature at all when the repository vouches for it (section 5).
 - `asset`, `extra`: one file each. Several files are several items (a bundle format can come later).
+
+### 3.4 The details file
+
+The index stays small (every entry sits in the device's memory), so who made an item, under what licence and what changed live in one small file per item, fetched only when the item's page is opened:
+
+```json
+{
+  "name": "clock", "version": "1.1.0",
+  "author": "PastorCatto", "licence": "GPL-3.0", "licence_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "summary": "A clock with alarms, a timer and a stopwatch ...",
+  "source": "https://github.com/...", "commit": "1f0c9a3", "homepage": "https://...",
+  "changelog": "1.1.0: alarms ring while the screen is off.\n1.0.0: first release.",
+  "kernel": "1.3.0",
+  "perms": {"wake-alarm": "so an alarm rings while the device sleeps"}
+}
+```
+
+- At most 4096 bytes. Every field is optional except `name` and `version`, which must be the entry's (a file made for another item is refused).
+- The signed index vouches for it: the device checks `about_sha256` before reading anything, and shows nothing from a file that does not match.
+- The text is shown, never run; addresses are shown, never fetched; unknown fields are skipped; a field longer than the device's buffer is cut (`author` 63, `licence` 31, `licence_url` and `source` and `homepage` 127, `commit` 47, `summary` 479, `changelog` 599, `kernel` 15 bytes; a permission's reason 95; eight permissions).
+- Write it as UTF-8, not with `\u` escapes (the device's reader turns those into `?`).
+- `perms` gives the reason for each permission the entry's `perms` lists; the device names every listed permission in its own words whether a reason is given or not.
 
 ## 4. Trust
 

@@ -59,7 +59,7 @@ def _value(tok, n):
     if tok[0] == '"':
         if len(tok) < 2 or tok[-1] != '"':
             raise TomlError("line %d: a string is not closed" % n)
-        return bytes(tok[1:-1], "utf-8").decode("unicode_escape") if "\\" in tok else tok[1:-1]
+        return tok[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape") if "\\" in tok else tok[1:-1]    # letters beyond ASCII survive the escapes
     if tok[0] == "'":
         if len(tok) < 2 or tok[-1] != "'":
             raise TomlError("line %d: a string is not closed" % n)
@@ -143,7 +143,7 @@ def _fmt(v):
         return repr(v)
     if isinstance(v, (list, tuple)):
         return "[" + ", ".join(_fmt(i) for i in v) + "]"
-    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + '"'
 
 
 def dumps(data, comments=None):

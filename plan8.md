@@ -93,10 +93,20 @@ is remembered.
 | 4 | Host tool `purrstrap dev publish / index / list / serve` + discovery responder | **done and cross-checked** against the device's C parser |
 | 5 | Store backend pieces (signed index, Settings "Store" source) | done since (`purr_store.c`, `Repositories/SPEC.md`); this table is the 2026-10 portal plan |
 | 6 | Withdrawn versions (`"removed": 1`, `Repositories/SPEC.md` 3.2): never offered, installed copies flagged | **done 2026-12-22**, host-tested (`test_repo.c`), kernel compiles, not run on a device |
+| 7 | The details page (owner, 2026-11-07: `about` + `about_sha256`, `Repositories/SPEC.md` 3.4) | **done 2026-12-22**, host-tested (parser, page text, repo tool), rendered with the real painter, kernel compiles, not run on a device; the hub's `hubsign.py` still has to write the files |
+| 8 | A new firmware's built-in Store replaces the old copy at sign-in | **done 2026-12-22** (it was left in place, unverified and hidden), not run on a device |
 
 Item 6: the parser keeps withdrawn entries apart from the offered ones (16 remembered), so a withdrawal can sit beside a newer version and wins over an offered entry with the same version number.
 The Store flags the installed copy if it came from that repository (its receipt; a copy with no receipt is flagged too): an update if something newer is offered, else the new item state
 `PURR_STORE_WITHDRAWN` (4) with only Remove, listed under Updates, and a check's notification counts them. An older Store app on a newer OS shows Install for it, which finds nothing newer.
+
+Item 7: the entry's `about` (relative path) and `about_sha256` are optional and only cost the details when wrong. A page opened in the Store runs the `about` job: the saved index is
+re-checked against the repository's key, the file fetched (at most 4096 bytes), its hash compared, and only then parsed (`purr_repo_about_parse`, control characters removed, name and
+version must be the entry's). The store catcall is version 2: `details(name, repo_id)` gives the page's text (permissions in the system's words with the maintainer's reasons, author,
+licence, changes, source), so an older Store app is unaffected and a newer field needs no new Store app. Store app 1.1.0 shows it below the Install button and queues a button pressed
+while the file is still coming; it is built into the firmware again (`purr_builtin_apps.c`). `purr repo add --author/--licence/.../--why` writes the fields, `build` the files and hashes
+(flat: `<name>-<version>.about.json`; tree: `about.json` beside the package), `verify` checks them; `purr repo withdraw` marks a version; `build` now refuses what a device would drop
+(too-long or bad fields) and publishes only the newest version of each name (a device took the first).
 
 ## Test setup
 

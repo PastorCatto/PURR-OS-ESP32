@@ -302,7 +302,7 @@ static int jp_skip(jp_t *j)
 /* Reads one app object. Returns 0 if parsed (*valid says whether the entry is usable), -1 if the JSON is bad. */
 static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
 {
-    char sha_hex[72] = "";
+    char sha_hex[72] = "", about_hex[72] = "";
     int ok = 1, have_name = 0, have_ver = 0, have_sha = 0, have_url = 0, have_size = 0;
     memset(a, 0, sizeof(*a));
     snprintf(a->chip, sizeof(a->chip), "any");
@@ -381,6 +381,8 @@ static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
                             memcpy(a->perms + pn, one, (size_t)pl);
                             pn += (size_t)pl;
                             a->perms[pn] = '\0';
+                        } else {
+                            a->perms_more = 1;            /* never let one go missing without saying so */
                         }
                         int c = jp_peek(j);
                         if (c == ',') { j->p++; continue; }
@@ -428,6 +430,8 @@ static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
                 j->p++;
                 j->depth--;
             }
+            else if (strcmp(key, "about") == 0)   { r = jp_string(j, a->about, sizeof(a->about)); if (r == -2) { a->about[0] = '\0'; r = 0; } }
+            else if (strcmp(key, "about_sha256") == 0) { r = jp_string(j, about_hex, sizeof(about_hex)); if (r == -2) { about_hex[0] = '\0'; r = 0; } }
             else if (strcmp(key, "needs_sd") == 0) { if (jp_int(j, &n) != 0) return -1; a->needs_sd = n != 0; }
             else if (strcmp(key, "removed") == 0) {        /* 1 or true: this version is withdrawn */
                 int c = jp_peek(j);
@@ -471,6 +475,9 @@ static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
     }
     if (a->removed) {                                    /* a withdrawal needs only its name and version: a fault elsewhere in the entry must not undo it */
         ok = have_name && have_ver && name_ok(a->name) && version_ok(a->version);
+    }
+    if (a->about[0] != '\0' && (!rel_ok(a->about) || purr_repo_hex_to_sha256(about_hex, a->about_sha256) != 0)) {
+        a->about[0] = '\0';                              /* a details file is extra: a fault in naming it costs the details, not the item */
     }
     if (ok && a->title[0] == '\0') {
         snprintf(a->title, sizeof(a->title), "%s", a->name);
@@ -685,6 +692,213 @@ int purr_repo_app_allowed(purr_repo_kind_t kind, const purr_repo_app_t *app, cha
         return 0;
     }
     return 1;
+}
+
+/* ------------------------------------------------------------------ the details file */
+
+/* Cuts a UTF-8 sequence that a full buffer left half written. */
+static void utf8_trim(char *s)
+{
+    size_t n = strlen(s), i = n;
+    while (i > 0 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) {
+        i--;
+    }
+    if (i == 0) {
+        s[0] = '\0';
+        return;
+    }
+    unsigned char lead = (unsigned char)s[i - 1];
+    size_t need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    if (n - (i - 1) < need) {
+        s[i - 1] = '\0';
+    }
+}
+
+/* A field of the details file: a string (cut if it does not fit, control characters made spaces; `lines` keeps line breaks). Anything else is skipped. */
+static int about_field(jp_t *j, char *out, size_t cap, int lines)
+{
+    if (jp_peek(j) != '"') {
+        return jp_skip(j) == 0 ? 0 : -1;
+    }
+    if (jp_string(j, out, cap) == -1) {
+        return -1;
+    }
+    for (char *c = out; *c; c++) {
+        if (((unsigned char)*c < 32 && !(lines && *c == '\n')) || *c == 127) {
+            *c = ' ';
+        }
+    }
+    utf8_trim(out);
+    return 0;
+}
+
+/* "perms": {"name": "reason", ...} */
+static int about_perms(jp_t *j, purr_repo_about_t *out)
+{
+    if (jp_peek(j) != '{') {
+        return jp_skip(j) == 0 ? 0 : -1;
+    }
+    j->p++;
+    if (jp_peek(j) == '}') {
+        j->p++;
+        return 0;
+    }
+    for (;;) {
+        purr_repo_reason_t r = {{0}, {0}};
+        int kl = jp_string(j, r.name, sizeof(r.name));
+        if (kl == -1 || jp_peek(j) != ':') {
+            return -1;
+        }
+        j->p++;
+        if (about_field(j, r.why, sizeof(r.why), 0) != 0) {
+            return -1;
+        }
+        if (kl >= 0 && name_ok(r.name) && r.why[0] != '\0' && out->nperms < PURR_REPO_ABOUT_PERMS) {
+            out->perms[out->nperms++] = r;
+        }
+        int c = jp_peek(j);
+        if (c == ',') { j->p++; continue; }
+        if (c == '}') { j->p++; return 0; }
+        return -1;
+    }
+}
+
+int purr_repo_about_parse(const char *json, size_t len, const char *name, const char *version, purr_repo_about_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (json == NULL || len == 0 || len > PURR_REPO_MAX_ABOUT) {
+        return -1;
+    }
+    jp_t j = {json, json + len, 1};
+    char n[PURR_REPO_NAME_LEN] = "", v[PURR_REPO_VERSION_LEN] = "";
+    if (jp_peek(&j) != '{') {
+        return -1;
+    }
+    j.p++;
+    if (jp_peek(&j) != '}') {
+        for (;;) {
+            char key[16];
+            int kl = jp_string(&j, key, sizeof(key));
+            if (kl == -1 || jp_peek(&j) != ':') {
+                return -1;
+            }
+            j.p++;
+            int bad;
+            if (kl < 0) bad = jp_skip(&j) != 0;
+            else if (strcmp(key, "name") == 0) bad = about_field(&j, n, sizeof(n), 0);
+            else if (strcmp(key, "version") == 0) bad = about_field(&j, v, sizeof(v), 0);
+            else if (strcmp(key, "author") == 0) bad = about_field(&j, out->author, sizeof(out->author), 0);
+            else if (strcmp(key, "licence") == 0 || strcmp(key, "license") == 0) bad = about_field(&j, out->licence, sizeof(out->licence), 0);
+            else if (strcmp(key, "licence_url") == 0) bad = about_field(&j, out->licence_url, sizeof(out->licence_url), 0);
+            else if (strcmp(key, "summary") == 0) bad = about_field(&j, out->summary, sizeof(out->summary), 1);
+            else if (strcmp(key, "source") == 0) bad = about_field(&j, out->source, sizeof(out->source), 0);
+            else if (strcmp(key, "commit") == 0) bad = about_field(&j, out->commit, sizeof(out->commit), 0);
+            else if (strcmp(key, "homepage") == 0) bad = about_field(&j, out->homepage, sizeof(out->homepage), 0);
+            else if (strcmp(key, "changelog") == 0) bad = about_field(&j, out->changelog, sizeof(out->changelog), 1);
+            else if (strcmp(key, "kernel") == 0) bad = about_field(&j, out->kernel, sizeof(out->kernel), 0);
+            else if (strcmp(key, "perms") == 0) bad = about_perms(&j, out);
+            else bad = jp_skip(&j) != 0;
+            if (bad) {
+                return -1;
+            }
+            int c = jp_peek(&j);
+            if (c == ',') { j.p++; continue; }
+            if (c == '}') break;
+            return -1;
+        }
+    }
+    if (strcmp(n, name) != 0 || v[0] == '\0' || purr_repo_version_cmp(v, version) != 0) {
+        memset(out, 0, sizeof(*out));
+        return -1;
+    }
+    return 0;
+}
+
+typedef struct {
+    char *p;
+    size_t n, cap;
+} text_t;
+
+static void put_text(text_t *t, const char *s)
+{
+    while (*s && t->n + 1 < t->cap) {
+        t->p[t->n++] = *s++;
+    }
+    t->p[t->n] = '\0';
+}
+
+/* One paragraph: label, value, and (if given) a second value in brackets. */
+static void para(text_t *t, const char *label, const char *value, const char *extra)
+{
+    if (value[0] == '\0') {
+        return;
+    }
+    put_text(t, label);
+    put_text(t, value);
+    if (extra != NULL && extra[0] != '\0') {
+        put_text(t, " (");
+        put_text(t, extra);
+        put_text(t, ")");
+    }
+    put_text(t, "\n");
+}
+
+int purr_repo_details_text(const char *perms_csv, int perms_more, const purr_repo_about_t *about, const char *(*describe)(const char *perm), char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) {
+        return 0;
+    }
+    text_t t = {out, 0, cap};
+    out[0] = '\0';
+    if (about != NULL) {
+        para(&t, "Made by ", about->author, NULL);
+        para(&t, "Licence: ", about->licence[0] ? about->licence : about->licence_url, about->licence[0] ? about->licence_url : NULL);
+        para(&t, "", about->summary, NULL);
+    }
+    if ((perms_csv != NULL && perms_csv[0] != '\0') || perms_more) {
+        put_text(&t, "It asks to:\n");
+        for (const char *p = perms_csv != NULL ? perms_csv : ""; *p;) {
+            char one[24];
+            size_t k = 0;
+            while (p[k] && p[k] != ',') {
+                k++;
+            }
+            if (k > 0 && k < sizeof(one)) {
+                memcpy(one, p, k);
+                one[k] = '\0';
+                const char *words = describe != NULL ? describe(one) : NULL, *why = "";
+                for (int i = 0; about != NULL && i < about->nperms; i++) {
+                    if (strcmp(about->perms[i].name, one) == 0) {
+                        why = about->perms[i].why;
+                        break;
+                    }
+                }
+                put_text(&t, "- ");                                /* the system's words; the maker's reason is quoted, so it cannot pass for them */
+                put_text(&t, words != NULL ? words : one);
+                if (why[0] != '\0') {
+                    put_text(&t, ": \"");
+                    put_text(&t, why);
+                    put_text(&t, "\"");
+                }
+                put_text(&t, "\n");
+            }
+            p += k + (p[k] == ',');
+        }
+        if (perms_more) {
+            put_text(&t, "- and more\n");
+        }
+    }
+    if (about != NULL) {
+        if (about->changelog[0]) {
+            put_text(&t, "What changed:\n");
+            para(&t, "", about->changelog, NULL);
+        }
+        para(&t, "Source: ", about->source, about->commit);
+        para(&t, "Web: ", about->homepage, NULL);
+        para(&t, "Built for OS ", about->kernel, NULL);
+    }
+    utf8_trim(out);
+    return (int)strlen(out);
 }
 
 const char *purr_repo_pkg_result_name(purr_repo_pkg_result_t r)

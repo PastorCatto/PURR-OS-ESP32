@@ -22,6 +22,28 @@ bin/purr repo add myrepo wallpaper.bin --type asset --name sunset --version 1.0 
 - An **app** is a `.cat` (built with `purr build`). It may be signed by you, by the app's author, or not at all: your repository's signature on the index is what vouches for it. The Store shows people the permissions it asks for (`--perms`).
 - An **asset** or **extra** is any file. `--dest` is where it goes under the item's folder (no `..`). `--target flash`, `sd` or `any`; add `--needs-sd` in the metadata if it cannot work without a card.
 
+## The details page
+
+Tapping an item in the Store opens its page: what it asks to do, in the device's own words, and, from a small details file fetched only then, who made it, its licence, a longer summary, what changed and where the source is. `add` fills that file from:
+
+```
+bin/purr repo add myrepo build/clock.cat --title "Clock" --desc "Tells the time" --perms keep-awake \
+    --author "me" --licence MIT --licence-url https://github.com/me/clock/blob/main/LICENSE \
+    --summary "A clock with a timer and a stopwatch." --source https://github.com/me/clock --commit 1f0c9a3 \
+    --changelog "1.1: a stopwatch.\n1.0: first release." --why "keep-awake: while the timer counts down"
+```
+
+`build` writes `clock-1.1.0.about.json` next to the package and puts its hash in the signed index, so the device can tell the text is yours. The device shows it as text only, never runs it and never fetches the addresses in it. Fields longer than a device can show are refused (the details file is at most 4096 bytes).
+
+## Withdraw a version
+
+```
+bin/purr repo withdraw myrepo clock --version 1.1.0
+bin/purr repo build myrepo
+```
+
+The index then lists 1.1.0 with `"removed": 1` and publishes no file for it. Devices stop offering it, and anyone who has it installed from your repository is told (an update, if you offer a newer version; otherwise to remove it). If an older version is still in `packages/`, that one is offered again, but a device never goes back to an older version by itself.
+
 ## Build and publish
 
 ```

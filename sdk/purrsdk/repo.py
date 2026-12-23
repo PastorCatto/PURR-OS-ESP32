@@ -15,6 +15,7 @@ A maintainer's working folder:
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 
@@ -27,6 +28,14 @@ MOD_SHELL = 11                     # the module subtype of a loadable shell (PUR
 MAX_SHELL = 1024 * 1024            # PURR_REPO_MAX_SHELL: the loader reads at most 1 MB
 MAX_THEME = 4 * 1024 * 1024        # PURR_REPO_MAX_THEME
 TARGETS = ("flash", "sd", "any")
+MAX_ABOUT = 4096                   # PURR_REPO_MAX_ABOUT: a details file larger than this is not read
+MAX_REASONS = 8                    # PURR_REPO_ABOUT_PERMS
+# What a device keeps of each field of an index entry, in bytes (purr_repo.h): an entry with a longer one is dropped whole.
+ENTRY_LIMITS = {"name": 31, "title": 31, "version": 15, "desc": 79, "category": 15, "min_os": 11, "dest": 63, "chip": 11, "url": 95, "about": 95}
+MAX_PERM = 23
+# The details file (Repositories/SPEC.md 3.4) and what a device keeps of each of its texts (a longer one is cut, so it is refused here).
+ABOUT_FIELDS = {"author": 63, "licence": 31, "licence_url": 127, "summary": 479, "source": 127, "commit": 47, "homepage": 127, "changelog": 599, "kernel": 15}
+MAX_REASON = 95
 
 
 class RepoError(Exception):
@@ -117,8 +126,10 @@ def package_info(path):
     return {}
 
 
-def add(folder, file, title="", desc="", category="", source="", perms=None, type_=None, target="flash", dest="", min_os="", changelog="", name=None, version=None, needs_sd=False):
-    """Copy a package into packages/ and write its metadata. Returns the metadata dict."""
+def add(folder, file, title="", desc="", category="", source="", perms=None, type_=None, target="flash", dest="", min_os="", changelog="", name=None, version=None, needs_sd=False,
+        about=None, why=None):
+    """Copy a package into packages/ and write its metadata. Returns the metadata dict. `about` holds the details page's fields (ABOUT_FIELDS: author, licence, ...),
+    `why` a list of "permission: reason" lines."""
     if not os.path.isfile(file):
         raise RepoError("I cannot find %s." % file)
     info = package_info(file)
@@ -152,9 +163,107 @@ def add(folder, file, title="", desc="", category="", source="", perms=None, typ
     shutil.copyfile(file, os.path.join(folder, "packages", fname))
     meta = {"item": {"name": nm, "version": ver, "type": kind, "target": target, "title": title or nm, "desc": desc, "category": category, "source": source,
                      "perms": list(perms or []), "dest": dest, "min_os": min_os, "changelog": changelog, "chip": info.get("chip", "any"), "needs_sd": 1 if needs_sd else 0}}
-    with open(os.path.join(folder, "packages", fname + ".toml"), "w") as fh:
+    for k, v in (about or {}).items():
+        if k not in ABOUT_FIELDS or k in ("source", "changelog"):
+            raise RepoError("I do not know the details field %r." % k)
+        if v:
+            meta["item"][k] = v
+    if why:
+        _reasons(why)                  # refuse a bad line now, not at build time
+        meta["item"]["why"] = list(why)
+    with open(os.path.join(folder, "packages", fname + ".toml"), "w", encoding="utf-8") as fh:
         fh.write(minitoml.dumps(meta))
     return meta["item"]
+
+
+def withdraw(folder, name, version):
+    """Mark a package as withdrawn: the index then lists its version with "removed": 1 (never offered; installed copies are flagged), and its file is not published."""
+    found = []
+    for fname, _data, item, info in _items(folder):
+        if (item.get("name") or info.get("name") or fname) == name and str(item.get("version") or info.get("version")) == version:
+            meta_path = os.path.join(folder, "packages", fname + ".toml")
+            if not item:
+                raise RepoError("packages/%s has no metadata file; add it again first." % fname)
+            item["removed"] = True
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                fh.write(minitoml.dumps({"item": item}))
+            found.append(fname)
+    if not found:
+        raise RepoError("I have no package %s %s." % (name, version))
+    return found
+
+
+def _reasons(why):
+    """["perm: reason", ...] as a dict, checked."""
+    out = {}
+    for line in why:
+        perm, sep, reason = str(line).partition(":")
+        perm, reason = perm.strip(), reason.strip()
+        if not sep or not perm or not reason:
+            raise RepoError("A reason is written `permission: why the app needs it` (got %r)." % line)
+        if len(reason.encode("utf-8")) > MAX_REASON:
+            raise RepoError("The reason for %s is longer than %d bytes." % (perm, MAX_REASON))
+        out[perm] = reason
+    if len(out) > MAX_REASONS:
+        raise RepoError("A device shows at most %d reasons." % MAX_REASONS)
+    return out
+
+
+def _details(name, version, item):
+    """The bytes of an item's details file (Repositories/SPEC.md 3.4), or None if its metadata says nothing that goes there."""
+    about = {k: str(item[k]) for k in ABOUT_FIELDS if item.get(k)}
+    reasons = _reasons(item.get("why") or [])
+    if not set(about) - {"source", "changelog"} and not reasons:          # a source or a changelog alone stays in the entry, as before
+        return None
+    for k, v in about.items():
+        if len(v.encode("utf-8")) > ABOUT_FIELDS[k]:
+            raise RepoError("%s %s: the %s is longer than the %d bytes a device shows." % (name, version, k, ABOUT_FIELDS[k]))
+    doc = {"name": name, "version": version}
+    doc.update(about)
+    if reasons:
+        doc["perms"] = reasons
+    data = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(data) > MAX_ABOUT:
+        raise RepoError("%s %s: its details file would be %d bytes; a device reads at most %d." % (name, version, len(data), MAX_ABOUT))
+    return data
+
+
+def entry_problems(a):
+    """Why a device would drop this index entry (or lose part of it)."""
+    out = []
+    for k, limit in ENTRY_LIMITS.items():
+        v = a.get(k)
+        if v is not None and len(str(v).encode("utf-8")) > limit:
+            out.append("the %s is longer than %d bytes (a device drops the whole entry)" % (k, limit))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,31}", str(a.get("name", ""))):
+        out.append("the name may only hold letters, digits, - and _")
+    if not re.fullmatch(r"[0-9][A-Za-z0-9.+-]{0,14}", str(a.get("version", ""))):
+        out.append("the version starts with a digit and holds letters, digits, . - and +")
+    for k in ("url", "about"):
+        v = a.get(k)
+        if v is not None and not a.get("removed") and not re.fullmatch(r"(?!.*(\.\.|//))[A-Za-z0-9_-][A-Za-z0-9_./-]*", str(v)):
+            out.append("the %s %r is not a plain relative path a device accepts" % (k, v))
+    if any(len(str(p).encode("utf-8")) > MAX_PERM for p in a.get("perms") or []):
+        out.append("a permission name is longer than %d bytes" % MAX_PERM)
+    return out
+
+
+def version_key(v):
+    """A version as a device orders it (purr_repo_version_cmp): up to six numbers, and a "-suffix" comes before the same version without one."""
+    s, parts = str(v), []
+    if s[:1] in ("v", "V"):
+        s = s[1:]
+    while s and len(parts) < 6:
+        m = re.match(r"[0-9]+", s)
+        if not m:
+            break
+        parts.append(int(m.group(0)))
+        s = s[m.end():]
+        if s.startswith("."):
+            s = s[1:]
+        else:
+            break
+    return (tuple(parts + [0] * (6 - len(parts))), 0 if s.startswith("-") else 1)
 
 
 def _check_dest(dest):
@@ -202,10 +311,22 @@ def build(folder, out, password, layout="flat", now=None):
             repo_json["endorsement"] = {"key_id": end["key_id"], "sig": end["sig"]}
     apps = []
     files = {}
+    newest = {}                              # a device takes one entry per name (the first): only the newest offered version goes in
+    for fname, data, item, info in _items(folder):
+        if not item.get("removed"):
+            n = item.get("name") or info.get("name") or fname
+            v = item.get("version") or info.get("version") or "0"
+            if n not in newest or version_key(v) > version_key(newest[n][1]):
+                newest[n] = (fname, v)
     for fname, data, item, info in _items(folder):
         name = item.get("name") or info.get("name") or fname
         version = item.get("version") or info.get("version") or "0"
         kind = item.get("type") or ("app" if info.get("type") == "app" else "asset")
+        if item.get("removed"):                              # withdrawn: only the fact is published
+            apps.append({"name": name, "title": item.get("title") or name, "version": version, "type": kind, "removed": 1})
+            continue
+        if newest.get(name, (fname,))[0] != fname:
+            continue
         rel = fname if layout == "flat" else "%s/%s/%s/%s" % ({"app": "apps", "asset": "assets", "extra": "extras", "theme": "themes", "shell": "shells"}[kind], name, version, "package.cat" if kind == "app" else os.path.basename(item.get("dest") or fname))
         entry = {"name": name, "title": item.get("title") or name, "version": version, "type": kind, "target": item.get("target", "flash"), "size": len(data),
                  "sha256": hashlib.sha256(data).hexdigest(), "chip": item.get("chip") or info.get("chip", "any"), "signed": bool(info.get("signed")), "key_id": info.get("key_id", 0),
@@ -219,8 +340,17 @@ def build(folder, out, password, layout="flat", now=None):
             entry["needs_sd"] = 1
         if kind != "app":
             _check_dest(entry.get("dest", ""))
+        details = _details(name, version, item)
+        if details is not None:
+            about_rel = "%s-%s.about.json" % (name, version) if layout == "flat" else os.path.dirname(rel) + "/about.json"
+            entry["about"] = about_rel
+            entry["about_sha256"] = hashlib.sha256(details).hexdigest()
+            files[about_rel] = details
         apps.append(entry)
         files[rel] = data
+    bad = ["%s %s: %s." % (a["name"], a["version"], why) for a in apps for why in entry_problems(a)]
+    if bad:
+        raise RepoError("A device would not take these:\n  " + "\n  ".join(bad))
     index = {"format": FORMAT, "repo": {"id": rid, "name": repo_json["name"], "kind": "store"}, "apps": apps}
     repo_bytes = json.dumps(repo_json, separators=(",", ":")).encode()
     index_bytes = json.dumps(index, separators=(",", ":")).encode()
@@ -346,6 +476,22 @@ def verify(base, key_dirs=()):
         if index.get("repo", {}).get("id") != rid:
             problems.append("index.json names a different repository id.")
     for a in index.get("apps", []):
+        for why in entry_problems(a):
+            problems.append("%s %s: %s." % (a.get("name"), a.get("version"), why))
+        if a.get("removed"):
+            continue
+        if a.get("about"):
+            rel_about = str(a["about"])
+            try:
+                if rel_about.startswith("/") or ".." in rel_about or "://" in rel_about:
+                    raise ValueError("not a plain relative path")
+                doc = _read(base, prefix + rel_about)
+                if hashlib.sha256(doc).hexdigest() != a.get("about_sha256"):
+                    problems.append("%s %s: %s does not match the hash in the index." % (a.get("name"), a.get("version"), rel_about))
+                elif len(doc) > MAX_ABOUT or json.loads(doc).get("name") != a.get("name"):
+                    problems.append("%s %s: its details file is too large or is for another item." % (a.get("name"), a.get("version")))
+            except Exception as e:
+                problems.append("%s %s: cannot read %s (%s)." % (a.get("name"), a.get("version"), rel_about, e))
         rel = a.get("url", "")
         if rel.startswith("/") or ".." in rel or "://" in rel:
             problems.append("%s: its address is not a plain relative path." % a.get("name"))

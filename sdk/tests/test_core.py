@@ -10,6 +10,10 @@ class Toml(unittest.TestCase):
         d = {"a": 1, "brand": {"x": "hi \"there\"", "n": 7, "ok": True, "arr": [1, 2]}, "device": [{"name": "a", "pin": 3}, {"name": "b"}]}
         self.assertEqual(minitoml.loads(minitoml.dumps(d)), d)
 
+    def test_line_breaks_and_letters_beyond_ascii(self):
+        d = {"item": {"changelog": "1.1: é and €\n1.0: first\ttab \\ back \"q\"", "why": ["mic: to record é"], "plain": "naïve 😀"}}
+        self.assertEqual(minitoml.loads(minitoml.dumps(d)), d)
+
     def test_comments_and_hex(self):
         self.assertEqual(minitoml.loads('x = 0x10  # sixteen\n[t]\ny = "a#b"\n'), {"x": 16, "t": {"y": "a#b"}})
 

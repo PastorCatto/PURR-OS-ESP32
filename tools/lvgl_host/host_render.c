@@ -163,6 +163,9 @@ static void fresh(void)
 #ifdef HOST_APP_DEVICES
 #include "app_devices.inc"
 #endif
+#ifdef HOST_APP_STORE
+#include "app_store.inc"
+#endif
 
 #ifdef CONFIG_PURR_SHELL_HOLO
 /* ---- proposal mock-ups (Settings and Messages in the Holo look): the real theme and the real purr_ui_* widgets, with the proposed content ---- */
@@ -442,7 +445,9 @@ int main(int argc, char **argv)
     purr_theme_set_holo_look(1);
 #endif
     purr_theme_init();
-#ifdef HOST_APP_DEVICES                   /* only the app's own pages */
+#ifdef HOST_APP_STORE
+    app_store_frames();
+#elif defined(HOST_APP_DEVICES)            /* only the app's own pages */
     app_devices_frames();
     return 0;
 #endif

@@ -88,6 +88,21 @@ static TaskHandle_t s_job_task;                     /* the task running the curr
 static purr_store_item_t *s_items;
 static int s_nitems, s_nupdates, s_items_dirty = 1;
 
+/* What an item's page shows that the fixed catcall struct has no room for, row for row with s_items. */
+typedef struct {
+    char perms[128];                     /* the whole list the index gives */
+    uint8_t perms_more;                  /* and there were more than that */
+    uint8_t has_about;                   /* the entry names a details file */
+} item_more_t;
+static item_more_t *s_more;
+
+/* The last details file fetched and checked (the "about" job), shown by details() for the item it belongs to. Allocated at the first one. */
+typedef struct {
+    char name[32], repo_id[20], version[16];
+    purr_repo_about_t a;
+} about_t;
+static about_t *s_about;
+
 /* ------------------------------------------------------------------ small helpers */
 
 static purr_fs_t *fs(void)
@@ -536,6 +551,21 @@ static void asset_version(const char *name, char *out, size_t cap)
     }
 }
 
+/* A comma separated list cut at a whole name, with "..." when not all of it fits. */
+static void short_list(char *out, size_t cap, const char *list, int more)
+{
+    size_t n = strlen(list);
+    if (n < cap && !more) {
+        snprintf(out, cap, "%s", list);
+        return;
+    }
+    size_t keep = n < cap - 4 ? n : cap - 4;
+    while (keep > 0 && keep < n && list[keep] != ',') {
+        keep--;
+    }
+    snprintf(out, cap, "%.*s,...", (int)keep, list);
+}
+
 static void device_profile(purr_repo_device_t *d);
 static int parse_receipt(const char *folder, char repo[20], char idx8[IDX8 + 1], uint8_t sha[32]);
 
@@ -582,6 +612,7 @@ static void add_withdrawn_rows(const purr_repo_index_t *idx, const purr_repo_ent
         if (have[0] == '\0' || purr_repo_version_cmp(have, wd->version) != 0) {
             continue;                                   /* two entries that withdraw the same version would add two rows: an index's own mistake, harmless */
         }
+        memset(&s_more[s_nitems], 0, sizeof(s_more[0]));
         purr_store_item_t *it = &s_items[s_nitems++];
         memset(it, 0, sizeof(*it));
         snprintf(it->name, sizeof(it->name), "%s", wd->name);
@@ -607,8 +638,11 @@ static void rebuild_items(void)
     if (s_items == NULL) {
         s_items = big_alloc(sizeof(purr_store_item_t) * MAX_ITEMS);
     }
+    if (s_more == NULL) {
+        s_more = big_alloc(sizeof(item_more_t) * MAX_ITEMS);
+    }
     s_nitems = s_nupdates = 0;
-    if (s_items == NULL) {
+    if (s_items == NULL || s_more == NULL) {
         unlock();
         return;
     }
@@ -637,8 +671,13 @@ static void rebuild_items(void)
         }
         for (int i = 0; i < idx->count && s_nitems < MAX_ITEMS; i++) {
             const purr_repo_app_t *a = &idx->apps[i];
+            item_more_t *more = &s_more[s_nitems];
             purr_store_item_t *it = &s_items[s_nitems++];
             memset(it, 0, sizeof(*it));
+            memset(more, 0, sizeof(*more));
+            snprintf(more->perms, sizeof(more->perms), "%s", a->perms);
+            more->perms_more = a->perms_more;
+            more->has_about = a->about[0] != '\0';
             snprintf(it->name, sizeof(it->name), "%s", a->name);
             snprintf(it->title, sizeof(it->title), "%s", a->title);
             snprintf(it->version, sizeof(it->version), "%s", a->version);
@@ -646,7 +685,7 @@ static void rebuild_items(void)
             snprintf(it->repo, sizeof(it->repo), "%s", e->name);
             snprintf(it->repo_id, sizeof(it->repo_id), "%s", e->id);
             snprintf(it->tier, sizeof(it->tier), "%s", purr_repo_tier_name((purr_repo_tier_t)e->tier));
-            snprintf(it->perms, sizeof(it->perms), "%s", a->perms);
+            short_list(it->perms, sizeof(it->perms), a->perms, a->perms_more);
             snprintf(it->category, sizeof(it->category), "%s", a->category);
             it->size = a->size;
             it->type = a->type;
@@ -747,6 +786,32 @@ static void rm_tree(const char *path, int depth)
 }
 
 /* The destination folder of an asset or extra for this device, or "" with the reason in why. */
+/* The saved index of a repository, read, its signature checked against the repository's key, and parsed. `ibuf` gets the bytes (PURR_REPO_MAX_INDEX + 8),
+ * `sigtxt` its signature text. 0, or -1 with the reason in the job's message. */
+static int load_index(const purr_repo_entry_t *e, uint8_t *ibuf, uint32_t *n, uint8_t *sigtxt, size_t sigcap, uint32_t *sn, purr_repo_index_t *idx)
+{
+    char path[96];
+    uint8_t sig[PURR_SIG_LEN];
+    snprintf(path, sizeof(path), STORE_DIR "/%s/index.json", e->id);
+    if (read_file(path, ibuf, PURR_REPO_MAX_INDEX + 8, n) < 0) {
+        setmsg("Refresh %s first.", e->name);
+        return -1;
+    }
+    snprintf(path, sizeof(path), STORE_DIR "/%s/index.json.sig", e->id);
+    if (read_file(path, sigtxt, sigcap, sn) < 0 || purr_repo_sig_decode((const char *)sigtxt, *sn, sig) != 0 ||
+        purr_repo_check_signed(&purr_crypto_mbedtls, e->pub, ibuf, *n, sig) != 0) {
+        setmsg("The saved index of %s does not check out. Refresh it.", e->name);
+        return -1;
+    }
+    purr_repo_kind_t kind = PURR_REPO_STORE;
+    char err[64];
+    if (purr_repo_index_parse((const char *)ibuf, *n, idx, &kind, err, sizeof(err)) != 0) {
+        setmsg("The index of %s is not usable.", e->name);
+        return -1;
+    }
+    return 0;
+}
+
 static int asset_dest(const purr_repo_app_t *a, char *out, size_t cap, char *why, size_t whycap)
 {
     int sd = sd_present_now();
@@ -809,24 +874,9 @@ static int install_item(const char *name, const char *repo_id)
         setmsg("Out of memory.");
         goto done;
     }
-    char path[96];
-    uint8_t sigtxt[200], sig[PURR_SIG_LEN];
+    uint8_t sigtxt[200];
     uint32_t n = 0, sn = 0;
-    snprintf(path, sizeof(path), STORE_DIR "/%s/index.json", e->id);
-    if (read_file(path, ibuf, PURR_REPO_MAX_INDEX + 8, &n) < 0) {
-        setmsg("Refresh %s first.", e->name);
-        goto done;
-    }
-    snprintf(path, sizeof(path), STORE_DIR "/%s/index.json.sig", e->id);
-    if (read_file(path, sigtxt, sizeof(sigtxt), &sn) < 0 || purr_repo_sig_decode((const char *)sigtxt, sn, sig) != 0 ||
-        purr_repo_check_signed(&purr_crypto_mbedtls, e->pub, ibuf, n, sig) != 0) {
-        setmsg("The saved index of %s does not check out. Refresh it.", e->name);
-        goto done;
-    }
-    purr_repo_kind_t kind = PURR_REPO_STORE;
-    char err[64];
-    if (purr_repo_index_parse((const char *)ibuf, n, idx, &kind, err, sizeof(err)) != 0) {
-        setmsg("The index of %s is not usable.", e->name);
+    if (load_index(e, ibuf, &n, sigtxt, sizeof(sigtxt), &sn, idx) != 0) {
         goto done;
     }
     const purr_repo_app_t *a = purr_repo_index_find(idx, name);
@@ -969,6 +1019,74 @@ done:
     free(ibuf);
     free(idx);
     s_items_dirty = 1;
+    return rc;
+}
+
+/* The "about" job: fetch an item's details file, check it against the signed index, parse it. Having none is not an error. */
+static int about_item(const char *name, const char *repo_id)
+{
+    repos_load();
+    const purr_repo_entry_t *e = purr_repos_find(&s_repos, repo_id);
+    if (e == NULL || (e->tier == PURR_TIER_UNTRUSTED && !purr_security_dev_active())) {
+        setmsg("I do not know that repository.");
+        return -1;
+    }
+    uint8_t *ibuf = big_alloc(PURR_REPO_MAX_INDEX + 8), *buf = big_alloc(PURR_REPO_MAX_ABOUT + 8);
+    purr_repo_index_t *idx = big_alloc(sizeof(*idx));
+    about_t *got_about = big_alloc(sizeof(*got_about));
+    int rc = -1;
+    uint8_t sigtxt[200];
+    uint32_t n = 0, sn = 0;
+    if (ibuf == NULL || buf == NULL || idx == NULL || got_about == NULL) {
+        setmsg("Out of memory.");
+        goto done;
+    }
+    if (load_index(e, ibuf, &n, sigtxt, sizeof(sigtxt), &sn, idx) != 0) {
+        goto done;
+    }
+    const purr_repo_app_t *a = purr_repo_index_find(idx, name);
+    if (a == NULL || a->about[0] == '\0') {
+        rc = 0;
+        goto done;
+    }
+    char url[200];
+    if (!net_up()) {
+        setmsg("Connect to the network to read more about it.");
+        goto done;
+    }
+    if (file_url(e, a->about, url, sizeof(url)) != 0) {
+        setmsg("The address of its details is not valid.");
+        goto done;
+    }
+    size_t got = 0;
+    if (fetch_to(url, buf, PURR_REPO_MAX_ABOUT + 8, &got) != 0) {
+        setmsg("Could not fetch its details.");
+        goto done;
+    }
+    uint8_t h[32];
+    purr_sha256(buf, got, h);
+    if (got > PURR_REPO_MAX_ABOUT || memcmp(h, a->about_sha256, sizeof(h)) != 0) {
+        setmsg("Its details do not match the signed index: not shown.");
+        goto done;
+    }
+    if (purr_repo_about_parse((const char *)buf, got, a->name, a->version, &got_about->a) != 0) {
+        setmsg("Its details file is not usable.");
+        goto done;
+    }
+    snprintf(got_about->name, sizeof(got_about->name), "%s", a->name);
+    snprintf(got_about->repo_id, sizeof(got_about->repo_id), "%s", e->id);
+    snprintf(got_about->version, sizeof(got_about->version), "%s", a->version);
+    lock();
+    free(s_about);
+    s_about = got_about;
+    got_about = NULL;
+    unlock();
+    rc = 0;
+done:
+    free(ibuf);
+    free(buf);
+    free(idx);
+    free(got_about);
     return rc;
 }
 
@@ -1261,6 +1379,9 @@ static int run_job(void)
     if (strcmp(w, "check") == 0) {
         return check_updates();
     }
+    if (strcmp(w, "about") == 0) {
+        return about_item(s_job.a, s_job.b);
+    }
     if (strcmp(w, "bootstrap") == 0) {
         return purr_store_bootstrap(s_job.msg, sizeof(s_job.msg));
     }
@@ -1417,11 +1538,47 @@ static int cc_item(int i, purr_store_item_t *out)
         return g;
     }
     rebuild_items();
-    if (i < 0 || i >= s_nitems || out == NULL) {
+    if (i < 0 || i >= s_nitems || out == NULL || !purr_catrt_ptr_ok(out, sizeof(*out), 1)) {
         return PURR_STORE_BAD;
     }
     memcpy(out, &s_items[i], sizeof(*out));
     return 0;
+}
+
+/* The words for a permission name, as the permission prompt says them. */
+static const char *perm_words(const char *name)
+{
+    int p = purr_perm_by_name(name);
+    return p >= 0 ? purr_perm_describe(p) : NULL;
+}
+
+static int cc_details(const char *name, const char *repo_id, char *out, size_t cap)
+{
+    int g = gate(0);
+    if (g != 0) {
+        return g;
+    }
+    if (name == NULL || repo_id == NULL || out == NULL || cap == 0 || cap > 8192 || !purr_catrt_str_ok(name, 32) || !purr_catrt_str_ok(repo_id, 20) ||
+        !purr_catrt_ptr_ok(out, cap, 1)) {
+        return PURR_STORE_BAD;
+    }
+    out[0] = '\0';
+    rebuild_items();
+    lock();
+    int more = PURR_STORE_BAD;
+    for (int i = 0; i < s_nitems; i++) {
+        const purr_store_item_t *it = &s_items[i];
+        if (strcmp(it->name, name) != 0 || strcmp(it->repo_id, repo_id) != 0) {
+            continue;
+        }
+        int fetched = s_about != NULL && strcmp(s_about->name, it->name) == 0 && strcmp(s_about->repo_id, it->repo_id) == 0 &&
+                      purr_repo_version_cmp(s_about->version, it->version) == 0;
+        purr_repo_details_text(s_more[i].perms, s_more[i].perms_more, fetched ? &s_about->a : NULL, perm_words, out, cap);
+        more = s_more[i].has_about && !fetched;
+        break;
+    }
+    unlock();
+    return more;
 }
 
 static int cc_updates(void)
@@ -1456,8 +1613,8 @@ static int cc_setting(const char *key, int fallback)
 }
 
 static const purr_cc_store_t s_cc_store = {
-    .version = 1, .is_admin = cc_is_admin, .start = cc_start, .result = cc_result, .pending = cc_pending, .repo = cc_repo,
-    .item_count = cc_item_count, .item = cc_item, .updates = cc_updates, .sd_present = cc_sd_present, .setting = cc_setting,
+    .version = 2, .is_admin = cc_is_admin, .start = cc_start, .result = cc_result, .pending = cc_pending, .repo = cc_repo,
+    .item_count = cc_item_count, .item = cc_item, .updates = cc_updates, .sd_present = cc_sd_present, .setting = cc_setting, .details = cc_details,
 };
 
 /* ---- settings: store.auto_update and store.check_hours (what the companion follows) */
