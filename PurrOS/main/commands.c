@@ -4290,14 +4290,14 @@ static void module_unmap(void *exec_ptr)
 static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, const char *path, const char *log_tag,
                                                     uint32_t max_pages, uint8_t expected_image_type, int expected_subtype,
                                                     uint8_t **out_databuf, void **out_exec_ptr,
-                                                    uint32_t *out_entry_offset);
+                                                    uint32_t *out_entry_offset, uint32_t *out_exec_len);
 
 static purr_load_result_t load_relocatable_image(uint8_t *rb, size_t len, const char *path, const char *log_tag,
                                                  uint32_t max_pages, uint8_t expected_image_type,
                                                  uint8_t **out_databuf, void **out_exec_ptr,
-                                                 uint32_t *out_entry_offset)
+                                                 uint32_t *out_entry_offset, uint32_t *out_exec_len)
 {
-    return load_relocatable_image_ex(rb, len, path, log_tag, max_pages, expected_image_type, -1, out_databuf, out_exec_ptr, out_entry_offset);
+    return load_relocatable_image_ex(rb, len, path, log_tag, max_pages, expected_image_type, -1, out_databuf, out_exec_ptr, out_entry_offset, out_exec_len);
 }
 
 /* `expected_subtype` is -1 for "any" (every module and app today) or a PURR_MOD_* the file must carry: a shell is the only caller that sets it, so a driver or any other
@@ -4306,7 +4306,7 @@ static purr_load_result_t load_relocatable_image(uint8_t *rb, size_t len, const 
 static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, const char *path, const char *log_tag,
                                                     uint32_t max_pages, uint8_t expected_image_type, int expected_subtype,
                                                     uint8_t **out_databuf, void **out_exec_ptr,
-                                                    uint32_t *out_entry_offset)
+                                                    uint32_t *out_entry_offset, uint32_t *out_exec_len)
 {
 #if CONFIG_PURR_TEST_DEBUG
     int64_t prof_t0 = esp_timer_get_time();
@@ -4417,36 +4417,19 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
         purr_module_read_code_relocs(payload, &layout, code_offsets);
     }
 
-    uint32_t extra = 0;                                                     /* zeroed memory after the code (a shell's bss) */
-    /* A module's own variables (its .bss) are not in the file: the linker places them right after the code, and the PSRAM path leaves room for them by rounding the block up to
-     * a 64 KB page. A block of exactly the code's size (the internal-RAM path) would let them run over its end: they are written over whatever comes next on the heap (found
-     * on the Heltec on 2026-11-26: the heap was damaged by the very first module). So the block is made as large as the highest address the module itself points at (every
-     * pointer in it is in the data relocation list) plus a cushion for the last variable, and newer modules carry their .bss as zero bytes at the end of the file (purrstrap). */
-    /* purrstrap's trailer ("PBSS" and the size of the module's variables) is the last 8 bytes of the file and must NOT go into memory: the module's own variables start right
-     * where its code ends, and the trailer would be their first value (found on 2026-11-26: the OLED driver started with its "off" flag set and never drew). It is read here
-     * and left out of the code size on every board. */
-    int has_trailer = layout.code_size >= 8 && memcmp(payload + layout.code_offset + layout.code_size - 8, "PBSS", 4) == 0;
-    uint32_t trailer_bss = 0;
-    if (has_trailer) {
-        memcpy(&trailer_bss, payload + layout.code_offset + layout.code_size - 4, 4);
-        layout.code_size -= 8;
+    /* The module's variables (.bss) are not in the file and come right after its code, so the block must be big enough for both, on every board (purr_module_memory()). Rounding the
+     * code alone up to a 64 KB page was not enough: the Meshtastic app's 25 KB of variables ran 13 KB past its page onto the next heap blocks, and the next app's load died in
+     * the allocator ("block_locate_free", plan1.md incident of 2026-12-20). On the Heltec (no PSRAM) the very first module damaged the heap the same way. */
+    purr_module_mem_t mm;
+    if (purr_module_memory(payload + layout.code_offset, layout.code_size, data_offsets, layout.data_reloc_count, &mm) != 0) {
+        ESP_LOGW(log_tag, "%s: claims more variables than any module has", path);
+        free(data_offsets);
+        free(code_offsets);
+        free(rb);
+        return PURR_LOAD_UNTRUSTED;
     }
-    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0 && has_trailer) {
-        extra = trailer_bss <= 65536u ? trailer_bss + 16u : 65536u;               /* the exact size, from purrstrap's trailer */
-    } else if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) {
-        uint32_t top = layout.code_size;
-        for (uint32_t i = 0; i < layout.data_reloc_count; i++) {
-            uint32_t off = data_offsets[i];
-            if (off + 4 <= layout.code_size) {
-                uint32_t v;
-                memcpy(&v, payload + layout.code_offset + off, 4);
-                if (v > top && v < layout.code_size + 65536u) {
-                    top = v;
-                }
-            }
-        }
-        extra = (top - layout.code_size) + 2048u;                                /* a module built before the trailer existed: the highest address it points at, and room for the last variable */
-    }
+    layout.code_size = mm.code_size;                                        /* the trailer is not copied: the variables start where the code ends */
+    uint32_t extra = mm.bss_size;                                           /* zeroed memory after the code */
 #if CONFIG_PURR_PROFILE_FULL
     purr_shellhdr_t sh = {0};
     if (expected_subtype == PURR_MOD_SHELL) {
@@ -4463,22 +4446,26 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
             free(rb);
             return PURR_LOAD_UNTRUSTED;
         }
-        extra = sh.bss_size;
+        if (sh.bss_size > extra) {
+            extra = sh.bss_size;
+        }
     }
 #endif
     /* Round up to a whole number of pages -- esp_mmu_map needs a page-aligned length, and this
      * is also where "too big" gets decided, against the caller's own budget rather than a
-     * single hardcoded page. */
-    uint32_t want = ((layout.code_size + extra + CONFIG_MMU_PAGE_SIZE - 1) / CONFIG_MMU_PAGE_SIZE) *
-                    CONFIG_MMU_PAGE_SIZE;
-    if (want > (uint64_t)max_pages * CONFIG_MMU_PAGE_SIZE) {
-        ESP_LOGW(log_tag, "%s: too big (%u bytes, room for %u page(s))", path,
-                (unsigned)layout.code_size, (unsigned)max_pages);
+     * single hardcoded page. The budget covers the variables too. */
+    uint64_t need = (uint64_t)layout.code_size + extra;
+    if (need > (uint64_t)max_pages * CONFIG_MMU_PAGE_SIZE) {
+        ESP_LOGW(log_tag, "%s: too big (%u bytes of code, %u of variables, room for %u page(s))", path,
+                (unsigned)layout.code_size, (unsigned)extra, (unsigned)max_pages);
         free(data_offsets);
         free(code_offsets);
         free(rb);
         return PURR_LOAD_UNTRUSTED;
     }
+    uint32_t want = (uint32_t)((need + CONFIG_MMU_PAGE_SIZE - 1) / CONFIG_MMU_PAGE_SIZE) * CONFIG_MMU_PAGE_SIZE;
+    /* Only the pages that hold code are mapped executable: the variables' own pages stay data (nothing calls into them). */
+    const uint32_t code_want = (layout.code_size + CONFIG_MMU_PAGE_SIZE - 1) / CONFIG_MMU_PAGE_SIZE * CONFIG_MMU_PAGE_SIZE;
     purr_heap_step(path);
     const int internal = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0;      /* no PSRAM on this board: the module lives in internal RAM (see module_unmap) */
     uint8_t *databuf;
@@ -4548,7 +4535,7 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
         ee = esp_cache_msync(databuf, want, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
         if (ee == ESP_OK) ee = esp_mmu_vaddr_to_paddr(databuf, &paddr, &target);
         if (ee == ESP_OK) {
-            ee = esp_mmu_map(paddr, want, MMU_TARGET_PSRAM0, MMU_MEM_CAP_EXEC | MMU_MEM_CAP_READ,
+            ee = esp_mmu_map(paddr, code_want, MMU_TARGET_PSRAM0, MMU_MEM_CAP_EXEC | MMU_MEM_CAP_READ,
                              ESP_MMU_MMAP_FLAG_PADDR_SHARED, &exec_ptr);
         }
     }
@@ -4585,7 +4572,7 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
 
     ee = internal ? ESP_OK : esp_cache_msync(databuf, want, ESP_CACHE_MSYNC_FLAG_DIR_C2M);      /* internal RAM has no cache to flush */
     if (ee == ESP_OK && !internal) {
-        ee = esp_cache_msync(exec_ptr, want,
+        ee = esp_cache_msync(exec_ptr, code_want,
                             ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST | ESP_CACHE_MSYNC_FLAG_INVALIDATE);
     }
     if (ee != ESP_OK) {
@@ -4608,6 +4595,9 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     *out_databuf = databuf;
     *out_exec_ptr = exec_ptr;
     *out_entry_offset = layout.entry_offset;
+    if (out_exec_len != NULL) {
+        *out_exec_len = internal ? want : code_want;          /* what the executable view covers, for the pointer rule */
+    }
     return PURR_LOAD_OK;
 }
 
@@ -4615,7 +4605,7 @@ static purr_load_result_t load_relocatable_file(const char *path, const char *lo
                                                 uint32_t read_cap, uint32_t max_pages,
                                                 uint8_t expected_image_type,
                                                 uint8_t **out_databuf, void **out_exec_ptr,
-                                                uint32_t *out_entry_offset)
+                                                uint32_t *out_entry_offset, uint32_t *out_exec_len)
 {
     /* The buffer only has to hold this file: on a board whose heap is in pieces (the Heltec node) a buffer of the largest file's size may find no block, and a small file needs a small one. */
     int is_dir = 0;
@@ -4633,7 +4623,7 @@ static purr_load_result_t load_relocatable_file(const char *path, const char *lo
         return PURR_LOAD_TRANSIENT;
     }
     return load_relocatable_image(rb, rc.len, path, log_tag, max_pages, expected_image_type, out_databuf,
-                                  out_exec_ptr, out_entry_offset);
+                                  out_exec_ptr, out_entry_offset, out_exec_len);
 }
 
 #if CONFIG_PURR_PROFILE_FULL
@@ -4786,7 +4776,7 @@ const purr_shell_ops_t *purr_shell_module_load(const char *id)
     uint8_t *databuf;
     void *exec_ptr;
     uint32_t entry_offset;
-    if (load_relocatable_image_ex(rb, rc.len, path, "shell", PURR_SHELL_LOAD_MAX_PAGES, PURR_IMG_MODULE, PURR_MOD_SHELL, &databuf, &exec_ptr, &entry_offset) != PURR_LOAD_OK) {
+    if (load_relocatable_image_ex(rb, rc.len, path, "shell", PURR_SHELL_LOAD_MAX_PAGES, PURR_IMG_MODULE, PURR_MOD_SHELL, &databuf, &exec_ptr, &entry_offset, NULL) != PURR_LOAD_OK) {
         return NULL;
     }
     purr_shell_module_main_t entry = (purr_shell_module_main_t)((uint8_t *)exec_ptr + entry_offset);
@@ -4808,9 +4798,8 @@ const purr_shell_ops_t *purr_shell_module_load(const char *id)
 #define PURR_MODULE_LOAD_MAX_PAGES 1
 #define PURR_KERNELMOD_LOAD_MAX_PAGES 1
 
-/* AppRuntime/SPEC.md's minimal-first manager (chunk C). One page, same budget as a module --
- * revisit once a real app needs more than a trivial test app does. */
-#define PURR_APP_LOAD_MAX_PAGES 1
+/* An app's code and variables (.bss) together, in 64 KB pages: purrstrap's `modules build` refuses an app over this. */
+#define PURR_APP_LOAD_MAX_PAGES 4              /* code and variables together: Meshtastic is 53 KB of code and 25 KB of variables */
 
 /* purr_app_env_t's console_print has no cli/handle of its own (purr_app_abi.h's reasoning:
  * the whole run is synchronous on the calling task), so the cli it should write to is
@@ -4839,7 +4828,7 @@ static int kernel_table_app_run(purr_cli_t *cli, const char *name)
     uint32_t entry_offset;
     purr_load_result_t r = load_relocatable_file(path, "apprt", APP_SCRATCH_CAP,
                                                  PURR_APP_LOAD_MAX_PAGES, PURR_IMG_APP,
-                                                 &databuf, &exec_ptr, &entry_offset);
+                                                 &databuf, &exec_ptr, &entry_offset, NULL);
     if (r != PURR_LOAD_OK) {
         purr_cli_printf(cli, "run: no such app '%s', or it failed to load\n", name);
         return 1;
@@ -4884,7 +4873,8 @@ static int kernel_table_app_run(purr_cli_t *cli, const char *name)
 typedef struct {
     uint8_t *databuf;
     void *exec_ptr;
-    size_t len;                       /* the size of the image's pages (what the allocator gave), for the pointer rule */
+    size_t len;                       /* the size of the image's block (what the allocator gave: code and variables), for the pointer rule */
+    size_t code_len;                  /* the mapped executable view of it */
 } catrt_loaded_t;
 
 static int catrt_try_load(const char *path, const purr_app_table_t **table, void **handle)
@@ -4892,9 +4882,10 @@ static int catrt_try_load(const char *path, const purr_app_table_t **table, void
     uint8_t *databuf;
     void *exec_ptr;
     uint32_t entry_offset;
+    uint32_t exec_len = 0;
     purr_load_result_t r = load_relocatable_file(path, "apprt", APP_SCRATCH_CAP,
                                                  PURR_APP_LOAD_MAX_PAGES, PURR_IMG_APP, &databuf,
-                                                 &exec_ptr, &entry_offset);
+                                                 &exec_ptr, &entry_offset, &exec_len);
     if (r == PURR_LOAD_UNTRUSTED) {
         ESP_LOGW("apprt", "%s: refused (not signed by a trusted key, or altered)", path);
         return PURR_RT_HOST_UNTRUSTED;
@@ -4920,6 +4911,7 @@ static int catrt_try_load(const char *path, const purr_app_table_t **table, void
     l->databuf = databuf;
     l->exec_ptr = exec_ptr;
     l->len = heap_caps_get_allocated_size(databuf);
+    l->code_len = exec_len;
     *table = t;
     *handle = l;
     return 0;
@@ -4954,15 +4946,16 @@ static int catrt_platform_load(const char *name, const purr_app_table_t **table,
     return catrt_try_load(path, table, handle);
 }
 
-static int catrt_platform_image(void *handle, void **data, void **code, size_t *len)
+static int catrt_platform_image(void *handle, void **data, size_t *data_len, void **code, size_t *code_len)
 {
     const catrt_loaded_t *l = handle;
     if (l == NULL) {
         return -1;
     }
     *data = l->databuf;
+    *data_len = l->len;
     *code = l->exec_ptr;
-    *len = l->len;
+    *code_len = l->code_len;
     return 0;
 }
 
@@ -5087,7 +5080,7 @@ static module_load_result_t load_one_module_file(const char *path)
     uint32_t entry_offset;
     purr_load_result_t r = load_relocatable_file(path, "modules", PURR_MODULE_READ_CAP,
                                                  PURR_MODULE_LOAD_MAX_PAGES, PURR_IMG_MODULE,
-                                                 &databuf, &exec_ptr, &entry_offset);
+                                                 &databuf, &exec_ptr, &entry_offset, NULL);
     if (r == PURR_LOAD_TRANSIENT) {
         return MODULE_LOAD_TRANSIENT;
     }
@@ -5198,7 +5191,7 @@ static int load_one_kernelmod_file(const char *path)
     uint32_t entry_offset;
     purr_load_result_t r = load_relocatable_file(path, "kernelmods", PURR_MODULE_READ_CAP,
                                                  PURR_KERNELMOD_LOAD_MAX_PAGES, PURR_IMG_MODULE,
-                                                 &databuf, &exec_ptr, &entry_offset);
+                                                 &databuf, &exec_ptr, &entry_offset, NULL);
     if (r != PURR_LOAD_OK) {
         return -1;
     }
@@ -5346,7 +5339,7 @@ static int load_one_driver_file(const char *path, const purr_driver_t **out_driv
     uint32_t entry_offset;
     purr_load_result_t r = load_relocatable_file(path, "drivers", PURR_MODULE_READ_CAP,
                                                  PURR_KERNELMOD_LOAD_MAX_PAGES, PURR_IMG_MODULE,
-                                                 &databuf, &exec_ptr, &entry_offset);
+                                                 &databuf, &exec_ptr, &entry_offset, NULL);
     if (r != PURR_LOAD_OK) {
         return -1;
     }
@@ -5365,7 +5358,7 @@ static int load_one_driver_image(const char *label, const uint8_t *image, size_t
     void *exec_ptr;
     uint32_t entry_offset;
     purr_load_result_t r = load_relocatable_image(rb, len, label, "drivers", PURR_KERNELMOD_LOAD_MAX_PAGES, PURR_IMG_MODULE,
-                                                  &databuf, &exec_ptr, &entry_offset);
+                                                  &databuf, &exec_ptr, &entry_offset, NULL);
     if (r != PURR_LOAD_OK) {
         return -1;
     }

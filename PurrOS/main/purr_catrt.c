@@ -482,11 +482,11 @@ static int host_load(void *ctx, const char *name, purr_rt_app_t *out)
     purr_up_init(&d->up);
     if (s_plat->image) {
         void *dv = NULL, *cv = NULL;
-        size_t il = 0;
-        if (s_plat->image(handle, &dv, &cv, &il) == 0 && il != 0) {
-            purr_up_add(&d->up, dv, il, PURR_UP_R | PURR_UP_W);
-            if (cv != NULL && cv != dv) {
-                purr_up_add(&d->up, cv, il, PURR_UP_R | PURR_UP_W);
+        size_t dl = 0, cl = 0;
+        if (s_plat->image(handle, &dv, &dl, &cv, &cl) == 0 && dl != 0) {
+            purr_up_add(&d->up, dv, dl, PURR_UP_R | PURR_UP_W);
+            if (cv != NULL && cv != dv && cl != 0) {
+                purr_up_add(&d->up, cv, cl, PURR_UP_R);           /* the executable view is read-only: a write through it faults */
             }
         }
     }

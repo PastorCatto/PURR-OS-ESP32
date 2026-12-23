@@ -42,9 +42,10 @@ typedef struct {
     /* 1 if the file is there (whether or not it reads), 0 if not. Lets the runtime tell "first boot, no config yet" from "the config is there and did not read": the second must
      * never be answered by overwriting it with the default. NULL: the old behaviour (a failed read counts as missing). */
     int  (*file_exists)(const char *path);
-    /* The memory of a loaded app's image, as the data view and the code view (two aliases of the same pages), for the pointer rule (purr_userptr.h). NULL: no image ranges, so
-     * the app's pointers are checked against its stack only and a catcall that takes a buffer refuses an app's own globals: always set it. */
-    int  (*image)(void *handle, void **data, void **code, size_t *len);
+    /* The memory of a loaded app's image, as the data view (code and variables, read and write) and the code view (the mapped executable alias of the code pages, read only),
+     * for the pointer rule (purr_userptr.h). NULL: no image ranges, so the app's pointers are checked against its stack only and a catcall that takes a buffer refuses an
+     * app's own globals: always set it. */
+    int  (*image)(void *handle, void **data, size_t *data_len, void **code, size_t *code_len);
 } purr_catrt_platform_t;
 
 /* The pointer rule for catcalls (plan1.md D12): 1 when [p, p+len) is memory the calling app owns (its image, its task stack) with the access asked for; 1 also when the caller is

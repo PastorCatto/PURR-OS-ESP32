@@ -198,8 +198,83 @@ static void test_result_names(void)
     CHECK(strcmp(purr_module_layout_result_name(PURR_MOD_LAYOUT_BAD_ENTRY), "bad-entry") == 0);
 }
 
+/* a code blob of `size` bytes, ending in the trailer when trailer_bss >= 0 */
+static void make_code(uint8_t *code, uint32_t size, long long trailer_bss)
+{
+    memset(code, 0, size);
+    if (trailer_bss >= 0) {
+        uint32_t v = (uint32_t)trailer_bss;
+        memcpy(code + size - 8, "PBSS", 4);
+        memcpy(code + size - 4, &v, 4);
+    }
+}
+
+/* The Meshtastic app's numbers (2026-12-22): 53,484 bytes of code and 25,368 of variables. The loader rounded the code alone to one 64 KB page, so 13 KB of its
+ * variables lay past the block, on the next heap blocks (the "block_locate_free" assert). The memory it needs must be two pages. */
+static void test_bss_that_spills_into_a_second_page(void)
+{
+    static uint8_t code[53492];
+    make_code(code, sizeof(code), 25376);
+    purr_module_mem_t m;
+    CHECK_EQ(purr_module_memory(code, sizeof(code), NULL, 0, &m), 0);
+    CHECK_EQ(m.from_trailer, 1);
+    CHECK_EQ(m.code_size, 53484u);                                  /* the trailer is not copied: it would be the first variable's value */
+    CHECK(m.bss_size >= 25376u);
+    CHECK(m.code_size + m.bss_size > 65536u);
+    CHECK((m.code_size + m.bss_size + 65535u) / 65536u == 2);
+}
+
+static void test_trailer_claiming_too_much_is_refused(void)
+{
+    static uint8_t code[64];
+    make_code(code, sizeof(code), (long long)PURR_MODULE_BSS_MAX + 16);
+    purr_module_mem_t m;
+    CHECK_EQ(purr_module_memory(code, sizeof(code), NULL, 0, &m), -1);
+    make_code(code, sizeof(code), 0xFFFFFFF0ll);                     /* would overflow the page rounding */
+    CHECK_EQ(purr_module_memory(code, sizeof(code), NULL, 0, &m), -1);
+}
+
+static void test_old_module_without_trailer_is_estimated(void)
+{
+    static uint8_t code[256];
+    make_code(code, sizeof(code), -1);
+    uint32_t v1 = 0x40;                                              /* a pointer into the code */
+    uint32_t v2 = 256;                                               /* the first variable, right at the end of the code */
+    uint32_t v3 = 256 + 9000;                                        /* the last variable */
+    memcpy(code + 0, &v1, 4);
+    memcpy(code + 4, &v2, 4);
+    memcpy(code + 8, &v3, 4);
+    uint32_t offs[] = {0, 4, 8, 254};                                /* the last one runs past the end: ignored here (purr_relocate refuses it) */
+    purr_module_mem_t m;
+    CHECK_EQ(purr_module_memory(code, sizeof(code), offs, 4, &m), 0);
+    CHECK_EQ(m.from_trailer, 0);
+    CHECK_EQ(m.code_size, 256u);
+    CHECK_EQ(m.bss_size, 9000u + PURR_MODULE_BSS_OLD_CUSHION);
+
+    uint32_t only_first[] = {4};                                     /* one variable only: its address is exactly the end of the code */
+    CHECK_EQ(purr_module_memory(code, sizeof(code), only_first, 1, &m), 0);
+    CHECK_EQ(m.bss_size, (uint32_t)PURR_MODULE_BSS_OLD_CUSHION);
+
+    uint32_t only_code[] = {0};                                      /* no pointer past the end: no variables */
+    CHECK_EQ(purr_module_memory(code, sizeof(code), only_code, 1, &m), 0);
+    CHECK_EQ(m.bss_size, 0u);
+}
+
+static void test_short_blob_has_no_trailer(void)
+{
+    uint8_t code[4] = {'P', 'B', 'S', 'S'};
+    purr_module_mem_t m;
+    CHECK_EQ(purr_module_memory(code, sizeof(code), NULL, 0, &m), 0);
+    CHECK_EQ(m.from_trailer, 0);
+    CHECK_EQ(m.code_size, 4u);
+}
+
 int main(void)
 {
+    test_bss_that_spills_into_a_second_page();
+    test_trailer_claiming_too_much_is_refused();
+    test_old_module_without_trailer_is_estimated();
+    test_short_blob_has_no_trailer();
     test_basic_layout();
     test_no_relocations_at_all();
     test_too_short_for_fixed_header();

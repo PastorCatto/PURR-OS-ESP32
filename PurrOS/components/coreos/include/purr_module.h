@@ -65,6 +65,26 @@ void purr_module_read_code_relocs(const uint8_t *payload, const purr_module_layo
 
 const char *purr_module_layout_result_name(purr_module_layout_result_t r);
 
+/* ---- how much memory a loaded module takes
+ *
+ * The code blob is copied into memory. The module's variables (.bss) are not in the file: the linker put them right after the code, so the loader must make a block big enough
+ * for both and zero it, or the module writes over whatever follows it on the heap. purrstrap writes their size as the last 8 bytes of the blob ("PBSS" and the size); those
+ * bytes must not be copied, because the variables start where the code ends and the trailer would be the first one's value. A module built before the trailer existed gets an
+ * estimate: the highest address it points at (every address it holds is in the data relocation list, as an offset from the module's start) plus room for that last variable. */
+#define PURR_MODULE_BSS_MAX         (256u * 1024u)   /* more than this is a damaged or hostile file, not a module */
+#define PURR_MODULE_BSS_CUSHION     16u              /* on top of the trailer's size */
+#define PURR_MODULE_BSS_OLD_CUSHION 2048u            /* on top of the estimate for a module without a trailer */
+
+typedef struct {
+    uint32_t code_size;              /* bytes of the blob to copy (without the trailer) */
+    uint32_t bss_size;               /* zeroed bytes that must exist right after them */
+    int from_trailer;                /* 1: bss_size came from the trailer, 0: estimated */
+} purr_module_mem_t;
+
+/* code/code_size: the code blob as the file holds it. data_offsets/data_count: the data relocation offsets (purr_module_read_data_relocs()). 0, or -1 when the trailer or a
+ * pointer claims more than PURR_MODULE_BSS_MAX. */
+int purr_module_memory(const uint8_t *code, uint32_t code_size, const uint32_t *data_offsets, uint32_t data_count, purr_module_mem_t *out);
+
 #ifdef __cplusplus
 }
 #endif
