@@ -302,87 +302,37 @@ static void mock_thread_row(lv_obj_t *body, const char *name, const char *snip, 
     lv_obj_set_style_bg_opa(ln, LV_OPA_COVER, 0);
 }
 
+/* The real bubble painter (purr_theme_bubble_at), laid out the way paint_chat does it. */
 static void mock_bubble(lv_obj_t *body, const char *text, int mine, const char *when)
 {
-    lv_obj_t *row = lv_obj_create(body);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_ver(row, 3, 0);
-    lv_obj_t *av = lv_obj_create(row);
-    lv_obj_remove_style_all(av);
-    lv_obj_set_size(av, 26, 26);
-    lv_obj_set_style_radius(av, 13, 0);
-    lv_obj_set_style_bg_color(av, mine ? lv_color_hex(0x00AAAA) : lv_color_hex(0x1BA1E2), 0);
-    lv_obj_set_style_bg_opa(av, LV_OPA_COVER, 0);
-    lv_obj_t *avl = lv_label_create(av);
-    lv_label_set_text(avl, mine ? "C" : "M");
-    lv_obj_set_style_text_font(avl, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(avl, lv_color_white(), 0);
-    lv_obj_center(avl);
-    lv_obj_set_style_margin_right(av, mine ? 0 : 4, 0);
-    lv_obj_set_style_margin_left(av, mine ? 4 : 0, 0);
-    lv_obj_t *b = lv_obj_create(row);
-    lv_obj_remove_style_all(b);
-    lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_width(b, 200, 0);
-    lv_obj_set_style_radius(b, 6, 0);
-    lv_obj_set_style_pad_all(b, 7, 0);
-    lv_obj_set_style_pad_row(b, 2, 0);
-    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_bg_color(b, mine ? purr_theme_accent_color() : lv_color_hex(0x2E2E2E), 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_max_width(l, 184, 0);
-    lv_obj_set_width(l, LV_SIZE_CONTENT);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(l, lv_color_white(), 0);
-    lv_obj_t *w = lv_label_create(b);
-    lv_label_set_text(w, when);
-    lv_obj_set_style_text_font(w, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(w, lv_color_hex(mine ? 0xE0F2FA : 0x999999), 0);
-    if (mine) lv_obj_move_to_index(av, -1);
+    lv_obj_t *wrap = lv_obj_create(body);
+    lv_obj_remove_style_all(wrap);
+    lv_obj_set_size(wrap, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(wrap, mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    purr_theme_bubble_at(wrap, text, when, mine, 0x0099CC, (W - 20) * 76 / 100);
 }
 
-static void mock_compose(lv_obj_t *sheet_child)
+/* The real compose bar from purr_ui_appscreen.c (Holo branch), copied line for line. */
+static void mock_compose(lv_obj_t *s_body)
 {
-    lv_obj_t *sheet = lv_obj_get_parent(sheet_child);
-    lv_obj_t *bar = lv_obj_create(sheet);
+    lv_obj_t *div = lv_obj_create(s_body);
+    lv_obj_remove_style_all(div);
+    lv_obj_set_size(div, LV_PCT(100), 2);
+    lv_obj_set_style_bg_color(div, purr_theme_accent_color(), 0);
+    lv_obj_set_style_bg_opa(div, LV_OPA_COVER, 0);
+    lv_obj_t *bar = lv_obj_create(s_body);
     lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, W, 36);
-    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(0x1A1A1A), 0);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-    lv_obj_t *dv = lv_obj_create(bar);
-    lv_obj_remove_style_all(dv);
-    lv_obj_set_size(dv, W, 1);
-    lv_obj_align(dv, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_set_style_bg_color(dv, lv_color_hex(0x3A3A3A), 0);
-    lv_obj_set_style_bg_opa(dv, LV_OPA_COVER, 0);
-    lv_obj_t *f = lv_obj_create(bar);
-    lv_obj_remove_style_all(f);
-    lv_obj_set_size(f, 240, 26);
-    lv_obj_align(f, LV_ALIGN_LEFT_MID, 8, 0);
-    lv_obj_set_style_border_width(f, 1, 0);
-    lv_obj_set_style_border_color(f, purr_theme_accent_color(), 0);
-    lv_obj_t *h = lv_label_create(f);
-    lv_label_set_text(h, "Type message");
-    lv_obj_set_style_text_color(h, lv_color_hex(0x777777), 0);
-    lv_obj_align(h, LV_ALIGN_LEFT_MID, 6, 0);
-    lv_obj_t *b = lv_obj_create(bar);
-    lv_obj_remove_style_all(b);
-    lv_obj_set_size(b, 56, 26);
-    lv_obj_align(b, LV_ALIGN_RIGHT_MID, -8, 0);
-    lv_obj_set_style_bg_color(b, purr_theme_accent_color(), 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_t *bl = lv_label_create(b);
-    lv_label_set_text(bl, "Send");
-    lv_obj_set_style_text_color(bl, lv_color_white(), 0);
-    lv_obj_center(bl);
+    lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(bar, 6, 0);
+    lv_obj_set_style_pad_top(bar, 6, 0);
+    lv_obj_t *ta = purr_ui_input(bar, NULL, "Message", 0);
+    lv_obj_set_width(ta, 0);
+    lv_obj_set_flex_grow(ta, 1);
+    purr_ui_button(bar, "Send", NULL, NULL);
 }
 
 static void mock_apps(void)
@@ -468,7 +418,6 @@ static void mock_apps(void)
     mock_bubble(b, "Are you home for dinner?", 0, "20:41");
     mock_bubble(b, "Yes, back at seven", 1, "20:43");
     mock_bubble(b, "Good. I made the soup you like", 0, "20:44");
-    lv_obj_set_height(b, H - 34 - 36);
     mock_compose(b);
     run(300); snap("mock-msg-thread");
 }
