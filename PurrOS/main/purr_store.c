@@ -1850,6 +1850,38 @@ static int companion_set(int on)
     return 0;
 }
 
+/* A built-in app counts only while it is exactly what this firmware carries (purr_store_vouches), so after an OS update an account still holding an older
+ * firmware's copy would find the Store gone from its lists. Its receipt says it came from the firmware: put this firmware's copy in its place (a copy from a
+ * repository, or one put there by hand, is left alone). The package first, then the receipt: a cut between the two is seen again at the next sign-in. */
+static void refresh_carried(const char *root)
+{
+    int changed = 0;
+    for (int i = 0; i < purr_builtin_apps_count; i++) {
+        const purr_builtin_app_t *b = &purr_builtin_apps[i];
+        char folder[120], path[140], repo[20], idx8[IDX8 + 1], full[65], rc[160];
+        uint8_t sha[32];
+        snprintf(folder, sizeof(folder), "%s/%s", root, b->name);
+        if (parse_receipt(folder, repo, idx8, sha) != 0 || strcmp(repo, "builtin") != 0 || memcmp(sha, b->sha256, 32) == 0) {
+            continue;
+        }
+        hex_of(b->sha256, 32, full);
+        int n = snprintf(rc, sizeof(rc), "repo=builtin\nidx=00000000\nsha=%s\n", full);
+        snprintf(path, sizeof(path), "%s/package.cat", folder);
+        if (purr_fs_write(fs(), path, b->data, b->len) < 0) {
+            ESP_LOGW(TAG, "built-in %s: could not write this firmware's copy", b->name);
+            continue;
+        }
+        snprintf(path, sizeof(path), "%s/receipt", folder);
+        if (purr_fs_write(fs(), path, rc, (uint32_t)n) >= 0) {
+            ESP_LOGI(TAG, "built-in %s: now %s, the copy this firmware carries", b->name, b->version);
+            changed = 1;
+        }
+    }
+    if (changed) {
+        w10m_apps_changed_post();
+    }
+}
+
 static void seed_task(void *arg)
 {
     (void)arg;
@@ -1859,6 +1891,9 @@ static void seed_task(void *arg)
     snprintf(root, sizeof(root), "/home/%s/apps", u);
     int is_dir = 0;
     uint32_t sz = 0;
+    if (u[0] != '\0') {
+        refresh_carried(root);
+    }
     if (u[0] != '\0' && purr_fs_stat(fs(), marker, &is_dir, &sz) != 0) {
         char msg[80];
         int ok = 0;
