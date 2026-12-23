@@ -33,6 +33,7 @@ extern "C" {
  * is what makes it "official"; a fork of the hub has another key and is a community repository. A device knows a repository by its key, so there is exactly one. */
 #define PURR_REPO_OFFICIAL_URL "https://raw.githubusercontent.com/PastorCatto/PURR-OS-HUB/main/repos/official"
 #define PURR_REPO_MAX_APPS     32
+#define PURR_REPO_MAX_WITHDRAWN 16      /* entries with "removed": 1 that are remembered, to flag installed copies */
 #define PURR_REPO_NAME_LEN     32       /* app name, as in the app manager */
 #define PURR_REPO_VERSION_LEN  16
 #define PURR_REPO_TITLE_LEN    32
@@ -68,6 +69,7 @@ typedef struct {
     uint8_t target;                     /* PURR_REPO_TARGET_* */
     uint8_t needs_sd;                   /* cannot work without an SD card */
     uint8_t vouched;                    /* the index is signed by a trusted repository, which stands for the package (format 2, store kind) */
+    uint8_t removed;                    /* "removed": 1 (only while parsing: such an entry goes to the index's withdrawn list, never to apps[]) */
     char dest[PURR_REPO_DEST_LEN];      /* an asset or extra: its path under the destination folder */
     char min_os[12];                    /* the oldest OS it works on, "" for any */
     char perms[48];                     /* the permissions an app asks for, comma separated, for the Store to show */
@@ -106,6 +108,14 @@ int purr_repo_fits(const purr_repo_app_t *a, const purr_repo_device_t *dev, char
 #define PURR_REPO_TARGET_SD    1
 #define PURR_REPO_TARGET_ANY   2
 
+/* A version the repository has withdrawn ("removed": 1, Repositories/SPEC.md 3.2): never offered; an installed copy of it is flagged. */
+typedef struct {
+    char name[PURR_REPO_NAME_LEN];
+    char title[PURR_REPO_TITLE_LEN];
+    char version[PURR_REPO_VERSION_LEN];
+    uint8_t type;                       /* PURR_REPO_ITEM_* */
+} purr_repo_withdrawn_t;
+
 typedef struct {
     int format;
     purr_repo_kind_t kind;
@@ -114,6 +124,8 @@ typedef struct {
     purr_repo_app_t apps[PURR_REPO_MAX_APPS];
     int count;
     int dropped;                        /* entries that were malformed or broke the kind's policy */
+    purr_repo_withdrawn_t withdrawn[PURR_REPO_MAX_WITHDRAWN];
+    int nwithdrawn;
 } purr_repo_index_t;
 
 /* Parses an index.json. Returns 0 and fills *out, or -1 and says why in err. A malformed app entry is
@@ -123,6 +135,9 @@ int purr_repo_index_parse(const char *json, size_t len, purr_repo_index_t *out,
                           const purr_repo_kind_t *kind, char *err, size_t errcap);
 
 const purr_repo_app_t *purr_repo_index_find(const purr_repo_index_t *idx, const char *name);
+
+/* 1 if this repository has withdrawn that version of `name` (versions compare as numbers, so "1.0" is "1.0.0"). */
+int purr_repo_withdrawn(const purr_repo_index_t *idx, const char *name, const char *version);
 
 /* ---- the address policy -------------------------------------------------------------------------- */
 

@@ -515,7 +515,7 @@ static int sd_present_now(void)
     return purr_sd_present();
 }
 
-static void asset_version(const purr_repo_app_t *a, char *out, size_t cap)
+static void asset_version(const char *name, char *out, size_t cap)
 {
     char path[160];
     uint8_t v[24];
@@ -525,7 +525,7 @@ static void asset_version(const purr_repo_app_t *a, char *out, size_t cap)
     assets_root(ar, sizeof(ar));
     roots[0] = ar;
     for (int r = 0; r < 5; r++) {
-        snprintf(path, sizeof(path), "%s/%s/.version", roots[r], a->name);
+        snprintf(path, sizeof(path), "%s/%s/.version", roots[r], name);
         if (read_file(path, v, sizeof(v), NULL) > 0) {
             snprintf(out, cap, "%s", (const char *)v);
             return;
@@ -534,6 +534,65 @@ static void asset_version(const purr_repo_app_t *a, char *out, size_t cap)
 }
 
 static void device_profile(purr_repo_device_t *d);
+static int parse_receipt(const char *folder, char repo[20], char idx8[IDX8 + 1], uint8_t sha[32]);
+
+/* Whether the installed app `name` came from repository `repo_id`: its receipt says so. One without a receipt (developer mode, a sideload) counts as yes, to warn rather than not. */
+static int installed_from(const char *name, const char *repo_id)
+{
+    char folder[128], repo[20], idx8[IDX8 + 1];
+    uint8_t sha[32];
+    snprintf(folder, sizeof(folder), "/home/%.32s/apps/%.32s", user_name(), name);
+    if (parse_receipt(folder, repo, idx8, sha) != 0) {
+        return 1;
+    }
+    return strcmp(repo, repo_id) == 0 || strcmp(repo, "builtin") == 0;
+}
+
+/* The installed copy of an item is a version its repository withdrew: say so, and if nothing newer is offered the item's state says it too. */
+static void flag_withdrawn(purr_store_item_t *it)
+{
+    if (it->state == PURR_STORE_UPDATE) {
+        snprintf(it->desc, sizeof(it->desc), "Your %.15s was withdrawn by this repository. Update it now.", it->installed);
+    } else {
+        it->state = PURR_STORE_WITHDRAWN;
+        snprintf(it->desc, sizeof(it->desc), "Your %.15s was withdrawn by this repository. Remove it.", it->installed);
+    }
+}
+
+/* An installed app or asset whose only trace in this index is a withdrawal gets a row of its own, so it is not forgotten. */
+static void add_withdrawn_rows(const purr_repo_index_t *idx, const purr_repo_entry_t *e, const purr_app_registry_t *reg)
+{
+    for (int w = 0; w < idx->nwithdrawn && s_nitems < MAX_ITEMS; w++) {
+        const purr_repo_withdrawn_t *wd = &idx->withdrawn[w];
+        if (purr_repo_index_find(idx, wd->name) != NULL) {
+            continue;                                   /* the offered entry's row flags it */
+        }
+        char have[16] = "";
+        if (wd->type == PURR_REPO_ITEM_APP) {
+            const purr_app_entry_t *a = purr_appmgr_find(reg, wd->name);
+            if (a != NULL && installed_from(wd->name, e->id)) {
+                snprintf(have, sizeof(have), "%s", a->version);
+            }
+        } else {
+            asset_version(wd->name, have, sizeof(have));
+        }
+        if (have[0] == '\0' || purr_repo_version_cmp(have, wd->version) != 0) {
+            continue;                                   /* two entries that withdraw the same version would add two rows: an index's own mistake, harmless */
+        }
+        purr_store_item_t *it = &s_items[s_nitems++];
+        memset(it, 0, sizeof(*it));
+        snprintf(it->name, sizeof(it->name), "%s", wd->name);
+        snprintf(it->title, sizeof(it->title), "%s", wd->title);
+        snprintf(it->version, sizeof(it->version), "%s", wd->version);
+        snprintf(it->installed, sizeof(it->installed), "%s", have);
+        snprintf(it->repo, sizeof(it->repo), "%s", e->name);
+        snprintf(it->repo_id, sizeof(it->repo_id), "%s", e->id);
+        snprintf(it->tier, sizeof(it->tier), "%s", purr_repo_tier_name((purr_repo_tier_t)e->tier));
+        it->type = wd->type;
+        it->state = PURR_STORE_INSTALLED;
+        flag_withdrawn(it);
+    }
+}
 
 static void rebuild_items(void)
 {
@@ -598,16 +657,20 @@ static void rebuild_items(void)
                     snprintf(it->installed, sizeof(it->installed), "%s", have->version);
                 }
             } else {
-                asset_version(a, it->installed, sizeof(it->installed));
+                asset_version(a->name, it->installed, sizeof(it->installed));
             }
             if (it->installed[0]) {
                 it->state = purr_repo_version_cmp(a->version, it->installed) > 0 ? PURR_STORE_UPDATE : PURR_STORE_INSTALLED;
+                if (purr_repo_withdrawn(idx, a->name, it->installed) && (a->type != PURR_REPO_ITEM_APP || installed_from(a->name, e->id))) {
+                    flag_withdrawn(it);
+                }
                 s_nupdates += it->state == PURR_STORE_UPDATE;
             } else if (unfit[0]) {                   /* the requirements block: the reason goes in `perms`, which the struct already had room for */
                 it->state = PURR_STORE_UNFIT;
                 snprintf(it->perms, sizeof(it->perms), "%s", unfit);
             }
         }
+        add_withdrawn_rows(idx, e, &reg);
     }
     free(idx);
     free(buf);
@@ -992,9 +1055,19 @@ static int check_updates(void)
         return -1;
     }
     rebuild_items();
-    if (s_nupdates > 0) {
+    int withdrawn = 0;
+    for (int i = 0; i < s_nitems; i++) {
+        withdrawn += s_items[i].state == PURR_STORE_WITHDRAWN;
+    }
+    if (s_nupdates > 0 || withdrawn > 0) {
         char line[96];
-        snprintf(line, sizeof(line), "%d update%s ready in the Store", s_nupdates, s_nupdates == 1 ? "" : "s");
+        int n = 0;
+        if (s_nupdates > 0) {
+            n = snprintf(line, sizeof(line), "%d update%s ready in the Store", s_nupdates, s_nupdates == 1 ? "" : "s");
+        }
+        if (withdrawn > 0) {
+            snprintf(line + n, sizeof(line) - (size_t)n, "%s%d installed item%s withdrawn: see the Store", n ? "; " : "", withdrawn, withdrawn == 1 ? "" : "s");
+        }
         w10m_note_post("Store", line);
         setmsg("%s", line);
     } else {
@@ -1852,7 +1925,7 @@ int purr_store_cmd(purr_cli_t *cli, int argc, char **argv)
         for (int i = 0; i < s_nitems; i++) {
             const purr_store_item_t *it = &s_items[i];
             purr_cli_printf(cli, "%-16s %-8s %-10s %s%s%s  [%s %s]\n", it->name, it->version, it->tier, it->installed[0] ? "installed " : "", it->installed[0] ? it->installed : "",
-                            it->state == PURR_STORE_UPDATE ? "  UPDATE" : "", it->type == 0 ? "app" : it->type == 1 ? "asset" : it->type == 2 ? "extra" : it->type == 3 ? "theme" : "shell", it->repo);
+                            it->state == PURR_STORE_UPDATE ? "  UPDATE" : it->state == PURR_STORE_WITHDRAWN ? "  WITHDRAWN" : "", it->type == 0 ? "app" : it->type == 1 ? "asset" : it->type == 2 ? "extra" : it->type == 3 ? "theme" : "shell", it->repo);
         }
         if (s_nitems == 0) {
             purr_cli_printf(cli, "nothing offered yet: store refresh\n");

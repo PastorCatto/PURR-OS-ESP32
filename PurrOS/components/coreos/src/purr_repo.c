@@ -332,7 +332,7 @@ static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
             int r = 0;
             long long n = 0;
             if (strcmp(key, "name") == 0)         { r = jp_string(j, a->name, sizeof(a->name)); have_name = r >= 0; }
-            else if (strcmp(key, "title") == 0)   r = jp_string(j, a->title, sizeof(a->title));
+            else if (strcmp(key, "title") == 0) {  r = jp_string(j, a->title, sizeof(a->title)); if (r == -2) a->title[0] = '\0'; }
             else if (strcmp(key, "version") == 0) { r = jp_string(j, a->version, sizeof(a->version)); have_ver = r >= 0; }
             else if (strcmp(key, "desc") == 0)    r = jp_string(j, a->desc, sizeof(a->desc));
             else if (strcmp(key, "url") == 0)     { r = jp_string(j, a->url, sizeof(a->url)); have_url = r >= 0; }
@@ -429,6 +429,12 @@ static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
                 j->depth--;
             }
             else if (strcmp(key, "needs_sd") == 0) { if (jp_int(j, &n) != 0) return -1; a->needs_sd = n != 0; }
+            else if (strcmp(key, "removed") == 0) {        /* 1 or true: this version is withdrawn */
+                int c = jp_peek(j);
+                if (c == 't') { if (jp_lit(j, "true") != 0) return -1; a->removed = 1; }
+                else if (c == 'f') { if (jp_lit(j, "false") != 0) return -1; a->removed = 0; }
+                else { if (jp_int(j, &n) != 0) return -1; a->removed = n != 0; }
+            }
             else if (strcmp(key, "signed") == 0) {
                 int c = jp_peek(j);
                 if (c == 't') { if (jp_lit(j, "true") != 0) return -1; a->signed_claim = 1; }
@@ -462,6 +468,9 @@ static int parse_app(jp_t *j, purr_repo_app_t *a, int *valid)
     }
     if (ok && a->type == PURR_REPO_ITEM_APP && a->dest[0] != '\0') {
         ok = 0;
+    }
+    if (a->removed) {                                    /* a withdrawal needs only its name and version: a fault elsewhere in the entry must not undo it */
+        ok = have_name && have_ver && name_ok(a->name) && version_ok(a->version);
     }
     if (ok && a->title[0] == '\0') {
         snprintf(a->title, sizeof(a->title), "%s", a->name);
@@ -564,16 +573,28 @@ int purr_repo_index_parse(const char *json, size_t len, purr_repo_index_t *out,
                         purr_repo_app_t a;
                         int valid = 0;
                         if (parse_app(&j, &a, &valid) != 0) { set_err(err, errcap, "the index is malformed"); return -1; }
-                        if (valid && purr_repo_index_find(out, a.name) != NULL) {
-                            valid = 0;                    /* a repeated name: the first one stands */
-                        }
-                        if (valid && out->count >= PURR_REPO_MAX_APPS) {
-                            valid = 0;
-                        }
-                        if (valid) {
-                            out->apps[out->count++] = a;
+                        if (valid && a.removed) {         /* withdrawn: kept apart, so it never takes the place of the version that is offered */
+                            if (out->nwithdrawn < PURR_REPO_MAX_WITHDRAWN) {
+                                purr_repo_withdrawn_t *w = &out->withdrawn[out->nwithdrawn++];
+                                snprintf(w->name, sizeof(w->name), "%s", a.name);
+                                snprintf(w->title, sizeof(w->title), "%s", a.title);
+                                snprintf(w->version, sizeof(w->version), "%s", a.version);
+                                w->type = a.type;
+                            } else {
+                                out->dropped++;
+                            }
                         } else {
-                            out->dropped++;
+                            if (valid && purr_repo_index_find(out, a.name) != NULL) {
+                                valid = 0;                /* a repeated name: the first one stands */
+                            }
+                            if (valid && out->count >= PURR_REPO_MAX_APPS) {
+                                valid = 0;
+                            }
+                            if (valid) {
+                                out->apps[out->count++] = a;
+                            } else {
+                                out->dropped++;
+                            }
                         }
                         int c = jp_peek(&j);
                         if (c == ',') { j.p++; continue; }
@@ -599,6 +620,17 @@ int purr_repo_index_parse(const char *json, size_t len, purr_repo_index_t *out,
         set_err(err, errcap, "unsupported index format");
         return -1;
     }
+    {                                                    /* a version that is also listed as withdrawn is not offered, wherever the two entries sit */
+        int kept = 0;
+        for (int i = 0; i < out->count; i++) {
+            if (!purr_repo_withdrawn(out, out->apps[i].name, out->apps[i].version)) {
+                out->apps[kept++] = out->apps[i];
+            } else {
+                out->dropped++;
+            }
+        }
+        out->count = kept;
+    }
     if (kind != NULL) {
         /* An index may not claim to be more trusted than where it was fetched from asked for. */
         if ((!have_kind && *kind == PURR_REPO_STORE) || (have_kind && out->kind != *kind)) {
@@ -622,6 +654,16 @@ int purr_repo_index_parse(const char *json, size_t len, purr_repo_index_t *out,
             }
         }
         out->count = kept;
+    }
+    return 0;
+}
+
+int purr_repo_withdrawn(const purr_repo_index_t *idx, const char *name, const char *version)
+{
+    for (int i = 0; i < idx->nwithdrawn; i++) {
+        if (strcmp(idx->withdrawn[i].name, name) == 0 && purr_repo_version_cmp(idx->withdrawn[i].version, version) == 0) {
+            return 1;
+        }
     }
     return 0;
 }
