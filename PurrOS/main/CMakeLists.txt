@@ -107,9 +107,9 @@ if(DEFINED ENV{PURR_BOOT_ANIM} AND EXISTS "$ENV{PURR_BOOT_ANIM}")
     set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/recovery_screen.c" PROPERTIES COMPILE_DEFINITIONS "PKG_ANIM_HEADER=\"$ENV{PURR_BOOT_ANIM}\"")
 endif()
 # Signed files carried in this image for a device that has no way to fetch them yet, planted like the firmware's own drivers: the proximity link's driver (loaded after sign-in), the LoRa
-# radio's driver and the Meshtastic app (planted in /apps). Each is optional: with no file nothing is embedded and it comes from the driver index or the Store as usual. They are made by
+# radio's driver and the Meshtastic app (planted in /apps). Messages is never carried: it is its own app, installed like any other (owner). Each is optional: with no file nothing is embedded and it comes from the driver index or the Store as usual. They are made by
 # purrstrap modules build and signed with the developer key (docs: plan1.md, plan9.md); a newer one from the Store replaces the planted one.
-foreach(carried proximity lora-sx126x meshtastic messages)
+foreach(carried proximity lora-sx126x meshtastic)
     string(TOUPPER "${carried}" carried_up)
     string(REPLACE "-" "_" carried_up "${carried_up}")
     set(carried_file "${CMAKE_CURRENT_LIST_DIR}/../../out/link/${carried}.cat")
