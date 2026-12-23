@@ -52,6 +52,10 @@ KINDS = {"driver": pimg.MOD_DRIVER, "appmanager": pimg.MOD_APPMANAGER,
 # the same signing roles (developer among them) for PURR_IMG_APP as for modules.
 APP_KIND = "app"
 
+# What the kernel's loader will take, code and variables (.bss) together, in 64 KB pages (PurrOS/main/commands.c PURR_*_LOAD_MAX_PAGES).
+LOADER_PAGE = 65536
+LOADER_PAGES = {APP_KIND: 4}       # every other kind: 1
+
 # Far enough apart that a real relocated address can't be mistaken for an unrelated
 # small integer constant that happens to differ between builds for some other reason.
 BASE_A = 0x00000000
@@ -242,6 +246,25 @@ def build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, tag, base, entry
     return data, syms, func_addrs
 
 
+def loaded_size(code):
+    """(bytes of code and data, bytes of variables) a module takes in memory once loaded: the flat blob with its "PBSS" trailer (build_one())."""
+    if len(code) >= 8 and code[-8:-4] == b"PBSS":
+        return len(code) - 8, struct.unpack("<I", code[-4:])[0]
+    return len(code), 0
+
+
+def check_budget(ctx, kind, code):
+    """True when the loader will take a module of this size. It refuses a bigger one, so this stops it here, with the numbers."""
+    size, bss = loaded_size(code)
+    pages = LOADER_PAGES.get(kind, 1)
+    used = (size + bss + LOADER_PAGE - 1) // LOADER_PAGE
+    if size + bss > pages * LOADER_PAGE:
+        ctx.error(f"too big to load: {size} bytes of code and {bss} of variables need {used} pages of 64 KB; a {kind} gets {pages}")
+        return False
+    ctx.info(f"memory: {size} bytes of code, {bss} of variables ({used} of {pages} page(s))")
+    return True
+
+
 def find_relocations(ctx, code_a, code_b, delta, func_addrs):
     """Word-by-word diff between the two builds, split into (data_relocs, code_relocs), or
     None (ctx.error already called) if anything doesn't fit the "differs by exactly delta, or
@@ -338,6 +361,8 @@ def build(ctx, board, source, entry, kind, name, version, out, app_meta=None):
     if split is None:
         return 1
     data_relocs, code_relocs = split
+    if not check_budget(ctx, kind, code_a):
+        return 1
 
     payload = pack_payload(entry_offset, data_relocs, code_relocs, code_a)
     if kind == APP_KIND:

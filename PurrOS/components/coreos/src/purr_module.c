@@ -72,6 +72,50 @@ void purr_module_read_code_relocs(const uint8_t *payload, const purr_module_layo
     }
 }
 
+int purr_module_memory(const uint8_t *code, uint32_t code_size, const uint32_t *data_offsets, uint32_t data_count, purr_module_mem_t *out)
+{
+    out->code_size = code_size;
+    out->bss_size = 0;
+    out->from_trailer = 0;
+
+    if (code_size >= 8 && memcmp(code + code_size - 8, "PBSS", 4) == 0) {
+        uint32_t bss;
+        memcpy(&bss, code + code_size - 4, 4);
+        if (bss > PURR_MODULE_BSS_MAX) {
+            return -1;
+        }
+        out->code_size = code_size - 8;
+        out->bss_size = bss + PURR_MODULE_BSS_CUSHION;
+        out->from_trailer = 1;
+        return 0;
+    }
+
+    /* no trailer: the highest address the module points at, past its own end */
+    uint32_t top = 0;
+    int points_past = 0;
+    for (uint32_t i = 0; i < data_count; i++) {
+        uint32_t off = data_offsets[i];
+        if (off > code_size || code_size - off < 4u) {
+            continue;                                   /* the relocation step refuses it later */
+        }
+        uint32_t v;
+        memcpy(&v, code + off, 4);
+        if (v >= code_size) {
+            if (v - code_size > PURR_MODULE_BSS_MAX) {
+                return -1;
+            }
+            points_past = 1;
+            if (v - code_size > top) {
+                top = v - code_size;
+            }
+        }
+    }
+    if (points_past) {
+        out->bss_size = top + PURR_MODULE_BSS_OLD_CUSHION;
+    }
+    return 0;
+}
+
 const char *purr_module_layout_result_name(purr_module_layout_result_t r)
 {
     switch (r) {

@@ -1,5 +1,7 @@
 #include "purr_lvgl.h"
 
+#include "purr_jpeg_info.h"
+
 #include "sdkconfig.h"
 
 #include <string.h>
@@ -489,6 +491,9 @@ esp_err_t purr_lvgl_init(void)
 
     lv_init();
     lv_tick_set_cb(tick_get_cb);
+    if (purr_jpeg_info_install() != 0) {           /* before anything draws: see purr_jpeg_info.c */
+        ESP_LOGE(TAG, "LVGL's JPEG decoder was not found: its 4 KB stack frame is still in the way");
+    }
 
     s_lv_display = lv_display_create(info.width, info.height);
     lv_display_set_color_format(s_lv_display, LV_COLOR_FORMAT_RGB565);
