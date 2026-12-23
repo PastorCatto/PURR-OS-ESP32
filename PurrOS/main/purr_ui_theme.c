@@ -885,11 +885,21 @@ int purr_theme_set_link_color(int i, uint32_t rgb)
 /* A message bubble: see purr_ui_theme.h. The iPod look draws the glossy rounded one with a tail; every other look a flat rounded one. */
 lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32_t rgb, int max_w)
 {
+    return purr_theme_bubble_at(parent, text, NULL, mine, rgb, max_w);
+}
+
+/* The same bubble with the time inside it, small, at the bottom right (AOSP Messaging puts the date line in the message block). Only the Holo look shows it; the others ignore it. */
+lv_obj_t *purr_theme_bubble_at(lv_obj_t *parent, const char *text, const char *when, int mine, uint32_t rgb, int max_w)
+{
     int ipod = purr_theme_look() == PURR_LOOK_IPOD;
     const lv_font_t *font = IPOD_F_BODY;
-    lv_point_t sz;
+    lv_point_t sz, tsz = {0, 0};
     lv_text_get_size(&sz, text, font, 0, 0, max_w > 40 ? max_w - 20 : 20, LV_TEXT_FLAG_NONE);
-    int bw = sz.x + 20, bh = sz.y + 12;
+    int tm = purr_theme_holo() && when != NULL && when[0] != '\0';
+    if (tm) {
+        lv_text_get_size(&tsz, when, &lv_font_montserrat_12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    }
+    int bw = (tsz.x > sz.x ? tsz.x : sz.x) + 20, bh = sz.y + 12 + (tm ? 14 : 0);
     lv_color_t c = lv_color_hex(rgb);
     lv_color_t top = mine ? lv_color_mix(lv_color_white(), c, 110) : lv_color_hex(0xFFFFFF);
     int holo = purr_theme_holo();                        /* 4.4: flat, square-ish, no outline; light blue for what I sent, dark grey for what I received (approximated, not copied from a 9-patch) */
@@ -932,6 +942,14 @@ lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, (mine || holo) ? lv_color_white() : lv_color_hex(0x1A1A1A), 0);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 9, 5);
+    if (tm) {
+        lv_obj_t *tl = lv_label_create(body);
+        lv_label_set_text(tl, when);
+        lv_obj_set_style_text_font(tl, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(tl, lv_color_white(), 0);
+        lv_obj_set_style_text_opa(tl, LV_OPA_70, 0);
+        lv_obj_align(tl, LV_ALIGN_BOTTOM_RIGHT, -9, -3);
+    }
     if (ipod) {                                          /* the gloss: a lighter band over the top half */
         lv_obj_t *g = lv_obj_create(body);
         lv_obj_remove_style_all(g);

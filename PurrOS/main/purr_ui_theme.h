@@ -140,6 +140,8 @@ int purr_theme_set_link_color(int i, uint32_t rgb);
 /* A message bubble (a role: each look draws it its own way; the iPod look is the glossy rounded one with a tail). `rgb` is the colour of a sent bubble (the link's); a received one is
  * light grey. The text is wrapped at max_w pixels, the bubble is as small as it can be; the caller places it. UI service task only. */
 lv_obj_t *purr_theme_bubble(lv_obj_t *parent, const char *text, int mine, uint32_t rgb, int max_w);
+/* The same with the time inside the bubble (Holo look only; NULL or empty for none). */
+lv_obj_t *purr_theme_bubble_at(lv_obj_t *parent, const char *text, const char *when, int mine, uint32_t rgb, int max_w);
 
 #ifdef __cplusplus
 }

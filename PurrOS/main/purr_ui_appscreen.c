@@ -306,7 +306,7 @@ static void paint_chat(const purr_uid_screen_t *s)
         purr_uid_expand(s->row_value, field, &c, when, sizeof(when));
         line_get(s_rec[i], '\n', "state", state, sizeof(state));
         int out = mine[0] == '1';
-        if (when[0] != '\0' && strcmp(when, prev_when) != 0) {
+        if (!purr_theme_holo() && when[0] != '\0' && strcmp(when, prev_when) != 0) {   /* Holo puts the time inside the bubble instead */
             lv_obj_t *t = purr_ui_dim(s_body, when);
             lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_set_width(t, LV_PCT(100));
@@ -318,7 +318,7 @@ static void paint_chat(const purr_uid_screen_t *s)
         lv_obj_clear_flag(wrap, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(wrap, out ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        purr_theme_bubble(wrap, text, out, purr_theme_link_color(link), w * 76 / 100);
+        purr_theme_bubble_at(wrap, text, when, out, purr_theme_link_color(link), w * 76 / 100);
         if (i == last_mine && state[0] != '\0') {
             lv_obj_t *t = purr_ui_dim(s_body, state);
             lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
@@ -541,6 +541,28 @@ static void show_screen(void)
         return;
     }
     if (s.kind == PURR_UID_COMPOSE) {
+        if (purr_theme_holo()) {                          /* 4.4 Messaging's compose panel: a divider, the text box and Send side by side (Back cancels) */
+            lv_obj_t *div = lv_obj_create(s_body);
+            lv_obj_remove_style_all(div);
+            lv_obj_set_size(div, LV_PCT(100), 2);
+            lv_obj_set_style_bg_color(div, purr_theme_accent_color(), 0);
+            lv_obj_set_style_bg_opa(div, LV_OPA_COVER, 0);
+            lv_obj_t *bar = lv_obj_create(s_body);
+            lv_obj_remove_style_all(bar);
+            lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
+            lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(bar, 6, 0);
+            lv_obj_set_style_pad_top(bar, 6, 0);
+            s_ta = purr_ui_input(bar, s_group, s.hint != NULL ? s.hint : "", 0);
+            lv_obj_set_width(s_ta, 0);
+            lv_obj_set_flex_grow(s_ta, 1);
+            lv_obj_add_event_cb(s_ta, send_clicked, LV_EVENT_READY, NULL);
+            lv_group_focus_obj(s_ta);
+            purr_ui_button(bar, "Send", send_clicked, NULL);
+            return;
+        }
         purr_ui_space(s_body, 8);
         s_ta = purr_ui_input(s_body, s_group, s.hint != NULL ? s.hint : "", 0);
         lv_obj_add_event_cb(s_ta, send_clicked, LV_EVENT_READY, NULL);
