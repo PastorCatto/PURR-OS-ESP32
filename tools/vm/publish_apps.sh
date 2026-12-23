@@ -4,6 +4,8 @@
 #
 #   PURRSTRAP_KEY_PASSWORD=... tools/vm/publish_apps.sh [app ...]      (default: notes beacon)
 #
+# Apps named in SYSTEM_APPS are also listed in modules.manifest (app-<name>.cat), so a fresh install gets them.
+#
 # Then:  python3 purrstrap/purrstrap.py dev serve --dir rel/devrepo --port 47801 --name "Claude's Mac"
 set -e
 ROOT=${0:A:h:h:h}
@@ -13,6 +15,7 @@ REPO=$ROOT/rel/devrepo
 APPS=$ROOT/out/apps
 mkdir -p $REPO $APPS
 ps() { python3 purrstrap/purrstrap.py "$@"; }
+SYSTEM_APPS=(messages)
 names=("$@"); (( $#names )) || names=(notes beacon)
 for a in $names; do
   v=$(grep -m1 '^version' Apps/$a/manifest.toml | cut -d'"' -f2)
@@ -25,4 +28,9 @@ for a in $names; do
   ps modules build --board any --source $src --entry ${a}_entry --kind app --name $a --version $v --out $APPS/$a.cat | tail -1
   ps keys sign --key signing_keys/new/developer.key --image $APPS/$a.cat --key-id 4 >/dev/null
   ps dev publish --file $APPS/$a.cat --dir $REPO --title "${(C)a}" --desc "$t" --manifest Apps/$a/manifest.toml | tail -1
+  if (( ${SYSTEM_APPS[(Ie)$a]} )); then
+    mkdir -p $REPO/recovery
+    cp $APPS/$a.cat $REPO/recovery/app-$a.cat
+    ps dev recovery --dir $REPO | tail -1
+  fi
 done

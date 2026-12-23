@@ -5686,6 +5686,41 @@ static void install_carried_app(const char *name, const uint8_t *data, uint32_t 
 }
 #endif
 
+/* An app the release installed for the whole device (/apps/<name>/package.cat, netinstall's type=app entries): copy it into the signed-in user's own apps, the folder
+ * the launcher lists, by the same install any app takes. A different version replaces the user's copy (the app's data folder stays). Nothing happens with no user
+ * signed in (the next start does it) or on a build with no colour screen. */
+void purr_system_app_sync(const char *name)
+{
+#if CONFIG_PURR_BOARD_COLOR_LCD
+    const purr_user_t *u = purr_login_current();
+    if (u == NULL || u->name[0] == '\0') {
+        return;
+    }
+    char path[96], src[64], msg[96];
+    snprintf(path, sizeof(path), "/home/%s/apps/%s/package.cat", u->name, name);
+    snprintf(src, sizeof(src), "/apps/%s/package.cat", name);
+    int isdir = 0;
+    uint32_t sz = 0;
+    if (purr_fs_stat(&s_fs, src, &isdir, &sz) != 0 || isdir || sz == 0 || sz > 256 * 1024) {
+        return;
+    }
+    uint8_t *buf = heap_caps_malloc(sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buf == NULL) {
+        return;
+    }
+    if (fs_read_head(src, buf, sz) == sz && !fs_file_is(path, buf, sz)) {
+        if (purr_fs_stat(&s_fs, path, &isdir, &sz) == 0) {
+            purr_apps_remove(name);
+        }
+        int r = purr_apps_install(src, msg, sizeof(msg));
+        ESP_LOGI("apps", "release app %s: %s (%s)", name, r == 0 ? "installed" : "not installed", msg);
+    }
+    free(buf);
+#else
+    (void)name;
+#endif
+}
+
 #if !CONFIG_PURR_BOARD_COLOR_LCD
 /* Bench aid for the Heltec (no PSRAM, heap damage hunted on 2026-11-26): says in the log whether the heap is still whole at this step. */
 void purr_heap_step(const char *where)
@@ -5721,6 +5756,7 @@ static void late_drivers_task(void *arg)
 #if defined(PURR_EMBED_MESSAGES) && CONFIG_PURR_BOARD_COLOR_LCD          /* Messages is a screen app: a node with no colour screen does not take it */
     install_carried_app("messages", _binary_messages_cat_start, (uint32_t)(_binary_messages_cat_end - _binary_messages_cat_start));
 #endif
+    purr_system_app_sync("messages");                   /* from the release, when it is not carried in the image */
     HEAP_STEP("after the carried apps");
     if (xTaskCreate(settle_task, "drv-settle", 4096, NULL, 3, NULL) != pdPASS) {
         purr_fs_remove(&s_fs, DRIVER_SETTLE_FILE);

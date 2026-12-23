@@ -366,6 +366,8 @@ def build_recovery_manifests(repo):
                  "sha256": sha, "version": f["version"] or "0.0.0",
                  "chip": CHIPS.get(f["chip_id"], "any"), "payload_size": f["payload_size"],
                  "payload_sha256": f["payload_sha256"].hex()}
+        if entry["component"] == "app":                                    # app-<name>.cat: an app the device installs with the release (netinstall type=app)
+            entry.update(component=m.group(2), board="any", type="app")
         (comps if entry["component"] in RECOVERY_COMPONENTS else mods).append(entry)
     for fn in sorted(os.listdir(rdir)):
         m = DRIVERS_FILE_RE.match(fn)
@@ -409,7 +411,7 @@ def build_recovery_manifests(repo):
     _atomic_write(os.path.join(rdir, "recovery.manifest"), "\n".join(lines).encode("utf-8"))
     lines = ["release=dev-%s" % time.strftime("%Y%m%d%H%M%S"), "released=%s" % stamp] + _withdrawn_lines(rdir) + [""]
     for e in mods:
-        lines += ["component=%s" % e["component"], "type=module", "version=%s" % e["version"], "chip=%s" % e["chip"],
+        lines += ["component=%s" % e["component"], "type=%s" % e.get("type", "module"), "version=%s" % e["version"], "chip=%s" % e["chip"],
                   "board=%s" % e["board"], "file=%s" % e["file"], "size=%d" % e["size"], "sha256=%s" % e["sha256"],
                   "key=developer", "min_coreos=0.2.0"]
         if _is_withdrawn(tokens, e["component"], e["version"]):

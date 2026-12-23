@@ -27,6 +27,8 @@ void purr_apps_setup(purr_cli_t *cli);
  * a prompt: what the Settings app calls. 0 on success; msg says what happened. Worker task only, one at
  * a time (they share the app scratch buffer). */
 int purr_apps_install(const char *file_or_url, char *msg, size_t cap);
+/* Copies /apps/<name>/package.cat (installed by the release) into the signed-in user's apps when it differs. */
+void purr_system_app_sync(const char *name);
 int purr_apps_remove(const char *name);
 
 /* Security settings without a prompt, for the Settings app and the `settings` command. Each needs an

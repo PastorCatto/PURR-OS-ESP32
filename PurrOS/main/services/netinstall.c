@@ -751,7 +751,13 @@ static int purr_net_install_modules(purr_cli_t *cli)
         const purr_manifest_entry_t *e = &idx.entries[i];
         int is_module = strcmp(e->type, "module") == 0;
         int is_kernelmod = strcmp(e->type, "kernelmod") == 0;
-        if (!is_module && !is_kernelmod) {
+        int is_app = strcmp(e->type, "app") == 0;               /* an app package of the release: /apps/<name>/package.cat, never a kernel module */
+        if (is_app && (e->component[0] == '\0' || strspn(e->component, "abcdefghijklmnopqrstuvwxyz0123456789_") != strlen(e->component))) {
+            purr_cli_puts(cli, "an app entry with a bad name is left out\n");
+            failed++;
+            continue;
+        }
+        if (!is_module && !is_kernelmod && !is_app) {
             continue;                                   /* not a module-index-shaped entry */
         }
         if ((strcmp(e->chip, "any") != 0 && strcmp(e->chip, CONFIG_IDF_TARGET) != 0) ||
@@ -783,9 +789,9 @@ static int purr_net_install_modules(purr_cli_t *cli)
         install_mem_ctx_t rdctx = {data, data_len};
         purr_image_header_t hdr;
         purr_verify_result_t vr = purr_image_verify(&env, install_mem_read, &rdctx, (uint32_t)data_len, &hdr);
-        if (hdr.magic != PURR_IMAGE_MAGIC || hdr.image_type != PURR_IMG_MODULE) {
+        if (hdr.magic != PURR_IMAGE_MAGIC || hdr.image_type != (is_app ? PURR_IMG_APP : PURR_IMG_MODULE)) {
             free(data);
-            purr_cli_printf(cli, "%s: not a module image\n", e->component);
+            purr_cli_printf(cli, "%s: not %s image\n", e->component, is_app ? "an app" : "a module");
             failed++;
             continue;
         }
@@ -797,8 +803,15 @@ static int purr_net_install_modules(purr_cli_t *cli)
         }
 
         char path[64];
-        snprintf(path, sizeof(path), "%s/%s.cat", is_module ? PURR_MODULES_DIR : PURR_KERNELMODS_DIR,
-                e->component);
+        if (is_app) {
+            purr_fs_mkdir(&s_fs, "/apps");                      /* ignored if they exist */
+            snprintf(path, sizeof(path), "/apps/%s", e->component);
+            purr_fs_mkdir(&s_fs, path);
+            snprintf(path, sizeof(path), "/apps/%s/package.cat", e->component);
+        } else {
+            snprintf(path, sizeof(path), "%s/%s.cat", is_module ? PURR_MODULES_DIR : PURR_KERNELMODS_DIR,
+                    e->component);
+        }
         if (purr_fs_write(&s_fs, path, data, data_len) != 0) {
             free(data);
             purr_cli_printf(cli, "%s: could not write %s\n", e->component, path);
@@ -808,6 +821,11 @@ static int purr_net_install_modules(purr_cli_t *cli)
         free(data);
         purr_cli_printf(cli, "%s %s installed to %s\n", e->component, hdr.version, path);
         installed++;
+#if CONFIG_PURR_PROFILE_FULL
+        if (is_app) {                                       /* KittenOS only writes it; the full system copies it into the user's apps */
+            purr_system_app_sync(e->component);
+        }
+#endif
     }
 
     purr_cli_printf(cli, "modules: %d installed, %d skipped (chip/board), %d failed\n",
