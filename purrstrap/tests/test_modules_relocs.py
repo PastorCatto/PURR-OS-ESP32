@@ -43,6 +43,32 @@ class FindToolTests(unittest.TestCase):
             self.assertEqual(modules.find_tool("xtensa-esp32s3-elf", "gcc"), r"C:\t\bin\xtensa-esp32s3-elf-gcc.exe")
 
 
+class MemoryBudgetTests(unittest.TestCase):
+    """The loader gives a module its code and its variables together, in 64 KB pages; the build stops one that will not load."""
+
+    def blob(self, code, bss):
+        return b"\0" * code + b"PBSS" + bss.to_bytes(4, "little")
+
+    def test_the_trailer_is_not_code(self):
+        self.assertEqual(modules.loaded_size(self.blob(100, 48)), (100, 48))
+        self.assertEqual(modules.loaded_size(b"\0" * 12), (12, 0))
+
+    def test_an_app_may_spill_into_more_pages(self):
+        ctx, out = make_ctx()
+        self.assertTrue(modules.check_budget(ctx, "app", self.blob(53484, 25376)))          # Meshtastic, 2026-12-22: two pages
+        self.assertIn("2 of 4 page(s)", out.getvalue())
+
+    def test_a_driver_gets_one_page(self):
+        ctx, out = make_ctx()
+        self.assertFalse(modules.check_budget(ctx, "driver", self.blob(53484, 25376)))
+        self.assertIn("too big to load", out.getvalue())
+
+    def test_an_app_over_its_pages_is_refused(self):
+        ctx, out = make_ctx()
+        self.assertFalse(modules.check_budget(ctx, "app", self.blob(4 * 65536 - 16, 32)))
+        self.assertIn("need 5 pages", out.getvalue())
+
+
 class CodeAddressTests(unittest.TestCase):
     def test_every_byte_of_a_function_counts_as_code(self):
         code = modules._function_addresses(READELF)
