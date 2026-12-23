@@ -2,7 +2,7 @@
   "channel": "beta",
   "version": "1.3.0",
   "board": "tdeck_plus",
-  "git": "2a7d607d-dirty",
+  "git": "19de248a-dirty",
   "components": [
     "bootloader",
     "kernel",
@@ -11,5 +11,5 @@
     "bootpkg",
     "drivers"
   ],
-  "built": "2026-12-22T05:56:04Z"
+  "built": "2026-12-23T15:08:37Z"
 }
