@@ -13,7 +13,7 @@
 - Broken Kitty asks **Which version?** after the network is up: each channel with its version, the legacy releases (`OTA/channels/legacy.list`, today 1.1), and a dev server when one was picked. An older version needs a confirmation (Cancel is the default); below the system's floor it needs developer mode first, and a hardened device refuses.
 - The system modules are rebuilt from source, signed with the developer key, and carried from one generated file (`tools/release/system_modules.py`, `PurrOS/main/system_modules.inc`). A built-in module now replaces an older copy, or one signed with a retired key.
 
-- Meshtastic 0.2.6 starts in **Listen only**: nothing is sent until you turn it off in its Settings.
+- Meshtastic 0.2.7 starts in **Listen only**: nothing is sent until you turn it off in its Settings.
 
 ## Fixed and added overnight (2026-12-22/23; host-tested and compiled unless said, not run on a device)
 - **Updates from Settings finish by themselves again:** when the system asks for a reinstall, Broken Kitty restores at once instead of waiting at its menu.

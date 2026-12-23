@@ -334,6 +334,17 @@ def manifest_perms(ctx, manifest_path, name):
         return False, None
 
 
+def _manifest_app_meta(ctx, path):
+    """The launcher icon a manifest's [display] asks for, made as `apps build` makes it (scripts/apps.py, _app_meta): None when it asks for none, 1 after an error."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("purrstrap_modules_dep_apps", os.path.join(os.path.dirname(os.path.abspath(__file__)), "apps.py"))
+    apps = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(apps)
+    with open(path, "rb") as fh:
+        meta = tomllib.load(fh)
+    return apps._app_meta(ctx, os.path.dirname(path), meta, path)
+
+
 def build(ctx, board, source, entry, kind, name, version, out, app_meta=None, perms=None, manifest=""):
     if board not in BOARDS:
         ctx.error(f"unknown board {board}")
@@ -371,6 +382,10 @@ def build(ctx, board, source, entry, kind, name, version, out, app_meta=None, pe
                 ok, decl = manifest_perms(ctx, path, name)
                 if not ok:
                     return 1
+                if app_meta is None:                       # the launcher's icon comes from the same manifest (`apps build` passes it in)
+                    app_meta = _manifest_app_meta(ctx, path)
+                    if app_meta == 1:
+                        return 1
             elif manifest:
                 ctx.error(f"{manifest}: no such file")
                 return 1
