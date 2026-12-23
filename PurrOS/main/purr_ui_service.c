@@ -195,6 +195,9 @@ static void *pause_cb(void *arg)
         lv_obj_invalidate(lv_layer_sys());
     }
     s_paused = on;
+    if (on) {
+        purr_lvgl_flush_wait();                         /* what takes the panel now must not be drawn over by a frame still on its way out */
+    }
     return NULL;
 }
 
@@ -205,6 +208,7 @@ static void *repaint_cb(void *arg)
     lv_obj_invalidate(lv_layer_top());
     lv_obj_invalidate(lv_layer_sys());
     lv_refr_now(NULL);                                  /* draw it now, not on the next timer pass: the caller lights the backlight next */
+    purr_lvgl_flush_wait();                             /* and it has reached the panel */
     return NULL;
 }
 
@@ -237,7 +241,14 @@ static void service_task(void *arg)
             int64_t now_us = esp_timer_get_time();
             if (now_us - s_hwm_log_us > 30000000) {         /* the least stack this task has ever had left, every 30 seconds (1.0.28: about 5.6 KB of the 12 KB had been used at the deepest, so this is not what overwrote the input device, plan7.md) */
                 s_hwm_log_us = now_us;
-                ESP_LOGI(TAG, "stack: at least %u bytes have never been used", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+                purr_lvgl_perf_t p;
+                purr_lvgl_perf_take(&p);
+                ESP_LOGI(TAG, "stack: at least %u bytes have never been used (the sender's: %u)", (unsigned)uxTaskGetStackHighWaterMark(NULL),
+                         (unsigned)p.sender_stack_free);
+                if (p.frames >= 30) {                   /* something moved (a scroll, an animation): say what a frame cost */
+                    ESP_LOGI(TAG, "%u frames in 30 s: %u ms each on the UI task (%u of them waiting for the panel), %u ms to send", (unsigned)p.frames,
+                             (unsigned)(p.draw_us / p.frames / 1000), (unsigned)(p.wait_us / p.frames / 1000), (unsigned)(p.send_us / p.frames / 1000));
+                }
             }
         }
         uint32_t next_ms = s_paused ? LVGL_TICK_PERIOD_MS : lv_timer_handler();

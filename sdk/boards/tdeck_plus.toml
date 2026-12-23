@@ -286,9 +286,12 @@ table = "tdeck_plus.csv"       # a file in PurrOS/partitions/ (named shared layo
 
 [ui]
 default_mode = "android"       # the shell planted in /ui/mode.conf on first boot
-shell = "ipod"                 # the shell compiled in as the official one: ipod, type, wheel or none
+shell = "holo"                 # the shell compiled in as the official one: holo, ipod, type, wheel or none (plan1.md D20)
 fonts = [12, 16, 20, 28, 40]   # the Montserrat sizes LVGL is built with
 lvgl_clib_malloc = true        # LVGL takes its memory from the system heap
 
 [capabilities]
 list = ["color_lcd", "touch", "keyboard", "trackball", "lora", "gnss", "sd", "battery_gauge"]
+
+[sdkconfig]
+extra = ["CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y"]    # 240 MHz while drawing; idles at 80 MHz (plan2.md)

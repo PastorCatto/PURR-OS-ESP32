@@ -16,3 +16,12 @@ project(purros)
 if(TARGET mbedcrypto)
     target_compile_options(mbedcrypto PRIVATE -Os)
 endif()
+
+# A scrolled screen's time goes into LVGL's software drawing (blending, text, pictures): in the full OS of a colour-screen board those files are compiled for
+# speed, the rest of the firmware stays small (plan2.md A2). The recovery images have no room to spare and do not scroll much.
+if(CONFIG_PURR_PROFILE_FULL AND CONFIG_PURR_BOARD_COLOR_LCD)
+    idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
+    idf_component_get_property(lvgl_dir lvgl__lvgl COMPONENT_DIR)
+    file(GLOB lvgl_speed_srcs "${lvgl_dir}/src/draw/sw/*.c" "${lvgl_dir}/src/draw/sw/blend/*.c")
+    set_source_files_properties(${lvgl_speed_srcs} TARGET_DIRECTORY ${lvgl_lib} PROPERTIES COMPILE_OPTIONS "-O2")
+endif()

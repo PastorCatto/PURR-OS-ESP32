@@ -2,10 +2,13 @@
 
 #include "sdkconfig.h"
 
+#include <string.h>
+
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
 
@@ -50,37 +53,137 @@ static uint32_t tick_get_cb(void)
 static uint8_t *s_rot_buf;
 static size_t s_rot_buf_bytes;
 
-static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+/* How drawing and sending went since the last purr_lvgl_perf_take() (plan2.md A1). Added up without a lock: a lost sample only changes a log line. */
+static purr_lvgl_perf_t s_perf;
+static int64_t s_refr_start_us;
+
+typedef struct {
+    lv_area_t area;                     /* where it goes, in the panel's own orientation */
+    const uint8_t *px;                  /* as LVGL drew it */
+    int32_t src_w, src_h;               /* the size it was drawn at (before turning) */
+    lv_display_rotation_t rot;          /* 0 when nothing has to be turned */
+    lv_color_format_t cf;
+} flush_job_t;
+
+/* Turns (if it must), sends one area to the panel and hands the same rectangle to a connected remote display. */
+static void send_area(const flush_job_t *j)
 {
-    lv_display_rotation_t rot = lv_display_get_rotation(disp);
-    lv_area_t turned;
-    if (rot != LV_DISPLAY_ROTATION_0 && s_rot_buf != NULL) {
-        lv_color_format_t cf = lv_display_get_color_format(disp);
-        turned = *area;
-        lv_display_rotate_area(disp, &turned);
-        int32_t src_w = lv_area_get_width(area);
-        int32_t src_h = lv_area_get_height(area);
-        uint32_t src_stride = lv_draw_buf_width_to_stride(src_w, cf);
-        uint32_t dst_stride = lv_draw_buf_width_to_stride(lv_area_get_width(&turned), cf);
-        if ((size_t)dst_stride * lv_area_get_height(&turned) <= s_rot_buf_bytes) {
-            lv_draw_sw_rotate(px_map, s_rot_buf, src_w, src_h, src_stride, dst_stride, rot, cf);
-            area = &turned;
-            px_map = s_rot_buf;
-        }
+    const uint8_t *px = j->px;
+    int w = lv_area_get_width(&j->area);
+    int h = lv_area_get_height(&j->area);
+    if (j->rot != LV_DISPLAY_ROTATION_0) {
+        lv_draw_sw_rotate(px, s_rot_buf, j->src_w, j->src_h, lv_draw_buf_width_to_stride(j->src_w, j->cf), lv_draw_buf_width_to_stride(w, j->cf), j->rot, j->cf);
+        px = s_rot_buf;
     }
-    int w = area->x2 - area->x1 + 1;
-    int h = area->y2 - area->y1 + 1;
     /* LVGL's RGB565 (LV_COLOR_FORMAT_RGB565, 16-bit colour depth) is laid out exactly like this
      * project's own host-endian RGB565 (purr_display.h's own convention): no conversion needed. */
-    int e = s_display->blit(area->x1, area->y1, w, h, (const uint16_t *)px_map);
+    int64_t t0 = esp_timer_get_time();
+    int e = s_display->blit(j->area.x1, j->area.y1, w, h, (const uint16_t *)px);
+    s_perf.send_us += (uint32_t)(esp_timer_get_time() - t0);
     if (e != 0) {
         /* This callback used to ignore blit()'s result, so a failing flush left no trace at all
          * (found chasing a white screen, 2026-10-25 -- which turned out to be elsewhere, but the
-         * silence cost a lot of time). Still ends in flush_ready so LVGL does not stall. */
-        ESP_LOGW(TAG, "flush (%d,%d %dx%d): blit failed (%d)", (int)area->x1, (int)area->y1, w, h, e);
+         * silence cost a lot of time). */
+        ESP_LOGW(TAG, "flush (%d,%d %dx%d): blit failed (%d)", (int)j->area.x1, (int)j->area.y1, w, h, e);
     }
-    purr_rd_host_flush(area->x1, area->y1, w, h, (const uint16_t *)px_map);          /* a connected remote display gets the same rectangle */
+    purr_rd_host_flush(j->area.x1, j->area.y1, w, h, (const uint16_t *)px);          /* a connected remote display gets the same rectangle */
+}
+
+/* ---------------------------------------------------------------- sending while the next picture is drawn (plan2.md A3)
+ * A full screen takes about 37 ms to go out to the ST7789 (40 MHz SPI, the driver swapping bytes 16 lines at a time) and drawing a scrolled list takes about as
+ * long again; done one after the other that gave about 17 frames a second. In the full OS there is a second draw buffer and a small task that sends one buffer
+ * while LVGL draws into the other, so a frame costs about the longer of the two instead of their sum. The driver still holds the bus lock for each whole call,
+ * so sleeping the panel or a card on the same bus waits its turn as before. The recovery profiles keep the plain path (no room to spare), and so does a unit
+ * that cannot give the second buffer or the task. */
+#if CONFIG_PURR_PROFILE_FULL
+#define SENDER_STACK 4096
+static flush_job_t s_job;               /* written by the UI task only while nothing is being sent */
+static TaskHandle_t s_sender;
+static SemaphoreHandle_t s_sent_one;
+static uint32_t s_posted;               /* written by the UI task */
+static uint32_t s_done;                 /* written by the sender */
+
+static void sender_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        uint32_t n = __atomic_load_n(&s_posted, __ATOMIC_ACQUIRE);
+        if (n != s_done) {
+            send_area(&s_job);
+            __atomic_store_n(&s_done, n, __ATOMIC_RELEASE);
+            xSemaphoreGive(s_sent_one);
+        }
+    }
+}
+
+/* LVGL waits with this before it draws over a buffer (and then marks the flush done itself). */
+static void flush_wait_cb(lv_display_t *disp)
+{
+    (void)disp;
+    purr_lvgl_flush_wait();
+}
+#endif
+
+void purr_lvgl_flush_wait(void)
+{
+#if CONFIG_PURR_PROFILE_FULL
+    if (s_sender == NULL || __atomic_load_n(&s_done, __ATOMIC_ACQUIRE) == s_posted) {
+        return;
+    }
+    int64_t t0 = esp_timer_get_time();
+    while (__atomic_load_n(&s_done, __ATOMIC_ACQUIRE) != s_posted) {
+        xSemaphoreTake(s_sent_one, pdMS_TO_TICKS(50));      /* a give left over from an earlier send only costs one more look */
+    }
+    s_perf.wait_us += (uint32_t)(esp_timer_get_time() - t0);
+#endif
+}
+
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+{
+    flush_job_t j = {.area = *area, .px = px_map, .src_w = lv_area_get_width(area), .src_h = lv_area_get_height(area),
+                     .rot = lv_display_get_rotation(disp), .cf = lv_display_get_color_format(disp)};
+    if (j.rot != LV_DISPLAY_ROTATION_0 && s_rot_buf != NULL) {
+        lv_area_t turned = *area;
+        lv_display_rotate_area(disp, &turned);
+        if ((size_t)lv_draw_buf_width_to_stride(lv_area_get_width(&turned), j.cf) * lv_area_get_height(&turned) <= s_rot_buf_bytes) {
+            j.area = turned;
+        } else {
+            j.rot = LV_DISPLAY_ROTATION_0;
+        }
+    } else {
+        j.rot = LV_DISPLAY_ROTATION_0;
+    }
+#if CONFIG_PURR_PROFILE_FULL
+    if (s_sender != NULL) {
+        purr_lvgl_flush_wait();             /* LVGL has waited already (flush_wait_cb): this keeps s_job safe whoever calls */
+        s_job = j;
+        __atomic_store_n(&s_posted, s_posted + 1, __ATOMIC_RELEASE);
+        xTaskNotifyGive(s_sender);
+        return;                             /* no lv_display_flush_ready(): the sender never touches LVGL's state */
+    }
+#endif
+    send_area(&j);
     lv_display_flush_ready(disp);
+}
+
+static void perf_event_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_REFR_START) {
+        s_refr_start_us = esp_timer_get_time();
+    } else {                                /* RENDER_READY: this refresh drew something */
+        s_perf.frames++;
+        s_perf.draw_us += (uint32_t)(esp_timer_get_time() - s_refr_start_us);
+    }
+}
+
+void purr_lvgl_perf_take(purr_lvgl_perf_t *out)
+{
+    *out = s_perf;
+    memset(&s_perf, 0, sizeof(s_perf));
+#if CONFIG_PURR_PROFILE_FULL
+    out->sender_stack_free = s_sender != NULL ? (uint32_t)uxTaskGetStackHighWaterMark(s_sender) : 0;
+#endif
 }
 
 int purr_lvgl_set_rotation(int degrees)
@@ -390,8 +493,26 @@ esp_err_t purr_lvgl_init(void)
     s_lv_display = lv_display_create(info.width, info.height);
     lv_display_set_color_format(s_lv_display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_flush_cb(s_lv_display, flush_cb);
-    /* One screen-sized buffer, partial render mode: the same single full-size buffer 8.3 used. */
-    lv_display_set_buffers(s_lv_display, buf, NULL, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    /* Screen-sized buffers, partial render mode. One, as before; the full OS adds a second and the task that sends while the next one is drawn. */
+    uint8_t *buf2 = NULL;
+#if CONFIG_PURR_PROFILE_FULL
+    buf2 = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buf2 != NULL && s_sender == NULL) {
+        s_sent_one = xSemaphoreCreateBinary();
+        if (s_sent_one == NULL || xTaskCreate(sender_task, "lcd_send", SENDER_STACK, NULL, 6, &s_sender) != pdPASS) {     /* above the UI task: a send starts at once and then waits for the bus */
+            s_sender = NULL;
+        }
+    }
+    if (s_sender == NULL) {
+        heap_caps_free(buf2);
+        buf2 = NULL;
+    } else {
+        lv_display_set_flush_wait_cb(s_lv_display, flush_wait_cb);
+    }
+#endif
+    lv_display_set_buffers(s_lv_display, buf, buf2, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_add_event_cb(s_lv_display, perf_event_cb, LV_EVENT_REFR_START, NULL);
+    lv_display_add_event_cb(s_lv_display, perf_event_cb, LV_EVENT_RENDER_READY, NULL);
 
     s_lv_indev = lv_indev_create();
     lv_indev_set_type(s_lv_indev, LV_INDEV_TYPE_POINTER);
@@ -402,8 +523,8 @@ esp_err_t purr_lvgl_init(void)
     lv_indev_set_read_cb(s_lv_kbd, kbd_read_cb);
     lv_timer_set_period(lv_indev_get_read_timer(s_lv_kbd), 10);       /* the trackball needs a read at least every 10 ms */
 
-    ESP_LOGI(TAG, "up: %ux%u, %u byte draw buffer (PSRAM), LVGL %d.%d.%d",
-             (unsigned)info.width, (unsigned)info.height, (unsigned)bytes, LVGL_VERSION_MAJOR,
+    ESP_LOGI(TAG, "up: %ux%u, %d draw buffer(s) of %u bytes (PSRAM), LVGL %d.%d.%d",
+             (unsigned)info.width, (unsigned)info.height, buf2 != NULL ? 2 : 1, (unsigned)bytes, LVGL_VERSION_MAJOR,
              LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
 
 #if CONFIG_PURR_BOARD_PLAYTIME

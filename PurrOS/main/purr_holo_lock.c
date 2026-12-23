@@ -34,9 +34,11 @@
 #include "purr_holo_priv.h"
 #include "purr_battery.h"
 #include "purr_brand.h"
+#include "purr_build_id.h"
 #include "purr_lvgl.h"
 #include "purr_radio_bars.h"
 #include "purr_settings.h"
+#include "purr_sysupdate.h"
 #include "purr_ui_icons.h"
 #include "purr_ui_metrics.h"
 #include "purr_ui_service.h"
@@ -715,6 +717,16 @@ void hl_signin_build(void)
     backdrop(s_si);
     lv_obj_clear_flag(s_si, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_si, LV_OBJ_FLAG_CLICKABLE);         /* nothing beneath it can be touched */
+
+    /* which build this is (plan7.md), for when signing in is the problem; made first, so a long account list covers it */
+    char kv[16], ov[16], vt[64];
+    purr_sysupdate_versions(kv, ov);
+    snprintf(vt, sizeof(vt), "%s %s%s%s", PURR_BRAND_PRODUCT, kv, purr_build_id()[0] != '\0' ? ", " : "", purr_build_id());
+    lv_obj_t *ver = lv_label_create(s_si);
+    lv_label_set_text(ver, vt);
+    lv_obj_set_style_text_font(ver, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(ver, lv_color_hex(0x8FA6AA), 0);
+    lv_obj_align(ver, LV_ALIGN_BOTTOM_RIGHT, -4, -2);
 
     s_si_time = lv_label_create(s_si);
     lv_obj_set_style_text_font(s_si_time, purr_ui_font(24), 0);

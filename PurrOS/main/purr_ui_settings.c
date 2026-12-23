@@ -54,6 +54,7 @@
 #include "purr_hwscan_plat.h"
 #include "purr_hwsetup.h"
 #include "purr_perm.h"
+#include "purr_power_plat.h"
 #include "purr_lvgl.h"
 #include "purr_net.h"
 #include "purr_settings.h"
@@ -94,6 +95,7 @@ typedef enum {
     PAGE_SHELLS,                        /* the 4.4-style shell: Personalization > Shells and themes (the Interface choice) */
     PAGE_GROUP_DISPLAY,                 /* the Android layout: Sound & display, over Display and Appearance */
     PAGE_GROUP_APPS,                    /* the Android layout: Applications, over Manage applications and Development */
+    PAGE_LICENCES,                      /* the 4.4-style shell: About > Licences */
 } page_t;
 
 typedef struct {
@@ -179,6 +181,9 @@ static int s_gen;                       /* bumped on every page change: late res
 static lv_obj_t *s_armed;               /* a destructive button waiting for its second tap */
 
 static void show_page(page_t page);
+static void group_row_cb(lv_event_t *e);
+static lv_obj_t *s_storage_line;        /* About's storage line, filled in by a job */
+static int s_dev_from_about;            /* Developer options was opened from About: Back goes there */
 
 static int acting_admin(void)
 {
@@ -698,6 +703,33 @@ static void kbl_cb(lv_event_t *e)
     kbl_text();
 }
 
+/* What is keeping the device awake, or will wake it (plan10.md): the apps with a wake lock or an alarm. */
+static void awake_list(void)
+{
+    purr_power_holder_t h[PURR_POWER_MAX_OWNERS];
+    int n = purr_power_sys_holders(h, PURR_POWER_MAX_OWNERS);
+    if (n == 0) {
+        cm_dim(s_body, "No app is keeping the device awake or waking it.");
+    }
+    for (int i = 0; i < n; i++) {
+        purr_catrt_slot_info_t si;
+        const char *who = purr_catrt_slot_info(h[i].owner, &si) == 0 && si.name[0] != '\0' ? si.name : "An app";
+        char line[96];
+        if (h[i].screen) {
+            snprintf(line, sizeof(line), "%.31s keeps the screen on", who);
+            cm_dim(s_body, line);
+        }
+        if (h[i].cpu) {
+            snprintf(line, sizeof(line), "%.31s keeps it awake (%u s left)", who, (unsigned)((h[i].cpu_left_ms + 999) / 1000));
+            cm_dim(s_body, line);
+        }
+        if (h[i].alarms) {
+            snprintf(line, sizeof(line), "%.31s wakes it every %u s (next in %u s)", who, (unsigned)(h[i].every_ms / 1000), (unsigned)(h[i].next_ms / 1000));
+            cm_dim(s_body, line);
+        }
+    }
+}
+
 static void page_devices(void)
 {
     char buf[96];
@@ -739,6 +771,7 @@ static void page_devices(void)
         snprintf(buf, sizeof(buf), "No battery reading");
     }
     cm_text(s_body, buf);
+    awake_list();
 
     cm_space(s_body, 4);
     cm_title(s_body, "Network adapters");
@@ -1256,7 +1289,9 @@ static void page_personal(void)
         cm_dropdown(s_body, names, purr_wallpaper_get() < purr_wallpaper_count() ? purr_wallpaper_get() : 0, 150, wallpaper_cb);
     }
     cm_dim(s_body, "On the start, lock and sign-in screens. It stays when you switch the shell.");
-    theme_section();
+    if (!purr_theme_holo()) {                           /* the 4.4-style shell has them under Shells and themes */
+        theme_section();
+    }
 
     cm_space(s_body, 4);
     cm_title(s_body, "Effects");
@@ -2288,6 +2323,79 @@ static void page_updates(void)
     cm_space(s_body, 8);
 }
 
+/* ---- the licences: the text the install fetched (/boot/preload/legal.txt, the one the setup wizard shows), else a short notice. Lines that start with # are
+ * notes for whoever edits the file; a line in capitals is a heading. */
+#define LICENCE_MAX (16 * 1024)       /* the same limit as the setup wizard's */
+
+static void licence_line(const char *line)
+{
+    if (line[0] == '\0') {
+        cm_space(s_body, 4);
+        return;
+    }
+    int letters = 0, lower = 0;
+    for (const char *c = line; *c != '\0'; c++) {
+        letters += (*c >= 'A' && *c <= 'Z');
+        lower += (*c >= 'a' && *c <= 'z');
+    }
+    if (letters > 0 && lower == 0 && strlen(line) < 48) {
+        cm_title(s_body, line);
+    } else {
+        cm_dim(s_body, line);
+    }
+}
+
+static void page_licences(void)
+{
+    char *t = heap_caps_malloc(LICENCE_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (t != NULL && purr_preload_legal(t, LICENCE_MAX) > 0) {
+        for (char *line = t; line != NULL;) {
+            char *next = strchr(line, '\n');
+            if (next != NULL) {
+                *next++ = '\0';
+            }
+            line[strcspn(line, "\r")] = '\0';
+            if (line[0] != '#') {
+                licence_line(line);
+            }
+            line = next;
+        }
+    } else {
+        cm_title(s_body, PURR_BRAND_PRODUCT);
+        cm_dim(s_body, "Free software under the GNU General Public License, version 3 or later. There is no warranty.");
+        cm_space(s_body, 4);
+        cm_dim(s_body, "The 4.4-style shell's icons are from Android 4.4.4 (Android Open Source Project, Apache License 2.0); its type is Roboto "
+                       "(SIL Open Font License 1.1). LVGL (MIT), ESP-IDF and Mbed TLS (Apache 2.0), littlefs (BSD 3-clause), micro-ecc (BSD 2-clause).");
+    }
+    heap_caps_free(t);                  /* the labels hold their own copies */
+    cm_space(s_body, 8);
+}
+
+static int storage_run(job_t *j)
+{
+    uint32_t used = 0, total = 0;
+    if (purr_fs_usage(purr_login_fs(), &used, &total) != 0 || total == 0) {
+        return -1;
+    }
+    unsigned u = (unsigned)((uint64_t)used * 4096 * 10 / 1048576), t = (unsigned)((uint64_t)total * 4096 * 10 / 1048576);   /* tenths of a MB */
+    snprintf(j->msg, sizeof(j->msg), "Storage: %u.%u MB of %u.%u MB used", u / 10, u % 10, t / 10, t % 10);
+    return 0;
+}
+
+static void storage_done(job_t *j)
+{
+    if (s_storage_line != NULL) {
+        lv_label_set_text(s_storage_line, j->rc == 0 ? j->msg : "Storage: could not be read");
+    }
+}
+
+static void about_dev_cb(lv_event_t *e)
+{
+    (void)e;
+    s_dev_from_about = 1;
+    show_page(PAGE_DEVELOPER);
+}
+
 static void page_about(void)
 {
     char buf[96];
@@ -2298,6 +2406,10 @@ static void page_about(void)
         purr_sysupdate_versions(kv, ov);
         snprintf(buf, sizeof(buf), "Version %s, recovery %s", kv, ov);        /* which build this is: it was not shown anywhere before */
         cm_text(s_body, buf);
+        if (purr_theme_holo() && purr_build_id()[0] != '\0') {                /* a beta build: the commit it came from (other layouts show it in Updates) */
+            snprintf(buf, sizeof(buf), "Beta build, commit %s", purr_build_id());
+            cm_dim(s_body, buf);
+        }
         char why[400];
         if (purr_resetnote_pending(NULL, 0, why, sizeof(why))) {
             cm_space(s_body, 4);
@@ -2368,6 +2480,16 @@ static void page_about(void)
     cm_text(s_body, buf);
     if (!purr_theme_holo()) {                           /* the 4.4-style shell has its own Updates page */
         about_system_section();
+    } else {
+        s_storage_line = cm_text(s_body, s_busy ? "Storage: -" : "Storage: looking...");
+        if (!s_busy) {                                  /* walking the file system takes a moment: not on the UI task */
+            job_start(job_new(storage_run, storage_done));
+        }
+        cm_space(s_body, 4);
+        if (purr_security_dev_active()) {
+            cm_row(s_body, "Developer options", "Developer mode is on", 1, about_dev_cb, NULL);
+        }
+        cm_row(s_body, "Licences", PURR_BRAND_PRODUCT " and the software in it", 1, group_row_cb, (void *)(intptr_t)PAGE_LICENCES);
     }
     cm_space(s_body, 8);
 }
@@ -2478,13 +2600,32 @@ static void group_row_cb(lv_event_t *e)
     show_page((page_t)(intptr_t)lv_event_get_user_data(e));
 }
 
-/* The two list pages of the Android layout: rows that open the pages the Windows layout reaches from the main list. */
+#if CONFIG_PURR_SHELL_HOLO
+void hl_open_app(const char *name, int system);             /* purr_holo_home.c: opens an app as the launcher does */
+
+static void themes_more_cb(lv_event_t *e)
+{
+    (void)e;
+    hl_open_app("store", 0);                                /* over Settings; Back comes back here */
+}
+#endif
+
 static void page_shells(void)
 {
     interface_block();
     cm_space(s_body, 6);
-    cm_dim(s_body, "The look is part of the shell. More looks (Froyo, iPod, Type) come as installed shells; installed themes will be listed here.");
+    cm_dim(s_body, "The look is part of the shell. More looks (Froyo, iPod, Type) come as installed shells.");
+    theme_section();
+#if CONFIG_PURR_SHELL_HOLO
+    if (purr_theme_holo()) {
+        lv_obj_t *more = cm_button(s_body, "Get more in the Store", themes_more_cb, NULL);
+        lv_obj_set_width(more, LV_PCT(100));
+    }
+#endif
+    cm_space(s_body, 8);
 }
+
+/* The two list pages of the Android layout: rows that open the pages the Windows layout reaches from the main list. */
 
 static void page_group(page_t group)
 {
@@ -2516,6 +2657,7 @@ static const char *page_title(page_t p)
         case PAGE_SHELLS:        return "Shells and themes";
         case PAGE_UPDATES:       return "Updates";
         case PAGE_CONNECT:       return "Connectivity";
+        case PAGE_LICENCES:      return "Licences";
         default:                 break;
         }
     }
@@ -2557,6 +2699,9 @@ static const char *page_title(page_t p)
 
 static page_t page_parent(page_t p)
 {
+    if (p == PAGE_LICENCES || (p == PAGE_DEVELOPER && s_dev_from_about)) {
+        return PAGE_ABOUT;
+    }
     if (purr_theme_skin() == PURR_SKIN_ANDROID) {
         if (p == PAGE_SYSTEM || p == PAGE_PERSONAL || ((p == PAGE_PURR || p == PAGE_SHELLS) && purr_theme_holo())) {
             return PAGE_GROUP_DISPLAY;
@@ -2580,6 +2725,10 @@ static void show_page(page_t page)
     s_net_state = s_net_list = s_net_form = s_net_ssid = s_net_pass = NULL;
     s_app_list = s_app_src = NULL;
     s_kbl_btn = NULL;
+    s_storage_line = NULL;
+    if (page != PAGE_DEVELOPER) {
+        s_dev_from_about = 0;
+    }
     s_ntp_line = NULL;
     s_start_msg = NULL;
     s_time_now = NULL;
@@ -2618,6 +2767,7 @@ static void show_page(page_t page)
     case PAGE_SHELLS:    page_shells(); break;
     case PAGE_UPDATES:   page_updates(); break;
     case PAGE_CONNECT:   page_connect(); break;
+    case PAGE_LICENCES:  page_licences(); break;
     case PAGE_GROUP_DISPLAY:
     case PAGE_GROUP_APPS: page_group(page); break;
     default:             page_main(); break;

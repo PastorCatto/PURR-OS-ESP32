@@ -136,12 +136,12 @@ missed one fail loudly at load instead of misbehaving.
 
 | # | Item | State |
 |---|---|---|
-| A1 | Measure (perf monitor, timestamps) | todo |
-| A2 | `-O2`, 240 MHz, color swap, 80 MHz SPI trial | todo |
-| A3 | Async blit (driver ABI v5), partial internal draw buffers | todo |
-| A4 | Card snapshot cache for animations | todo |
+| A1 | Measure (perf monitor, timestamps) | **built 2026-12-22** (night run): the full OS logs frames, draw, send and wait times every 30 s; no device numbers yet |
+| A2 | `-O2`, 240 MHz, color swap, 80 MHz SPI trial | **partly built 2026-12-22**: LVGL's drawing files at `-O2`, 240 MHz while busy with an 80 MHz floor. The swap loop is in the signed st7789 driver and 80 MHz SPI needs the device: not done |
+| A3 | Async blit (driver ABI v5), partial internal draw buffers | **kernel side built 2026-12-22** without a driver change: a second PSRAM screen buffer and a send task, so the next frame is drawn while the last one is sent. Internal DMA buffers with queued SPI would need the driver ABI: not done |
+| A4 | Card snapshot cache for animations | obsolete (the card shell is gone) |
 | A5 | Video mode (MJPEG, double DMA buffers) | todo |
-| A6 | Tearing mitigation experiments | todo |
+| A6 | Tearing mitigation experiments | todo (needs the device) |
 | A7 | The white screen on the T-Deck Plus | **FIXED and verified on the device 2026-10-25** (the user confirmed the screen works; the log shows hundreds of flushes and the service loop advancing). See "The white screen" below. It was never the display driver or LVGL's renderer. |
 | B1 | Refactor `st7789_module.c` into a generic DCS module with ST7789 as the first table entry | todo |
 | B2 | Panel table format; `purrstrap` bundle builder and signer; import script | todo |
@@ -173,3 +173,12 @@ The boot chain (`plan1.md`) comes first.
 ### Owner verdict (2026-10-28)
 Display performance is good enough on the device and passes; the A and B items stay parked. Only the notification-shade swipe is sluggish.
 Real follow-up is app lifecycle (unload/freeze hidden apps, see plan5/plan6/plan10), which also frees RAM and helps that swipe.
+
+## 2026-12-22 (night run): faster scrolling
+
+The owner rated the new Holo UI 9 of 10; the one complaint is that scrolling lags a little on the T-Deck. Built, not yet run on a device:
+
+- **Draw while sending** (`purr_lvgl.c`, full profile): LVGL draws into one screen buffer while the "lcd_send" task (internal stack, priority 6) sends the other. Falls back to the old synchronous path if the second buffer or the task cannot be made. The recovery and loader profiles are unchanged.
+- **240 MHz** (`sdkconfig.board.tdeck_plus` and `.tdeck`): DFS keeps 80 MHz as the floor while awake, so idle power stays as it was. **An existing build folder keeps 160 MHz until its sdkconfig is regenerated.**
+- **`-O2` for LVGL's drawing files** only (`PurrOS/CMakeLists.txt`, about +32 KB; the full kernel has about 250 KB free in its slot).
+- To check on the device: `dmesg`/serial lines "... frames in 30 s: N ms each on the UI task (M of them waiting for the panel), S ms to send", while scrolling a long list, before and after. Tearing is unchanged (no TE pin).
