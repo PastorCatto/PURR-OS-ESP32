@@ -29,5 +29,11 @@ The filesystem, BSD 3-clause licence, by Arm Limited and contributors. https://g
 MICRO-ECC
 Signature checks, BSD 2-clause licence, by Kenneth MacKay. https://github.com/kmackay/micro-ecc
 
+ANDROID OPEN SOURCE PROJECT
+The icons of the 4.4-style shell are from Android 4.4.4, copyright The Android Open Source Project, Apache License 2.0. Some icons show the Android robot, reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC; this is not an Android product and implies no endorsement.
+
+ROBOTO
+The type of the 4.4-style shell, by the Roboto Project Authors, SIL Open Font License 1.1.
+
 THANK YOU
 To everyone who wrote, tested, reported and shared the pieces above.
