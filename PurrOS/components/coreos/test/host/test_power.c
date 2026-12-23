@@ -272,8 +272,32 @@ static void test_status_text(void)
     CHECK(n < (int)sizeof(tiny));
 }
 
+static void test_holders(void)
+{
+    purr_power_t p;
+    purr_power_holder_t h[PURR_POWER_MAX_OWNERS];
+    fresh(&p, 0);
+    CHECK(purr_power_holders(&p, h, PURR_POWER_MAX_OWNERS) == 0);
+    purr_power_hold(&p, 3, PURR_WAKE_CPU, 5000);
+    purr_power_hold(&p, 1, PURR_WAKE_SCREEN, 0);
+    purr_power_alarm_set(&p, 5, -1, 60000, 0, 0);
+    purr_power_alarm_set(&p, 5, -1, 30000, 0, 0);
+    advance(&p, 1000);
+    int n = purr_power_holders(&p, h, PURR_POWER_MAX_OWNERS);
+    CHECK(n == 3);
+    CHECK(h[0].owner == 1 && h[0].screen && !h[0].cpu && h[0].alarms == 0);
+    CHECK(h[1].owner == 3 && h[1].cpu && h[1].cpu_left_ms == 4000 && !h[1].screen);
+    CHECK(h[2].owner == 5 && h[2].alarms == 2 && h[2].every_ms == 30000 && h[2].next_ms == 29000);
+    CHECK(purr_power_holders(&p, h, 2) == 2);                   /* the room given is respected */
+    purr_power_release(&p, 1, PURR_WAKE_SCREEN);
+    purr_power_release_owner(&p, 5);
+    advance(&p, 10000);                                         /* the lease ran out */
+    CHECK(purr_power_holders(&p, h, PURR_POWER_MAX_OWNERS) == 0);
+}
+
 int main(void)
 {
+    test_holders();
     test_idle_timeout();
     test_screen_lock();
     test_cpu_lease();

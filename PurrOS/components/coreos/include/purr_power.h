@@ -105,8 +105,21 @@ int  purr_power_screen_is_on(const purr_power_t *p);
 int  purr_power_cpu_may_sleep(const purr_power_t *p);
 /* Milliseconds until the next alarm is due, or UINT32_MAX if none. The platform arms its wake timer with this. */
 uint32_t purr_power_next_alarm_in(const purr_power_t *p);
-/* Text for the `power` command and Settings: state, holders, alarms. Returns the length. */
+/* Text for the `power` command: state, holders, alarms. Returns the length. */
 int  purr_power_status(const purr_power_t *p, char *out, size_t cap);
+
+/* Who is keeping the device awake or waking it, for Settings. */
+typedef struct {
+    int owner;
+    uint8_t screen;                 /* holds the screen on */
+    uint8_t cpu;                    /* holds the CPU out of light sleep */
+    uint8_t alarms;                 /* how many alarms it has */
+    uint32_t cpu_left_ms;           /* what is left of the CPU lease */
+    uint32_t every_ms, next_ms;     /* its soonest alarm: the interval, and how long until it is due */
+} purr_power_holder_t;
+
+/* The owners that hold a lock or have an alarm, in owner order, at most max. Returns how many were put in out. */
+int  purr_power_holders(const purr_power_t *p, purr_power_holder_t *out, int max);
 
 #ifdef __cplusplus
 }

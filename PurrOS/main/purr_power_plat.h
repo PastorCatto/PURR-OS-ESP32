@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "purr_cli.h"
+#include "purr_power.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,6 +43,7 @@ void purr_power_sys_alarm_cancel(int owner, int idx);
 void purr_power_sys_done(int owner);
 void purr_power_sys_release_owner(int owner);
 int  purr_power_sys_status(char *out, size_t cap);
+int  purr_power_sys_holders(purr_power_holder_t *out, int max);     /* purr_power_holders(), under the lock */
 uint32_t purr_power_sys_next_alarm_in(void);
 
 /* Called (on the power task) when an alarm fires. Set by the app runtime. */

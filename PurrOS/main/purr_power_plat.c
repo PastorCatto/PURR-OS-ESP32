@@ -134,9 +134,6 @@ static void plat_screen(int on)
 static int s_cpu_ok;                            /* the last decision of the policy: nothing holds the CPU awake */
 static void batlog_tick(void);                  /* the battery log, below */
 
-/* Light sleep (plan10 phase 5), behind `power.lightsleep` (off until it has been measured on a unit): when the policy says the CPU may sleep and the setting is on, the
- * CPU scales down to the crystal and sleeps between the (now 100 ms) wakes of the UI loop; otherwise it runs at full speed while there is work (see AWAKE_MIN_MHZ). Wi-Fi keeps its association (modem sleep)
- * and the radio and the keyboard are noticed at the next wake. Needs CONFIG_PM_ENABLE (sdkconfig.defaults); without it only the decision is logged. */
 /* A board that runs faster than 160 MHz drops to 80 when there is nothing to do; the peripherals' clock (APB) is 80 MHz either way, so SPI, I2C and the
  * backlight PWM run as before (plan2.md: the T-Deck draws at 240). */
 #if CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ > 160
@@ -145,6 +142,9 @@ static void batlog_tick(void);                  /* the battery log, below */
 #define AWAKE_MIN_MHZ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ
 #endif
 
+/* Light sleep (plan10 phase 5), behind `power.lightsleep` (off until it has been measured on a unit): when the policy says the CPU may sleep and the setting is on, the
+ * CPU scales down to the crystal and sleeps between the (now 100 ms) wakes of the UI loop; otherwise it runs at full speed while there is work (see AWAKE_MIN_MHZ). Wi-Fi keeps its association (modem sleep)
+ * and the radio and the keyboard are noticed at the next wake. Needs CONFIG_PM_ENABLE (sdkconfig.defaults); without it only the decision is logged. */
 static void apply_cpu(void)
 {
     int sleep = s_cpu_ok && s_lightsleep;
@@ -515,6 +515,13 @@ int purr_power_sys_status(char *out, size_t cap)
 {
     int r;
     LOCKED(purr_power_status(&s_p, out, cap));
+    return r;
+}
+
+int purr_power_sys_holders(purr_power_holder_t *out, int max)
+{
+    int r;
+    LOCKED(purr_power_holders(&s_p, out, max));
     return r;
 }
 

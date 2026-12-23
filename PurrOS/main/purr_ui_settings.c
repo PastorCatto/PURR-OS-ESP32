@@ -54,6 +54,7 @@
 #include "purr_hwscan_plat.h"
 #include "purr_hwsetup.h"
 #include "purr_perm.h"
+#include "purr_power_plat.h"
 #include "purr_lvgl.h"
 #include "purr_net.h"
 #include "purr_settings.h"
@@ -698,6 +699,33 @@ static void kbl_cb(lv_event_t *e)
     kbl_text();
 }
 
+/* What is keeping the device awake, or will wake it (plan10.md): the apps with a wake lock or an alarm. */
+static void awake_list(void)
+{
+    purr_power_holder_t h[PURR_POWER_MAX_OWNERS];
+    int n = purr_power_sys_holders(h, PURR_POWER_MAX_OWNERS);
+    if (n == 0) {
+        cm_dim(s_body, "No app is keeping the device awake or waking it.");
+    }
+    for (int i = 0; i < n; i++) {
+        purr_catrt_slot_info_t si;
+        const char *who = purr_catrt_slot_info(h[i].owner, &si) == 0 && si.name[0] != '\0' ? si.name : "An app";
+        char line[96];
+        if (h[i].screen) {
+            snprintf(line, sizeof(line), "%.31s keeps the screen on", who);
+            cm_dim(s_body, line);
+        }
+        if (h[i].cpu) {
+            snprintf(line, sizeof(line), "%.31s keeps it awake (%u s left)", who, (unsigned)((h[i].cpu_left_ms + 999) / 1000));
+            cm_dim(s_body, line);
+        }
+        if (h[i].alarms) {
+            snprintf(line, sizeof(line), "%.31s wakes it every %u s (next in %u s)", who, (unsigned)(h[i].every_ms / 1000), (unsigned)(h[i].next_ms / 1000));
+            cm_dim(s_body, line);
+        }
+    }
+}
+
 static void page_devices(void)
 {
     char buf[96];
@@ -739,6 +767,7 @@ static void page_devices(void)
         snprintf(buf, sizeof(buf), "No battery reading");
     }
     cm_text(s_body, buf);
+    awake_list();
 
     cm_space(s_body, 4);
     cm_title(s_body, "Network adapters");

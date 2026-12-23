@@ -301,6 +301,35 @@ uint32_t purr_power_next_alarm_in(const purr_power_t *p)
     return best;
 }
 
+int purr_power_holders(const purr_power_t *p, purr_power_holder_t *out, int max)
+{
+    uint32_t t = now(p);
+    int n = 0;
+    for (int o = 0; o < PURR_POWER_MAX_OWNERS && n < max; o++) {
+        const purr_power_owner_t *ow = &p->owner[o];
+        purr_power_holder_t h = {.owner = o, .screen = ow->screen_lock, .cpu = ow->cpu_lock};
+        if (ow->cpu_lock && !reached(t, ow->cpu_until)) {
+            h.cpu_left_ms = ow->cpu_until - t;
+        }
+        for (int a = 0; a < PURR_POWER_MAX_ALARMS; a++) {
+            const purr_alarm_t *al = &ow->alarm[a];
+            if (!al->active) {
+                continue;
+            }
+            uint32_t in = reached(t, al->next_due) ? 0 : al->next_due - t;
+            if (h.alarms == 0 || in < h.next_ms) {
+                h.next_ms = in;
+                h.every_ms = al->interval;
+            }
+            h.alarms++;
+        }
+        if (h.screen || h.cpu || h.alarms) {
+            out[n++] = h;
+        }
+    }
+    return n;
+}
+
 int purr_power_status(const purr_power_t *p, char *out, size_t cap)
 {
     if (cap == 0) {
