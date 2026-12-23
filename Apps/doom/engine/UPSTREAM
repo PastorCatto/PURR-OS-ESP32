@@ -1,0 +1,3 @@
+doomgeneric, https://github.com/ozkl/doomgeneric, commit e257a09527062bfb986b6e5e0780839b6cbd5b71.
+GPL-2.0-or-later (LICENSE). Only the engine files PURR OS builds are kept; the platform layer is ../purr_doom.c.
+Changes to the engine files are listed in ../CHANGES.md.

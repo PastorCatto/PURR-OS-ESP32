@@ -1,0 +1,35 @@
+name = "doom"
+version = "0.1.0"
+description = "Doom. Put the game file (doom1.wad) on the SD card in /sd/purr/doom/."
+class = "unprivileged"
+kind = "game"
+sdk_version = "0.1.0"
+entry = "doom_entry"
+
+[catcalls]
+game = "3.0"
+sched = "1.0"
+files = "1.0"
+storage = "1.0"
+audio = "1.0"
+console = "1.0"
+
+[permissions]
+requests = ["audio"]
+
+[requires]
+screen = "required"
+min_w = 320
+min_h = 200
+input = ["keys"]
+
+[runtime]
+stack_bytes = 32768
+heap_bytes = 16384
+threads = 1
+background = false
+saves_state = false
+
+[display]
+name = "Doom"
+icon = "games"
