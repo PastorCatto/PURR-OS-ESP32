@@ -35,3 +35,6 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # The built-in shell is the 4.4-style (Holo) one (plan1.md D20, owner 2026-12-17): Froyo, the iPod shells and Type are installable shells.
 CONFIG_PURR_SHELL_HOLO=y
+
+# 240 MHz while there is something to draw (a scrolled list is CPU work); the power manager lets the CPU idle down to 80 MHz (purr_power_plat.c, plan2.md)
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

@@ -292,3 +292,6 @@ lvgl_clib_malloc = true        # LVGL takes its memory from the system heap
 
 [capabilities]
 list = ["color_lcd", "touch", "keyboard", "trackball", "lora", "gnss", "sd", "battery_gauge"]
+
+[sdkconfig]
+extra = ["CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y"]    # 240 MHz while drawing; idles at 80 MHz (plan2.md)

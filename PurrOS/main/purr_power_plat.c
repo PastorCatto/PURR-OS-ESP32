@@ -135,8 +135,16 @@ static int s_cpu_ok;                            /* the last decision of the poli
 static void batlog_tick(void);                  /* the battery log, below */
 
 /* Light sleep (plan10 phase 5), behind `power.lightsleep` (off until it has been measured on a unit): when the policy says the CPU may sleep and the setting is on, the
- * CPU scales down to the crystal and sleeps between the (now 100 ms) wakes of the UI loop; otherwise it runs flat out as before. Wi-Fi keeps its association (modem sleep)
+ * CPU scales down to the crystal and sleeps between the (now 100 ms) wakes of the UI loop; otherwise it runs at full speed while there is work (see AWAKE_MIN_MHZ). Wi-Fi keeps its association (modem sleep)
  * and the radio and the keyboard are noticed at the next wake. Needs CONFIG_PM_ENABLE (sdkconfig.defaults); without it only the decision is logged. */
+/* A board that runs faster than 160 MHz drops to 80 when there is nothing to do; the peripherals' clock (APB) is 80 MHz either way, so SPI, I2C and the
+ * backlight PWM run as before (plan2.md: the T-Deck draws at 240). */
+#if CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ > 160
+#define AWAKE_MIN_MHZ 80
+#else
+#define AWAKE_MIN_MHZ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ
+#endif
+
 static void apply_cpu(void)
 {
     int sleep = s_cpu_ok && s_lightsleep;
@@ -145,14 +153,14 @@ static void apply_cpu(void)
     if (s_state != sleep) {
         esp_pm_config_t cfg = {
             .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
-            .min_freq_mhz = sleep ? 40 : CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+            .min_freq_mhz = sleep ? 40 : AWAKE_MIN_MHZ,
             .light_sleep_enable = sleep != 0,
         };
         esp_err_t e = esp_pm_configure(&cfg);
         if (e == ESP_OK) {
             s_state = sleep;
         }
-        ESP_LOGI(TAG, "cpu %s (%s)", sleep ? "dynamic, light sleep on" : "flat out", e == ESP_OK ? "ok" : esp_err_to_name(e));
+        ESP_LOGI(TAG, "cpu %d-%d MHz%s (%s)", cfg.min_freq_mhz, cfg.max_freq_mhz, sleep ? ", light sleep on" : "", e == ESP_OK ? "ok" : esp_err_to_name(e));
     }
 #else
     ESP_LOGI(TAG, "cpu may sleep: %s%s", s_cpu_ok ? "yes" : "no", sleep ? " (this build has no power management: CONFIG_PM_ENABLE)" : (s_cpu_ok ? " (light sleep is off)" : ""));
