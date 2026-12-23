@@ -145,6 +145,9 @@ typedef struct {
     int reboot_wait_ms;
 } purr_bk_t;
 
+/* The system asked for this reinstall (an update or a reset): no menu, restore over the saved network and restart. A failure ends on the
+ * error page, then the menu. Call right after purr_bk_init. */
+void purr_bk_auto(purr_bk_t *bk);
 void purr_bk_init(purr_bk_t *bk, const purr_bk_ops_t *ops, void *ctx, const purr_bk_style_t *style, int cols, int rows, int small);
 /* KittenOS's "Wi-Fi and dev server": scan, pick, password, connect, then `exited` is set (also on Esc). */
 void purr_bk_open_wifi(purr_bk_t *bk);

@@ -608,6 +608,23 @@ static void test_long_message_wraps(void)
     CHECK(screen_has(&bk, 0, "Looking for networks"));
 }
 
+static void test_auto(void)
+{
+    mock_t m;
+    base(&m);
+    purr_bk_t bk;
+    purr_bk_init(&bk, &vops, &m, &purr_bk_style_dos, 40, 15, 0);
+    purr_bk_auto(&bk);                                            /* the system asked: no menu, no version page */
+    CHECK_EQ(bk.screen, PURR_BK_RUN);
+    CHECK_EQ(m.started[0], PURR_BK_JOB_RESTORE_NET);
+    run_job(&bk);
+    CHECK_EQ(bk.screen, PURR_BK_DONE);
+    for (int i = 0; i < 50; i++) {
+        purr_bk_tick(&bk, 100);
+    }
+    CHECK_EQ(m.reboots, 1);
+}
+
 static void versions_base(mock_t *m)
 {
     base(m);
@@ -779,6 +796,7 @@ int main(void)
     test_dev_server();
     test_weaken();
     test_long_message_wraps();
+    test_auto();
     test_versions();
     test_versions_older();
     test_versions_failures_and_small();

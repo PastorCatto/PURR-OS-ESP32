@@ -1064,7 +1064,8 @@ static purr_oobe_ap_t s_aps[WIZ_MAX_AP];
 static int s_nap;
 static char *s_legal_text;
 static char s_arg_a[64], s_arg_b[72];
-static int s_auto;                                  /* the failure ladder sent us here: nobody to ask, restore everything */
+static int s_auto;                                  /* restore on its own: connect the saved network without asking */
+static int s_requested;                             /* the system asked for this reinstall (Broken Kitty): somebody is there for the setup after it */
 
 static int job_scan(oobe_job_t *job, void *arg)
 {
@@ -1201,7 +1202,7 @@ static int job_restore(oobe_job_t *job, void *arg)
     if (restore_components(1) != 0) {
         halt("Something went wrong while installing. Power it off and on to try again.");
     }
-    mark_install_success_ex(s_auto != 0, true);
+    mark_install_success_ex(s_auto != 0 && !s_requested, true);
     oobe_job_report(job, "All done. Restarting...", 1000);
     return 0;
 }
@@ -1563,15 +1564,18 @@ static void bk_task(void *arg)
 }
 
 /* 0 when the screens are up (the caller then hosts the install jobs and never returns), -1 when the text UI could not start. */
-static int bk_start(void)
+static int bk_start(int auto_restore)
 {
     if (purr_tui_dev_open(0) != 0) {
         return -1;
     }
     s_wizard = 1;                                       /* the jobs report through the job object, not the console */
-    s_auto = 0;
+    s_auto = s_requested = auto_restore;
     s_job = oobe_job_new();
     purr_bk_init(&s_bk, &k_bk_ops, &s_bk, &purr_bk_style_dos, purr_tui_dev_cols(), purr_tui_dev_rows(), purr_tui_dev_small());
+    if (auto_restore) {
+        purr_bk_auto(&s_bk);
+    }
     if (xTaskCreatePinnedToCore(bk_task, "bk-ui", 8192, NULL, 4, NULL, 1) != pdPASS) {
         return -1;
     }
@@ -1625,6 +1629,7 @@ void purr_recovery_loader_main(void)
             auto_mode = 1;
         }
     }
+    const int asked_auto = auto_mode;               /* the flag itself, before the rules below */
 
     /* A reset asks for the automatic reinstall, which joins the saved network. With no saved network (and no wire) there is nothing to join,
      * so fall back to the questions instead of stopping with "no saved network". */
@@ -1657,7 +1662,11 @@ void purr_recovery_loader_main(void)
     }
 
 #if CONFIG_PURR_BOARD_COLOR_LCD && CONFIG_PURR_TUI_RECOVERY
-    if (wizard && bk_start() == 0) {
+    /* Broken Kitty shows its menu, except when the system itself asked for the reinstall (Settings' update, a reset) and nothing failed its check. */
+    purr_handoff_t why;
+    int requested = asked_auto && !setup_mode && purr_kernel_handoff(&why) == 0 && (why.recovery_reasons & PURR_RR_REQUESTED) != 0 &&
+                    (why.recovery_reasons & (PURR_RR_UNSIGNED | PURR_RR_ALTERED | PURR_RR_DAMAGED | PURR_RR_ROLLBACK)) == 0;
+    if (wizard && bk_start(requested) == 0) {
         purr_console_set_muted(1);
         oobe_job_host_run();                            /* the main task runs the install jobs; the screens run on their own task */
     }

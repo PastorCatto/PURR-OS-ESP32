@@ -1230,7 +1230,8 @@ int purr_stage2_take_pending(void)
 
 int purr_stage2_step(purr_cli_t *cli, int step)
 {
-    if (step == 2) {                                    /* the bootloader: staged, then swapped in at once, with a backup; restarts the device when it does */
+    if (step == 2) {                                    /* Broken Kitty first (only a newer or changed one; never the slot this system runs from), then */
+        purr_net_install_run(cli, "loader");            /* the bootloader: staged, then swapped in at once, with a backup; restarts the device when it does */
         int r = purr_net_install_run(cli, "bootloader");
         if (r == 0) {
             purr_swap_setup(cli);

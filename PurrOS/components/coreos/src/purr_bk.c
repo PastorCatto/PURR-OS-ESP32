@@ -669,6 +669,11 @@ static void job_finished(purr_bk_t *bk, int failed)
     }
 }
 
+void purr_bk_auto(purr_bk_t *bk)
+{
+    start(bk, PURR_BK_JOB_RESTORE_NET, NULL, NULL, "Updating", "Connecting to the saved network");
+}
+
 void purr_bk_tick(purr_bk_t *bk, uint32_t dt_ms)
 {
     if (bk->screen == PURR_BK_DONE && bk->result_restart) {

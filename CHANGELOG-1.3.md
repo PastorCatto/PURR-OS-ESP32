@@ -15,5 +15,13 @@
 
 - Meshtastic 0.2.6 starts in **Listen only**: nothing is sent until you turn it off in its Settings.
 
+## Fixed and added overnight (2026-12-22/23; host-tested and compiled unless said, not run on a device)
+- **Updates from Settings finish by themselves again:** when the system asks for a reinstall, Broken Kitty restores at once instead of waiting at its menu.
+- **Broken Kitty updates over the air:** a system update now brings the newer (or rebuilt) loader too, written by KittenOS in the second stage.
+- **Crashes:** opening apps while Meshtastic runs in the background (the loader did not give an app room for its variables); a likely cause of a rare screen panic on the Recents page.
+- **Display and power:** frames are sent by their own task while the next one is drawn; 240 MHz while drawing, 80 MHz idle; Settings lists the apps that keep the device awake.
+- **Settings:** themes under Shells and themes, a Licences page, storage and Developer options in About; the sign-in screen names the build.
+- **Store:** a withdrawn version is never offered and an installed copy of it is flagged; after an OS update the built-in Store replaces an older copy.
+
 ## Not started or not finished
 Waveshare audio and mic (bus ABI 9, catcalls `audio` 1.0 and `mic` 1.0 are decided), the SD card and Doom on the device, the Messages overhaul, the window server, UI packages, the Auditor, the no-PSRAM tiers. See plan1.md, D18 to D25.

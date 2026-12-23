@@ -135,6 +135,13 @@ int purr_sysupdate_check(int use_dev, char *msg, size_t cap)
     int any = 0;
     newer(m, "kernel", kv, what, sizeof(what), &any);
     newer(m, "kittenos", ov, what, sizeof(what), &any);
+    {                                                    /* Broken Kitty: KittenOS writes it after the reinstall (commands.c, stage 2) */
+        char lv[16];
+        slot_version("loader", lv);
+        if (strcmp(lv, "?") != 0) {
+            newer(m, "loader", lv, what, sizeof(what), &any);
+        }
+    }
     {                                                    /* the drivers have no version a device could read back: they are "newer" when the partition is not exactly what the release carries */
         const purr_manifest_entry_t *de = purr_manifest_find(m, "drivers", CONFIG_IDF_TARGET, purr_board()->name);
         if (de != NULL && purr_drvpart_present() && !purr_drvpart_matches(de->size, de->sha256)) {

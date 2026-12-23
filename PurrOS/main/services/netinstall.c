@@ -197,6 +197,28 @@ static const net_install_component_t s_net_install_components[] = {
     {"ui_android", PURR_MOD_UIASSETS, NULL},
 };
 
+/* 1 = leave Broken Kitty as it is: the installed one is newer, or it is exactly the one on offer (a rebuild with the same version is installed). */
+static int loader_is_current(purr_cli_t *cli, const purr_manifest_entry_t *entry)
+{
+    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, "loader");
+    purr_image_header_t h;
+    uint32_t have = 0, want = 0;
+    if (p == NULL || purr_slot_trailer_header(p, &h) != 0) {
+        return 0;
+    }
+    if (purr_version_parse(h.version, strnlen(h.version, sizeof(h.version)), &have) == 0 &&
+        purr_version_parse(entry->version, strlen(entry->version), &want) == 0 && have > want) {
+        purr_cli_printf(cli, "Broken Kitty %.*s is newer than the server's; left alone\n", (int)sizeof(h.version), h.version);
+        return 1;
+    }
+    if (entry->have_payload_sha256 && entry->payload_size == h.payload_size && memcmp(entry->payload_sha256, h.payload_sha256, PURR_SHA256_LEN) == 0 &&
+        have == want) {
+        purr_cli_puts(cli, "Broken Kitty is up to date\n");
+        return 1;
+    }
+    return 0;
+}
+
 static int is_ui_pack(const char *component)
 {
     return strcmp(component, "ui_w10m") == 0 || strcmp(component, "ui_android") == 0;
@@ -496,6 +518,10 @@ int purr_net_install_run(purr_cli_t *cli, const char *component)
     purr_cli_printf(cli, "found %s %s (%u bytes)\n", component, entry->version, (unsigned)entry->size);
     if (strcmp(component, "drivers") == 0) {
         return net_install_drivers(cli, entry);
+    }
+
+    if (strcmp(component, "loader") == 0 && loader_is_current(cli, entry)) {
+        return 0;
     }
 
     if (strcmp(component, "bootloader") == 0 && !PURR_BOOTLOADER_OTA) {
