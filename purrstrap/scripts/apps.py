@@ -191,7 +191,7 @@ def build(ctx, project, board, out):
     ok, perms = _modules.manifest_perms(ctx, manifest_path, name)
     if not ok:
         return 1
-    return _modules.build(ctx, board, ",".join(sources), entry, "app", name, version, out, app_meta=meta, perms=perms)
+    return _modules.build(ctx, board, ",".join(sources), entry, "app", name, version, out, app_meta=meta, perms=perms, manifest=manifest_path)
 
 
 SCRIPT = Script(

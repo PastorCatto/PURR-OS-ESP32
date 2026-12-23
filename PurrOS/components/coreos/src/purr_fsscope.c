@@ -1,5 +1,6 @@
 /* purr_fsscope.c - see purr_fsscope.h. */
 #include "purr_fsscope.h"
+#include "purr_util.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -111,4 +112,22 @@ int purr_fsscope_visible(const char *dir, const char *name, const char *user)
     }
     int n = snprintf(child, sizeof(child), "%s%s%s", dir, strcmp(dir, "/") == 0 ? "" : "/", name);
     return n > 0 && (size_t)n < sizeof(child) && purr_fsscope_need(child, user, 0) != PURR_FSSCOPE_DENY;
+}
+
+int purr_fsscope_app_sd(const char *path, const char *app)
+{
+    if (!purr_fsscope_path_ok(path) || app == NULL || !purr_name_is_safe(app, 32)) {      /* FAT would take "doom." or a short name for another folder */
+        return 0;
+    }
+    const char *rel = below(path, "/sd/purr");
+    const char *mine = rel != NULL ? below(rel, app) : NULL;
+    if (mine == NULL) {
+        return 0;
+    }
+    for (const char *q = mine; *q != '\0'; q++) {
+        if ((*q == '.' || *q == ' ') && (q[1] == '/' || q[1] == '\0')) {
+            return 0;
+        }
+    }
+    return 1;
 }

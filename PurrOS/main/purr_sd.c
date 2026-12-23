@@ -255,6 +255,20 @@ void purr_sd_status(purr_sd_status_t *out)
 
 /* ---------------------------------------------------------------- files */
 
+int purr_sd_read_at(const char *path, uint32_t offset, void *buf, uint32_t len)
+{
+    if (!purr_sd_is_path(path) || !purr_sd_present()) {
+        return -1;
+    }
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        return -1;
+    }
+    int n = fseek(f, (long)offset, SEEK_SET) == 0 ? (int)fread(buf, 1, len, f) : -1;
+    fclose(f);
+    return n;
+}
+
 int purr_sd_read(const char *path, purr_fs_read_fn cb, void *ctx)
 {
     if (!purr_sd_is_path(path) || !purr_sd_present()) {
@@ -382,6 +396,7 @@ void purr_sd_status(purr_sd_status_t *out)
     snprintf(out->why, sizeof(out->why), "%s", "This build has no SD card support.");
 }
 int purr_sd_read(const char *path, purr_fs_read_fn cb, void *ctx) { (void)path; (void)cb; (void)ctx; return -1; }
+int purr_sd_read_at(const char *path, uint32_t offset, void *buf, uint32_t len) { (void)path; (void)offset; (void)buf; (void)len; return -1; }
 int purr_sd_write(const char *path, const void *data, uint32_t len) { (void)path; (void)data; (void)len; return -1; }
 int purr_sd_mkdir(const char *path) { (void)path; return -1; }
 int purr_sd_remove(const char *path) { (void)path; return -1; }

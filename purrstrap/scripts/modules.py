@@ -56,6 +56,7 @@ APP_KIND = "app"
 # What the kernel's loader will take, code and variables (.bss) together, in 64 KB pages (PurrOS/main/commands.c PURR_*_LOAD_MAX_PAGES).
 LOADER_PAGE = 65536
 LOADER_PAGES = {APP_KIND: 4}       # every other kind: 1
+GAME_PAGES = 16                    # an app whose manifest says kind = "game"
 
 # Far enough apart that a real relocated address can't be mistaken for an unrelated
 # small integer constant that happens to differ between builds for some other reason.
@@ -258,10 +259,10 @@ def loaded_size(code):
     return len(code), 0
 
 
-def check_budget(ctx, kind, code):
+def check_budget(ctx, kind, code, game=False):
     """True when the loader will take a module of this size. It refuses a bigger one, so this stops it here, with the numbers."""
     size, bss = loaded_size(code)
-    pages = LOADER_PAGES.get(kind, 1)
+    pages = GAME_PAGES if game else LOADER_PAGES.get(kind, 1)
     used = (size + bss + LOADER_PAGE - 1) // LOADER_PAGE
     if size + bss > pages * LOADER_PAGE:
         ctx.error(f"too big to load: {size} bytes of code and {bss} of variables need {used} pages of 64 KB; a {kind} gets {pages}")
@@ -414,7 +415,13 @@ def build(ctx, board, source, entry, kind, name, version, out, app_meta=None, pe
     if split is None:
         return 1
     data_relocs, code_relocs = split
-    if not check_budget(ctx, kind, code_a):
+    game = False
+    if kind == APP_KIND:
+        mpath = manifest or os.path.join(os.path.dirname(os.path.abspath(sources[0])), "manifest.toml")
+        if os.path.isfile(mpath):
+            with open(mpath, "rb") as fh:
+                game = tomllib.load(fh).get("kind") == "game"
+    if not check_budget(ctx, kind, code_a, game):
         return 1
 
     payload = pack_payload(entry_offset, data_relocs, code_relocs, code_a)
@@ -428,6 +435,8 @@ def build(ctx, board, source, entry, kind, name, version, out, app_meta=None, pe
         subtype |= pappmeta.IMGF_APP_META
     if decl is not None:
         subtype |= pappmeta.IMGF_APP_PERMS
+    if game:
+        subtype |= pappmeta.IMGF_APP_GAME
     image = pimg.make_image(name, version, image_type, subtype, payload, chip_id) + trailer
 
     dest = out or os.path.join(out_dir, f"{name}.cat")

@@ -119,7 +119,7 @@ The same container and loader also serve **command modules**: `about`, `apps`, `
 ## What is not finished
 
 - **Not verified on a device:** the crash guard, one-at-a-time driver install, and deferred loading (built 2026-11-05, run in the VM at most). The LoRa driver shares the SPI bus with the display and SD card and was the main suspect for the 2026-11-05 crash; install it last ([plan9.md](../plan9.md)).
-- **No audio driver class.** There is no I2S output driver and no `audio` catcall ([plan9.md](../plan9.md)).
+- **Audio:** the class is `PURR_DRV_CLASS_AUDIO` with the `audio` catcall; drivers `es8311` (codec) and `i2s-amp` (MAX98357A, the T-Deck's speaker, 2026-12-23, not run on a device).
 - **Driver signing is meant to be restricted** after the key rotation, so the developer key signs only in developer mode (owner decision, [plan3.md](../plan3.md)). It is not in `purr_role_may_sign()` yet ([chapter 03](03-trust-and-keys.md)).
 - **The pack idea** (a signed list that sets up a whole board with per-board pins) in [Drivers/SPEC.md](../Drivers/SPEC.md) section 2 is design; the real mechanism is the board file plus the per-driver index. Drivers/SPEC.md section 4 also still says code drivers are built into the kernel "until the spike passes"; that is out of date, drivers load from files now.
 - **Open:** dependencies between drivers, two drivers matching one device, and rolling a bad driver back ([Drivers/SPEC.md](../Drivers/SPEC.md) section 6, [plan8.md](../plan8.md) "Driver foundation").

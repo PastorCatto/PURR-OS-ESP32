@@ -408,6 +408,7 @@ typedef struct {
 #define PURR_GBTN_START  (1u << 10)
 #define PURR_GBTN_SELECT (1u << 11)
 #define PURR_GBTN_OPTION (1u << 12)
+#define PURR_GAME_MEMORY_MAX (5u * 1024u * 1024u)   /* the most memory() gives (purr_cc_game_t version 3) */
 #define PURR_GBTN_MENU   (1u << 13)   /* held: the OS takes the game back to the start screen after a second */
 
 typedef struct {
@@ -425,6 +426,10 @@ typedef struct {
     uint16_t *(*surface)(int w, int h);                 /* the frame buffer, w * h RGB565 pixels in PSRAM, one per game (a second call with the same size gives the same one); NULL if it does not fit or the game is not in front */
     int      (*present)(int x, int y, int w, int h);    /* shows the rectangle (surface pixels) that changed; 0, or < 0 when the game is not in front */
     int      (*display)(void);                          /* where the picture goes now: 0 this panel, 1 a second display */
+
+    /* ---- version 3 (appended) ---- A game's working memory: one block in PSRAM, zeroed, data only (never executable), the game's own for catcall pointers, kept until
+     * the game is destroyed. A second call gives the same block if it is big enough. NULL over PURR_GAME_MEMORY_MAX, without PSRAM, or while another game holds one. */
+    void     *(*memory)(uint32_t bytes);
 } purr_cc_game_t;
 
 

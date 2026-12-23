@@ -34,6 +34,7 @@ void purr_sd_status(purr_sd_status_t *out);
 
 /* File operations on a path under /sd, shaped like purr_fs's. 0 or a positive count on success, negative on failure. */
 int purr_sd_read(const char *path, purr_fs_read_fn cb, void *ctx);
+int purr_sd_read_at(const char *path, uint32_t offset, void *buf, uint32_t len);   /* bytes read from `offset`, or -1 */
 int purr_sd_write(const char *path, const void *data, uint32_t len);
 int purr_sd_mkdir(const char *path);
 int purr_sd_remove(const char *path);                  /* a file or an empty folder */

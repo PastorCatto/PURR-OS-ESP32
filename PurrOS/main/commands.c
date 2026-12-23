@@ -3312,6 +3312,8 @@ static purr_load_result_t load_relocatable_image(uint8_t *rb, size_t len, const 
 /* `expected_subtype` is -1 for "any" (every module and app today) or a PURR_MOD_* the file must carry: a shell is the only caller that sets it, so a driver or any other
  * module signed by a trusted key can never be loaded as a shell. For PURR_MOD_SHELL the shell header at the start of the code is checked before anything is
  * mapped (ABI version, export count) and its bss size is added to the mapped block (zeroed memory after the code, where the linker put .bss). */
+#define PURR_GAME_LOAD_MAX_PAGES 16            /* a signed app whose header says it is a game: 1 MB of code and variables (purrstrap's GAME_PAGES) */
+
 static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, const char *path, const char *log_tag,
                                                     uint32_t max_pages, uint8_t expected_image_type, int expected_subtype,
                                                     uint8_t **out_databuf, void **out_exec_ptr,
@@ -3482,6 +3484,9 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     /* Round up to a whole number of pages -- esp_mmu_map needs a page-aligned length, and this
      * is also where "too big" gets decided, against the caller's own budget rather than a
      * single hardcoded page. The budget covers the variables too. */
+    if (hdr.image_type == PURR_IMG_APP && (hdr.flags & PURR_IMGF_APP_GAME) != 0) {
+        max_pages = PURR_GAME_LOAD_MAX_PAGES;         /* a game engine is several hundred KB (plan6.md, full-screen games) */
+    }
     uint64_t need = (uint64_t)layout.code_size + extra;
     if (need > (uint64_t)max_pages * CONFIG_MMU_PAGE_SIZE) {
         ESP_LOGW(log_tag, "%s: too big (%u bytes of code, %u of variables, room for %u page(s))", path,

@@ -33,6 +33,8 @@ int purr_catrt_perm_answer(int answer, char *next_app, size_t cap, int *next_per
 /* May the calling app use this permission now? PURR_POWER_OK (0), PURR_POWER_DENIED, or PURR_POWER_ASK (a prompt is up: wait for
  * PURR_APPEV_PERM, then call again). Other catcalls (files) gate with it too. */
 int purr_catrt_perm_gate(int perm);
+
+int purr_catrt_perm_prompt_up(void);            /* 1 while a permission prompt is waiting for an answer */
 /* Whether the calling app could have this permission at all (declared, and not refused for good), without asking: for a value that only an app using the feature
  * should see, such as an identifier of this device. 1 also for a caller that is not an app. */
 int purr_catrt_perm_possible(int perm);

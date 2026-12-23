@@ -78,6 +78,10 @@ static const purr_kv_cfg_t s_lora_cfg = {.count = 6, .kv = {{"cs", 9}, {"rst", -
  * extra_pins are each device's own pins beyond the shared SPI bus (display: cs, dc, rst,
  * backlight) or beyond its own I2C bus entirely (keyboard: none -- sda/scl are the bus
  * itself, not extra). */
+/* The speaker: a MAX98357A amplifier on I2S, with no control bus (LilyGO's utilities.h: word select 5, bit clock 7, data 6). The "i2s-amp" driver is a signed
+ * module; with none loaded the board is simply silent. */
+static const purr_kv_cfg_t s_speaker_cfg = {.count = 4, .kv = {{"i2s", 0}, {"bclk", 7}, {"ws", 5}, {"dout", 6}}};
+
 static const purr_device_t s_devices[] = {
     {
         .name = "display", .compatible = "st7789", .priority = PURR_PRI_REQUIRED,
@@ -126,6 +130,11 @@ static const purr_device_t s_devices[] = {
         .name = "trackball", .compatible = "trackball-gpio", .priority = PURR_PRI_OPTIONAL,
         .extra_pins = {3, 15, 1, 2, 0, PURR_PIN_NONE},
         .cfg = &s_trackball_cfg,
+    },
+    {
+        .name = "speaker", .compatible = "i2s-amp", .priority = PURR_PRI_OPTIONAL,
+        .extra_pins = {7, 5, 6, PURR_PIN_NONE, PURR_PIN_NONE, PURR_PIN_NONE},
+        .cfg = &s_speaker_cfg,
     },
 };
 

@@ -61,6 +61,8 @@ typedef struct {
  * not an app task (the kernel calling its own table). A catcall that takes a buffer from an app asks this before it touches the buffer. purr_catrt_str_ok: a NUL-terminated string
  * of at most max bytes (the NUL included) inside the app's memory. A refusal is counted and logged once per app. */
 int purr_catrt_ptr_ok(const void *p, size_t len, int write);
+/* Adds a read and write range to the calling app's table (purr_catrt_ptr_ok): 0, or -1 when not an app or the table is full. */
+int purr_catrt_grant(const void *p, size_t len);
 int purr_catrt_str_ok(const char *s, size_t max);
 
 /* Starts the manager task and loads /etc/apps.conf (planting a default one the first time), then
@@ -98,6 +100,7 @@ void purr_catrt_set_storage(const void *table, void (*release)(int slot));
 /* For those tables: who is calling (the app's slot 0..PURR_RT_MAX_APPS-1, and its name), or -1 when the
  * calling task is not an app. */
 int purr_catrt_caller(char *name, size_t cap);
+int purr_catrt_caller_kind(void);                  /* the calling app's PURR_APP_KIND_*, or -1 */
 /* 1 when the calling task is an app's, even one that is being closed (which purr_catrt_caller no longer names). */
 int purr_catrt_on_app_task(void);
 /* Queues a PURR_APPEV_UI event on an app's own task. Never blocks; safe from the UI task. */
@@ -167,7 +170,7 @@ void purr_catrt_set_mic(const void *table);             /* purr_catrt_audio.c */
 void purr_catrt_set_radio(const void *table);           /* purr_catrt_radio.c */
 void purr_catrt_set_settings(const void *table);        /* purr_catrt_settings.c */
 void purr_catrt_set_link(const void *table);            /* purr_catrt_link.c */
-void purr_catrt_set_game(const void *table, void (*lifecycle)(int slot, int ev));
+void purr_catrt_set_game(const void *table, void (*lifecycle)(int slot, int ev), void (*sync)(int want));
 
 /* A short line for the user when the runtime closed an app to make room ("Closed Notes to free memory") or refused a service. The shell
  * polls this from its UI timer, so the runtime's own task never waits on the UI. 1 = a line was copied out. */

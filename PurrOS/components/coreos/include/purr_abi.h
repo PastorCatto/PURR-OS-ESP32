@@ -45,6 +45,8 @@ extern "C" {
 #define PURR_IMGF_APP_META         (1u << 8)
 /* PURR_IMGF_APP_PERMS: the app declares the permissions it may ask for (purr_appmeta.h, the block before the "PBSS" trailer). Apps only; an older app has it clear. */
 #define PURR_IMGF_APP_PERMS        (1u << 9)
+/* PURR_IMGF_APP_GAME: the manifest says kind = "game": the loader gives the app a larger code budget (PURR_GAME_LOAD_MAX_PAGES). Signed with the header. */
+#define PURR_IMGF_APP_GAME         (1u << 10)
 
 #define PURR_MOD_KERNEL            1
 #define PURR_MOD_COREOS            2

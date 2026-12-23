@@ -28,6 +28,11 @@ int purr_fsscope_need(const char *path, const char *user, int write);
 /* Whether the entry `name` of the folder `dir` is shown in a listing: what no app may read is not listed either. */
 int purr_fsscope_visible(const char *dir, const char *name, const char *user);
 
+/* Whether `path` is inside (or is) the calling app's own folder on the SD card, /sd/purr/<app>/ (the folder the Store puts an SD asset of that name in). An app
+ * may read that folder without asking, like Android's app-specific directory, and nothing else on the card through this. Segments ending in '.' or ' ' are
+ * refused: FAT drops them, so two spellings would reach one file. */
+int purr_fsscope_app_sd(const char *path, const char *app);
+
 #ifdef __cplusplus
 }
 #endif

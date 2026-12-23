@@ -25,6 +25,7 @@
 #define TAG "storage-cc"
 #define STORE_HANDLES 4
 #define STORE_FILE_MAX 16384
+#define STORE_GAME_FILE_MAX (256 * 1024)         /* a game's save files are larger (Doom's run to about 180 KB) */
 #define STORE_PATH 112
 
 typedef struct {
@@ -39,6 +40,8 @@ typedef struct {
 static fh_t s_fh[PURR_RT_MAX_APPS][STORE_HANDLES];
 
 /* ---------------------------------------------------------------- paths */
+
+static size_t file_max(void) { return purr_catrt_caller_kind() == PURR_APP_KIND_GAME ? STORE_GAME_FILE_MAX : STORE_FILE_MAX; }
 
 static int rel_ok(const char *rel)
 {
@@ -172,7 +175,7 @@ static int cc_open(const char *rel, int flags)
     if (!exists && !(flags & PURR_CC_O_CREATE)) {
         return -1;
     }
-    if (exists && size > STORE_FILE_MAX) {
+    if (exists && size > file_max()) {
         return -1;
     }
     f->cap = (size_t)(exists ? size : 0) + 256;
@@ -227,11 +230,15 @@ static int cc_write(int h, const void *buf, size_t len)
     if (f->flags & PURR_CC_O_APPEND) {
         f->pos = f->len;
     }
-    if (f->pos + len > STORE_FILE_MAX) {
+    size_t max = file_max();
+    if (f->pos > max || len > max - f->pos) {
         return -1;
     }
     if (f->pos + len > f->cap) {
         size_t ncap = f->pos + len + 256;
+        if (ncap < f->cap * 2) {
+            ncap = f->cap * 2;                                 /* a save written a piece at a time must not be copied once per piece */
+        }
         uint8_t *nb = alloc(ncap);
         if (nb == NULL) {
             return -1;
@@ -261,7 +268,7 @@ static int cc_seek(int h, long offset, int whence)
     }
     long base = whence == 1 ? (long)f->pos : whence == 2 ? (long)f->len : 0;
     long np = base + offset;
-    if (np < 0 || np > STORE_FILE_MAX) {
+    if (np < 0 || np > (long)file_max()) {
         return -1;
     }
     f->pos = (size_t)np;

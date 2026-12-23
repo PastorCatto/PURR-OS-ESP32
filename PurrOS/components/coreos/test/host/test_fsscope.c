@@ -112,11 +112,38 @@ static void test_listing(void)
     CHECK_EQ(purr_fsscope_visible("/etc", NULL, "al"), 0);
 }
 
+static void test_app_sd(void)
+{
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom", "doom"), 1);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/doom1.wad", "doom"), 1);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/sub/a.txt", "doom"), 1);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom2/doom1.wad", "doom"), 0);     /* another app's folder, not a prefix match */
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/other/x", "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr", "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/doom1.wad", "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/Doom/x", "doom"), 0);              /* only the exact spelling */
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/../other/x", "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/.. /x", "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/x.", "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/a ", "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/.hidden", "doom"), 1);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom./x", "doom."), 0);             /* FAT drops a trailing dot: this is the doom folder */
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom /x", "doom "), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/MESHTA~1/x", "MESHTA~1"), 0);       /* a FAT short name of another folder */
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/my-game_2/x", "my-game_2"), 1);
+    CHECK_EQ(purr_fsscope_app_sd("/home/al/x", "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr//x", ""), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/a/b/x", "a/b"), 0);
+    CHECK_EQ(purr_fsscope_app_sd(NULL, "doom"), 0);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/x", NULL), 0);
+}
+
 int main(void)
 {
     test_paths();
     test_home();
     test_system();
     test_listing();
+    test_app_sd();
     TK_DONE("test_fsscope");
 }

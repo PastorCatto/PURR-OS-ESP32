@@ -658,8 +658,9 @@ static int bus_i2s_write(uint32_t h, const int16_t *frames, size_t frame_count, 
         return -1;
     }
     size_t done = 0;
-    if (i2s_channel_write(s_i2s[h - 1].tx, frames, frame_count * 4, &done, timeout_ms) != ESP_OK && done == 0) {
-        return -1;
+    esp_err_t e = i2s_channel_write(s_i2s[h - 1].tx, frames, frame_count * 4, &done, timeout_ms);
+    if (e != ESP_OK && e != ESP_ERR_TIMEOUT && done == 0) {
+        return -1;                                              /* a full buffer is 0 frames written, not a fault */
     }
     return (int)(done / 4);
 }

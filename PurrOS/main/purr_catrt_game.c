@@ -19,6 +19,7 @@
 #include "purr_catcalls.h"
 #include "purr_surface.h"
 #include "purr_catrt.h"
+#include "purr_catrt_power.h"
 #include "purr_display.h"
 #include "purr_driver.h"
 #include "purr_kernel.h"
@@ -44,6 +45,9 @@ static uint16_t *s_scratch;                     /* blocks of the picture on thei
 static int (*s_remote)(const uint16_t *px, int w, int h);
 static int s_remote_on;
 static int s_surf_slot = -1;                    /* the game the buffer belongs to: it lives as long as that game does, not while it is in front */
+static void *s_mem;                             /* a game's working memory (memory(), version 3): the same lifetime as its buffer */
+static uint32_t s_mem_len;
+static int s_mem_slot = -1;
 static int s_letterboxed;                       /* the bars around a picture smaller than the panel were blacked out for this turn in front */
 static int s_pw, s_ph;                          /* the panel, read once at init */
 
@@ -125,6 +129,14 @@ static void surface_free(void)
     s_surf_slot = -1;
 }
 
+static void memory_free(void)
+{
+    heap_caps_free(s_mem);
+    s_mem = NULL;
+    s_mem_len = 0;
+    s_mem_slot = -1;
+}
+
 static void release(void)
 {
     if (s_owner < 0) {
@@ -145,16 +157,38 @@ static void release(void)
     ESP_LOGI(TAG, "slot %d gave the screen back", was);
 }
 
-/* Called by the runtime after a game's RESUME or PAUSE callback returned, and when it is torn down. */
+/* Called by the runtime after a game's RESUME or PAUSE callback returned, and when it is torn down. A permission prompt is drawn by the shell, so while
+ * one is up no game has the screen: sync() gives it back once the user has answered. */
 static void lifecycle(int slot, int ev)
 {
     if (ev == PURR_RT_EV_RESUME) {
-        take(slot);
+        if (!purr_catrt_perm_prompt_up()) {
+            take(slot);
+        }
     } else if (s_owner == slot) {
         release();
     }
     if (ev == PURR_RT_EV_DESTROY && s_surf_slot == slot) {
         surface_free();                                  /* the game is gone: its buffer goes (a pause keeps it) */
+    }
+    if (ev == PURR_RT_EV_DESTROY && s_mem_slot == slot) {
+        memory_free();
+    }
+}
+
+/* The manager's safety net: `want` is the game in front (-1 none). */
+static void sync(int want)
+{
+    if (want >= 0 && purr_catrt_perm_prompt_up()) {
+        want = -1;
+    }
+    if (s_owner != want) {
+        if (s_owner >= 0) {
+            release();
+        }
+        if (want >= 0) {
+            take(want);
+        }
     }
 }
 
@@ -272,9 +306,33 @@ static void cc_quit(void)
     }
 }
 
+static void *cc_memory(uint32_t bytes)
+{
+    int me = purr_catrt_caller(NULL, 0);
+    if (me < 0 || bytes == 0 || bytes > PURR_GAME_MEMORY_MAX) {
+        return NULL;
+    }
+    if (s_mem != NULL) {
+        return s_mem_slot == me && bytes <= s_mem_len ? s_mem : NULL;
+    }
+    void *p = heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (p == NULL) {
+        return NULL;
+    }
+    if (purr_catrt_grant(p, bytes) != 0) {
+        heap_caps_free(p);
+        return NULL;
+    }
+    s_mem = p;
+    s_mem_len = bytes;
+    s_mem_slot = me;
+    ESP_LOGI(TAG, "slot %d: %u bytes of game memory", me, (unsigned)bytes);
+    return p;
+}
+
 static purr_cc_game_t s_cc_game = {
-    .version = 2, .lcd_write = cc_lcd_write, .buttons = cc_buttons, .ticks_us = cc_ticks_us, .quit = cc_quit,
-    .surface = cc_surface, .present = cc_present, .display = cc_display,
+    .version = 3, .lcd_write = cc_lcd_write, .buttons = cc_buttons, .ticks_us = cc_ticks_us, .quit = cc_quit,
+    .surface = cc_surface, .present = cc_present, .display = cc_display, .memory = cc_memory,
 };
 
 void purr_catrt_game_init(void)
@@ -287,5 +345,5 @@ void purr_catrt_game_init(void)
         s_pw = info.width;
         s_ph = info.height;
     }
-    purr_catrt_set_game(&s_cc_game, lifecycle);
+    purr_catrt_set_game(&s_cc_game, lifecycle, sync);
 }

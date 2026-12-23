@@ -12,6 +12,7 @@ import tomllib
 
 IMGF_APP_META = 1 << 8
 IMGF_APP_PERMS = 1 << 9
+IMGF_APP_GAME = 1 << 10      # the manifest says kind = "game": the loader gives it more code pages (purr_abi.h)
 DECL_MAGIC = 0x4D524550                # "PERM"
 DECL_VERSION = 1
 DECL_SIZE = 16

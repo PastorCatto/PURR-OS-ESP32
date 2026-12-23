@@ -2069,8 +2069,8 @@ static void page_security(void)
 
     cm_space(s_body, 4);
     cm_title(s_body, "Privacy");
-    cm_dim(s_body, "App permissions (camera, location, files) are not built yet. For now an app can do what "
-                   "the system lets any signed app do.");
+    cm_dim(s_body, "An app asks before it uses your files, messages, contacts, microphone, network or radio. "
+                   "Change an answer under Apps.");
 
     if (purr_theme_skin() != PURR_SKIN_ANDROID) {                   /* in the Android layout it is under Applications > Development */
         cm_space(s_body, 4);

@@ -48,7 +48,7 @@ app's own storage folder, `system` (read-only battery, time, memory), audio outp
 | `contacts` | Reading and changing the address book (`../Messaging/SPEC.md`). Added 2026-11-05, draft. |
 | `gps` | Location, as parsed fixes |
 | `gps-raw` | The raw GPS stream (`gps_raw`) |
-| `shared-storage` | Files outside the app's own folder: the signed-in user's home, read and write (`files` catcall). The SD card is not mounted by any driver yet. |
+| `shared-storage` | Files outside the app's own folder: the signed-in user's home, read and write (`files` catcall). An app reads its own folder on the SD card, `/sd/purr/<app>/`, without this or any permission (2026-12-23); it cannot write there. |
 | `system-files` | Reading (never changing) the rest of the file system through the `files` catcall. Administrators only. |
 | `input-monitor` | Reading keys while the app is not focused |
 | `mic` | Recording sound with the microphone (a later catcall, `mic`). Its own permission: `audio` (playback) never implies it. Named `mic`, not "audio-input" (owner, 2026-12-19). On a hardened (DEV_LOCKED) device it is asked on every use and never saved; the powerful permissions (`system-files`, `manage-devices`, `install-apps`) are granted for the session only. Added 2026-12-19 (plan9.md). |

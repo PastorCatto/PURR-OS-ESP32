@@ -358,6 +358,8 @@ def build_recovery_manifests(repo):
         if not pimg.is_purr_image(data) or len(data) < pimg.HEADER_SIZE:
             continue
         f = pimg.header_fields(pimg.parse_header(data))
+        if f["image_type"] == pimg.IMG_MODULE and (f["flags"] & 0xFF) == pimg.MOD_DRIVER:
+            continue                        # a driver is listed in drivers.manifest (make_drivers_index.py), never as a system module
         sha = hashlib.sha256(data).hexdigest()
         immutable = _immutable_name(m.group(1), m.group(2), sha, m.group(3))
         if not os.path.exists(os.path.join(rdir, immutable)):

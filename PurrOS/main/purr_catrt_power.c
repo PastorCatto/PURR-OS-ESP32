@@ -162,6 +162,14 @@ static int gate(int perm, int *slot_out)
     return rc;
 }
 
+int purr_catrt_perm_prompt_up(void)
+{
+    lock();
+    int up = s_npend > 0;
+    unlock();
+    return up;
+}
+
 void purr_catrt_perm_use(int perm)
 {
     char name[32];

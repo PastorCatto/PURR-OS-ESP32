@@ -51,6 +51,8 @@ static int use_ext_stacks(void)
 #define INTERNAL_RESERVE  (16 * 1024)      /* internal RAM kept for the system's own tasks and the 12-14 KB job tasks (Device Manager, Store); 24 KB until 2026-11-05, when
                                             * the apps' stacks moved to PSRAM (an app at 29 KB free could not open: it needed 8 + 2 + 24) */
 #define APP_STACK_EXT_BYTES 12288          /* an app's task stack in PSRAM: room for the file system on its own stack, and nothing of it is fast RAM */
+#define APP_STACK_GAME_BYTES 32768        /* a game engine recurses deeper than an app (Doom's renderer): in PSRAM only */
+#define EXT_STACK_OF(d) ((d)->t2.kind == PURR_APP_KIND_GAME ? APP_STACK_GAME_BYTES : APP_STACK_EXT_BYTES)
 #define APP_INTERNAL_EXT    1024           /* what such an app still holds in fast RAM: its task record, and slack */
 #define MAX_TIMERS        4
 #define EVENT_RING        16
@@ -132,6 +134,7 @@ static void (*s_power_frozen)(int slot);
 static const void *s_game_table;
 static const void *s_audio_table, *s_mic_table, *s_media_table, *s_radio_table, *s_link_table, *s_settings_table;
 static void (*s_game_lifecycle)(int slot, int ev);
+static void (*s_game_sync)(int want);     /* see game_sync() */
 static portMUX_TYPE s_notice_mux = portMUX_INITIALIZER_UNLOCKED;
 static char s_notice[64];
 static const purr_catrt_platform_t *s_plat;
@@ -206,6 +209,13 @@ int purr_catrt_event_next(uint32_t *cursor, char *line, size_t cap)
 }
 
 static rtdev_t *cur_dev(void);
+
+/* A block the system hands the calling app (a game's memory): its pointers into it are the app's own for as long as the app lives (the table is made anew at every start). */
+int purr_catrt_grant(const void *p, size_t len)
+{
+    rtdev_t *d = cur_dev();
+    return d != NULL && purr_up_add(&d->up, p, len, PURR_UP_R | PURR_UP_W) == 0 ? 0 : -1;
+}
 
 int purr_catrt_ptr_ok(const void *p, size_t len, int write)
 {
@@ -506,7 +516,7 @@ static int host_load(void *ctx, const char *name, purr_rt_app_t *out)
     out->env = &s_env;
     out->handle = (uint32_t)(d - s_dev) + 1;
     int ext = use_ext_stacks();
-    out->memory_needed = (d->t2.memory_needed ? d->t2.memory_needed : 16384) + (ext ? APP_STACK_EXT_BYTES : APP_STACK_BYTES);
+    out->memory_needed = (d->t2.memory_needed ? d->t2.memory_needed : 16384) + (ext ? EXT_STACK_OF(d) : APP_STACK_BYTES);
     out->internal_needed = ext ? APP_INTERNAL_EXT : APP_STACK_BYTES + APP_INTERNAL_EXTRA;
     out->kind = d->t2.kind;
     out->flags = d->t2.flags;
@@ -645,7 +655,7 @@ static void app_task(void *arg)
     app_msg_t m;
     {
         uint8_t *lo = (uint8_t *)pxTaskGetStackStart(xTaskGetCurrentTaskHandle());
-        purr_up_add(&d->up, lo, d->task_in_fast || !d->ext_stack ? APP_STACK_BYTES : APP_STACK_EXT_BYTES, PURR_UP_R | PURR_UP_W);
+        purr_up_add(&d->up, lo, d->task_in_fast || !d->ext_stack ? APP_STACK_BYTES : EXT_STACK_OF(d), PURR_UP_R | PURR_UP_W);
     }
     for (;;) {
         if (xQueueReceive(d->q, &m, portMAX_DELAY) != pdTRUE) {
@@ -711,9 +721,9 @@ static int host_deliver(void *ctx, int id, const purr_rt_app_t *app, const purr_
         BaseType_t made = pdFAIL;
         if (d->q != NULL && d->done != NULL && d->thaw != NULL) {
             if (d->ext_stack) {
-                made = xTaskCreateWithCaps(app_task, tname, APP_STACK_EXT_BYTES, d, 4, &d->task, MALLOC_CAP_SPIRAM);
+                made = xTaskCreateWithCaps(app_task, tname, EXT_STACK_OF(d), d, 4, &d->task, MALLOC_CAP_SPIRAM);
             }
-            if (made != pdPASS) {                       /* no PSRAM stack (or switched off): the old way, 8 KB of fast RAM; the queue and semaphores are deleted as they were made */
+            if (made != pdPASS && !(d->ext_stack && d->t2.kind == PURR_APP_KIND_GAME)) {   /* a game never falls back to 8 KB: it would overflow. Otherwise, no PSRAM stack (or switched off): the old way, 8 KB of fast RAM; the queue and semaphores are deleted as they were made */
                 made = xTaskCreate(app_task, tname, APP_STACK_BYTES, d, 4, &d->task);
                 if (made == pdPASS && d->ext_stack) {
                     ESP_LOGW(TAG, "%s: no PSRAM for its stack, running on a fast RAM one", d->name);
@@ -1067,6 +1077,12 @@ int purr_catrt_caller(char *name, size_t cap)
     return (int)(d - s_dev);
 }
 
+int purr_catrt_caller_kind(void)
+{
+    rtdev_t *d = cur_dev();
+    return d != NULL && !d->closing ? (int)d->t2.kind : -1;
+}
+
 void purr_catrt_set_audio(const void *table) { s_audio_table = table; }
 void purr_catrt_set_mic(const void *table) { s_mic_table = table; }
 void purr_catrt_set_media(const void *table) { s_media_table = table; }
@@ -1074,10 +1090,11 @@ void purr_catrt_set_radio(const void *table) { s_radio_table = table; }
 void purr_catrt_set_link(const void *table) { s_link_table = table; }
 void purr_catrt_set_settings(const void *table) { s_settings_table = table; }
 
-void purr_catrt_set_game(const void *table, void (*lifecycle)(int slot, int ev))
+void purr_catrt_set_game(const void *table, void (*lifecycle)(int slot, int ev), void (*sync)(int want))
 {
     s_game_table = table;
     s_game_lifecycle = lifecycle;
+    s_game_sync = sync;
 }
 
 void purr_catrt_set_power_frozen(void (*frozen)(int slot))
@@ -1533,6 +1550,24 @@ static int do_reload(req_t *r)
     return bad;
 }
 
+/* Who should have the screen now: the game in front, or nobody. Run after every request and at least once a second, so a game whose PAUSE timed out
+ * (a callback that ran long) still gives the screen back, and one that waited for a permission answer gets it. */
+static void game_sync(void)
+{
+    if (s_game_sync == NULL) {
+        return;
+    }
+    int want = -1;
+    for (int i = 0; i < PURR_RT_MAX_APPS; i++) {
+        const rtdev_t *d = &s_dev[i];
+        if (d->id != 0 && d->id == s_rt.fg_id && d->t2.kind == PURR_APP_KIND_GAME && !d->closing) {
+            want = i;
+            break;
+        }
+    }
+    s_game_sync(want);
+}
+
 static void manager_task(void *arg)
 {
     (void)arg;
@@ -1566,6 +1601,7 @@ static void manager_task(void *arg)
             }
             req_release(r);
         }
+        game_sync();
         uint32_t now = host_now(NULL);
         if (now - last_tick >= 1000) {
             last_tick = now;

@@ -3,7 +3,7 @@
  *
  * The file system itself checks no owners (purr_fs.c), so what an app may reach is decided here: a path under /home/<signed-in user> needs "shared-storage" and
  * may be changed; any other path needs "system-files", which only an administrator can be granted, and is read-only; and purr_fsscope.c keeps some places closed
- * to every app, whatever it was granted.
+ * to every app, whatever it was granted. One exception: an app reads its own folder on the SD card (/sd/purr/<app>/) without asking.
  */
 #include "purr_catrt_files.h"
 
@@ -21,6 +21,8 @@
 #include "purr_fs.h"
 #include "purr_fsscope.h"
 #include "purr_perm.h"
+#include "purr_runtime.h"
+#include "purr_sd.h"
 #include "purr_users.h"
 
 #define PATH_MAX_LEN 120
@@ -37,6 +39,10 @@ static int allow(const char *path, int write)
 {
     if (path == NULL || !purr_catrt_str_ok(path, PATH_MAX_LEN + 1) || !purr_fsscope_path_ok(path)) {
         return PURR_FILES_BAD;
+    }
+    char app[PURR_RT_NAME_LEN];
+    if (!write && purr_catrt_caller(app, sizeof(app)) >= 0 && purr_fsscope_app_sd(path, app)) {
+        return 0;
     }
     switch (purr_fsscope_need(path, purr_login_current()->name, write)) {
     case PURR_FSSCOPE_HOME:
@@ -87,7 +93,7 @@ static int cc_list(const char *path, void (*cb)(const char *name, int is_dir, ui
     char dir[PATH_MAX_LEN + 1];
     snprintf(dir, sizeof(dir), "%s", path);
     list_ctx_t l = {cb, ctx, dir};
-    return map(purr_fs_list(purr_login_fs(), dir, list_thunk, &l));
+    return map(purr_sd_is_path(dir) ? purr_sd_list(dir, list_thunk, &l) : purr_fs_list(purr_login_fs(), dir, list_thunk, &l));   /* /sd is the card */
 }
 
 static int cc_stat(const char *path, uint32_t *size, int *is_dir)
@@ -101,7 +107,7 @@ static int cc_stat(const char *path, uint32_t *size, int *is_dir)
     }
     uint32_t sz = 0;
     int dir = 0;
-    if (purr_fs_stat(purr_login_fs(), path, &dir, &sz) != 0) {
+    if ((purr_sd_is_path(path) ? purr_sd_stat(path, &dir, &sz) : purr_fs_stat(purr_login_fs(), path, &dir, &sz)) != 0) {
         return PURR_FILES_BAD;
     }
     if (size != NULL) {
@@ -113,46 +119,19 @@ static int cc_stat(const char *path, uint32_t *size, int *is_dir)
     return PURR_FILES_OK;
 }
 
-typedef struct {
-    uint8_t *buf;
-    size_t cap, got;
-    uint32_t skip;
-    int stopped;
-} rd_t;
-
-static int rd_cb(void *vctx, const void *data, uint32_t n)
-{
-    rd_t *r = vctx;
-    const uint8_t *d = data;
-    if (r->skip >= n) {
-        r->skip -= n;
-        return 0;
-    }
-    d += r->skip;
-    n -= r->skip;
-    r->skip = 0;
-    size_t take = r->cap - r->got < n ? r->cap - r->got : n;
-    memcpy(r->buf + r->got, d, take);
-    r->got += take;
-    if (r->got >= r->cap) {
-        r->stopped = 1;
-        return -1;                                      /* enough: stop reading */
-    }
-    return 0;
-}
-
 static int read_impl(const char *path, uint32_t offset, void *buf, size_t len, int from_app)
 {
     int a = allow(path, 0);
     if (a != 0 || buf == NULL || len == 0 || (from_app && !purr_catrt_ptr_ok(buf, len, 1))) {
         return a != 0 ? a : PURR_FILES_BAD;
     }
-    rd_t r = {buf, len, 0, offset, 0};
-    int rc = purr_fs_read(purr_login_fs(), path, rd_cb, &r);
-    if (rc != 0 && !r.stopped) {
-        return PURR_FILES_BAD;
+    /* A seek, not a read from the start: a game loads many pieces out of a large file. */
+    if (purr_sd_is_path(path)) {
+        int got = purr_sd_read_at(path, offset, buf, (uint32_t)len);
+        return got < 0 ? PURR_FILES_BAD : got;
     }
-    return (int)r.got;
+    uint32_t got = 0, total = 0;
+    return purr_fs_read_at(purr_login_fs(), path, offset, buf, (uint32_t)len, &got, &total) == 0 ? (int)got : PURR_FILES_BAD;
 }
 
 static int cc_read(const char *path, uint32_t offset, void *buf, size_t len)
