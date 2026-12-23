@@ -15,6 +15,7 @@ import glob
 import os
 import shutil
 import struct
+import tomllib
 
 from lib import appmeta as pappmeta
 from lib import image as pimg
@@ -100,11 +101,15 @@ def compile_args(repo_root):
             "-I", os.path.join(repo_root, "PurrOS", "components", "littlefs")]
 
 
-def linker_script(base, entry):
+def linker_script(base, entry, decl=None):
     """Merges every input section that could hold code or relocatable data into one
     output section at `base`, so the whole module is a single flat, single-based blob --
     Modules/SPEC.md section 3's "one segment, not several". ENTRY() gives --gc-sections a
-    root to keep live; without one everything looks unreferenced and gets discarded."""
+    root to keep live; without one everything looks unreferenced and gets discarded. `decl` (apps) is the permission declaration block, laid out last so that
+    the .bss starts after it and any loader, old or new, sees it as ordinary constant data."""
+    declaration = ""
+    if decl is not None:
+        declaration = "\n        " + " ".join(f"LONG({w:#010x});" for w in pappmeta.decl_words(decl))
     return f"""
 ENTRY({entry})
 
@@ -115,7 +120,7 @@ SECTIONS
         *(.text*)
         *(.rodata*)
         *(.data*)
-        . = ALIGN(4);
+        . = ALIGN(4);{declaration}
     }}
     .bss (NOLOAD) : {{
         *(.bss*)
@@ -173,7 +178,7 @@ def _function_addresses(readelf_output):
     return _CodeAddresses(ranges)
 
 
-def build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, tag, base, entry):
+def build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, tag, base, entry, decl=None):
     """Compiles and links `sources` (one or more files -- CoreOS itself will eventually
     span many, unlike every single-file module built so far) at `base`. Returns
     (flat_bytes, entry_symbol_table, function_addresses) or None on failure (ctx.error
@@ -189,7 +194,7 @@ def build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, tag, base, entry
 
     ld = os.path.join(out_dir, f"module_{tag}.ld")
     with open(ld, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(linker_script(base, entry))
+        fh.write(linker_script(base, entry, decl))
 
     elf = os.path.join(out_dir, f"module_{tag}.elf")
     # -lgcc: compiler-support helpers (64-bit division/shift on a 32-bit target, e.g.
@@ -289,7 +294,24 @@ def pack_payload(entry_offset, data_relocs, code_relocs, code):
     return body
 
 
-def build(ctx, board, source, entry, kind, name, version, out, app_meta=None):
+def manifest_perms(ctx, manifest_path, name):
+    """(True, the declaration bits) from an app's manifest.toml, or (False, None) after saying what is wrong."""
+    try:
+        with open(manifest_path, "rb") as fh:
+            manifest = tomllib.load(fh)
+        if manifest.get("name") != name:
+            ctx.error(f"{manifest_path}: it describes {manifest.get('name')!r}, not {name!r}")
+            return False, None
+        requests = manifest.get("permissions", {}).get("requests", [])
+        if not isinstance(requests, list) or not all(isinstance(r, str) for r in requests):
+            raise ValueError("[permissions] requests must be a list of names")
+        return True, pappmeta.perm_bits(requests)
+    except (OSError, ValueError, tomllib.TOMLDecodeError, AttributeError) as exc:
+        ctx.error(f"{manifest_path}: {exc}")
+        return False, None
+
+
+def build(ctx, board, source, entry, kind, name, version, out, app_meta=None, perms=None, manifest=""):
     if board not in BOARDS:
         ctx.error(f"unknown board {board}")
         return 1
@@ -316,13 +338,29 @@ def build(ctx, board, source, entry, kind, name, version, out, app_meta=None):
         ctx.error(f"{prefix} tools not found. Install ESP-IDF, or put them on PATH.")
         return 1
 
+    # What the app may ask the user for is part of the signed package (plan6.md, permissions): from `perms` (apps build) or the manifest given, or the one beside the first source.
+    decl = None
+    if kind == APP_KIND:
+        decl = perms
+        if decl is None:
+            path = manifest or os.path.join(os.path.dirname(os.path.abspath(sources[0])), "manifest.toml")
+            if os.path.isfile(path):
+                ok, decl = manifest_perms(ctx, path, name)
+                if not ok:
+                    return 1
+            elif manifest:
+                ctx.error(f"{manifest}: no such file")
+                return 1
+            else:
+                ctx.info("no manifest.toml: the package declares no permissions (an older kind of package: the device refuses it the network unless the user allows it)")
+
     out_dir = os.path.join(ctx.repo_root, "Apps" if kind == APP_KIND else "Modules", "build", name)
     os.makedirs(out_dir, exist_ok=True)
 
-    a = build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, "a", BASE_A, entry)
+    a = build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, "a", BASE_A, entry, decl)
     if a is None:
         return 1
-    b = build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, "b", BASE_B, entry)
+    b = build_one(ctx, gcc, objcopy, nm, readelf, sources, out_dir, "b", BASE_B, entry, decl)
     if b is None:
         return 1
     code_a, syms_a, func_addrs_a = a
@@ -348,6 +386,8 @@ def build(ctx, board, source, entry, kind, name, version, out, app_meta=None):
     if app_meta is not None and kind == APP_KIND:           # (generic icon name, picture or None): the app-meta footer ends the payload, the picture follows it (lib/appmeta.py)
         payload, trailer = pappmeta.attach(payload, pimg.HEADER_SIZE, app_meta[0], app_meta[1])
         subtype |= pappmeta.IMGF_APP_META
+    if decl is not None:
+        subtype |= pappmeta.IMGF_APP_PERMS
     image = pimg.make_image(name, version, image_type, subtype, payload, chip_id) + trailer
 
     dest = out or os.path.join(out_dir, f"{name}.cat")
@@ -438,6 +478,8 @@ SCRIPT = Script(
                    Param("version", "str", required=True, help='e.g. "0.1.0"'),
                    Param("out", "path", default="",
                          help="output file (default: Modules/build/<name>/<name>.cat)"),
+                   Param("manifest", "path", default="",
+                         help="apps: the manifest.toml whose permissions the package declares (default: the one beside the first source)"),
                )),
         Action("index", "Build module index", index,
                help="build the module index (OTA/SPEC.md section 6.1) from already-built, "

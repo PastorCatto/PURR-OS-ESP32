@@ -8,6 +8,8 @@ extern "C" {
 
 /* Registers the catcall with the app runtime. Once, before apps run (after purr_catrt_power_init, whose prompt it uses). */
 void purr_catrt_radio_init(void);
+/* The user took "radio" away from this app: its lease ends now (it is told PURR_RADIO_LOST). */
+void purr_catrt_radio_revoke(const char *app);
 
 /* The system side (Messages' services screen): who holds the radio, and a request to hand it back. 1 and the name, or 0 when it is free. */
 int purr_radio_dev_holder(char *app, unsigned cap);

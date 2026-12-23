@@ -6,6 +6,7 @@
  * return (with a timeout); an app never waits for the manager, so the two cannot deadlock.
  */
 #include "esp_attr.h"
+#include "purr_abi.h"
 #include "purr_audit.h"
 #include "purr_audit_plat.h"
 #include "purr_catrt.h"
@@ -92,6 +93,7 @@ typedef struct {
     int linelen;
     purr_up_set_t up;             /* the memory the app owns: image (two views) and task stack, for purr_catrt_ptr_ok */
     uint8_t up_refused;           /* refusals logged (one line per app, then silent) */
+    purr_catrt_pkg_t pkg;         /* who signed its package and what it declares */
 } rtdev_t;
 
 static rtdev_t s_dev[PURR_RT_MAX_APPS];
@@ -479,6 +481,14 @@ static int host_load(void *ctx, const char *name, purr_rt_app_t *out)
     d->in_use = 1;
     d->handle = handle;
     snprintf(d->name, sizeof(d->name), "%s", name);
+    if (s_plat->package == NULL || s_plat->package(handle, &d->pkg) != 0) {
+        memset(&d->pkg, 0, sizeof(d->pkg));
+    }
+    /* The privileged flag sits in the app's own table: by itself it means nothing. Only the system's own signature gives it (every permission, no prompt). */
+    if ((d->t2.flags & PURR_APP_F_PRIVILEGED) != 0 && d->pkg.signer_role != PURR_ROLE_SYSTEM) {
+        ESP_LOGW(TAG, "%s: asks to be privileged but is not signed by the system: treated as any other app", name);
+        d->t2.flags &= (uint8_t)~PURR_APP_F_PRIVILEGED;
+    }
     purr_up_init(&d->up);
     if (s_plat->image) {
         void *dv = NULL, *cv = NULL;
@@ -1040,6 +1050,11 @@ void purr_catrt_set_store(const void *table)
     s_store_table = table;
 }
 
+int purr_catrt_on_app_task(void)
+{
+    return cur_dev() != NULL;
+}
+
 int purr_catrt_caller(char *name, size_t cap)
 {
     rtdev_t *d = cur_dev();
@@ -1099,6 +1114,8 @@ int purr_catrt_slot_info(int slot, purr_catrt_slot_info_t *out)
     out->privileged = (flags & PURR_APP_F_PRIVILEGED) != 0;
     out->background_ok = d->t2.kind == PURR_APP_KIND_DAEMON || (flags & PURR_APP_F_BACKGROUND_OK) != 0;
     out->kind = d->t2.kind;
+    out->declares = d->pkg.declares;
+    out->declared = d->pkg.declared;
     return 0;
 }
 

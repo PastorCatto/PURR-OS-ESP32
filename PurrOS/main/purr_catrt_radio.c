@@ -198,18 +198,23 @@ static int cc_holder(char *app, size_t cap)
     if (app != NULL && !purr_catrt_ptr_ok(app, cap, 1)) {
         return -1;
     }
+    int named = purr_catrt_perm_possible(PURR_PERM_RADIO);       /* which app is on the air is for radio apps to know */
     lock();
     reap();
     int r = s_holder[0] != '\0';
     if (r && app != NULL && cap > 0) {
-        strlcpy(app, s_holder, cap);
+        strlcpy(app, named ? s_holder : "", cap);
     }
     unlock();
     return r;
 }
 
+/* Built from the Wi-Fi MAC, so it names this very device: only an app that may use the radio gets it (a Meshtastic node number, say), others get 0. */
 static uint32_t cc_device_id(void)
 {
+    if (!purr_catrt_perm_possible(PURR_PERM_RADIO)) {
+        return 0;
+    }
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
     return ((uint32_t)mac[2] << 24) | ((uint32_t)mac[3] << 16) | ((uint32_t)mac[4] << 8) | mac[5];
@@ -221,6 +226,25 @@ static const purr_cc_radio_t s_cc = {
     .version = 1, .count = cc_count, .lease = cc_lease, .release = cc_release, .send = cc_send, .receive = cc_receive, .holder = cc_holder,
     .device_id = cc_device_id, .random32 = cc_random32,
 };
+
+void purr_catrt_radio_revoke(const char *app)
+{
+    if (s_mu == NULL) {
+        return;
+    }
+    void *h;
+    const purr_lora_ops_t *ops = radio_ops(&h);
+    lock();
+    if (strcmp(s_holder, app) == 0) {
+        strlcpy(s_lost, s_holder, sizeof(s_lost));
+        s_holder[0] = '\0';
+        s_yielding = 0;
+        if (ops != NULL && ops->sleep != NULL) {
+            ops->sleep(h);
+        }
+    }
+    unlock();
+}
 
 int purr_radio_dev_holder(char *app, unsigned cap) { return cc_holder(app, cap); }
 

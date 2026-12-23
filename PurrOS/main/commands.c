@@ -96,8 +96,10 @@
 #include "purr_menu.h"
 #include "purr_net.h"
 #include "purr_netsettle.h"
+#include "purr_netguard.h"
 #include "purr_netrec.h"
 #include "purr_util.h"
+#include "purr_appmeta.h"
 #include "purr_verify.h"
 #include "purr_wifi.h"
 #include "services/accounts.h"
@@ -4290,14 +4292,14 @@ static void module_unmap(void *exec_ptr)
 static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, const char *path, const char *log_tag,
                                                     uint32_t max_pages, uint8_t expected_image_type, int expected_subtype,
                                                     uint8_t **out_databuf, void **out_exec_ptr,
-                                                    uint32_t *out_entry_offset);
+                                                    uint32_t *out_entry_offset, purr_catrt_pkg_t *pkg);
 
 static purr_load_result_t load_relocatable_image(uint8_t *rb, size_t len, const char *path, const char *log_tag,
                                                  uint32_t max_pages, uint8_t expected_image_type,
                                                  uint8_t **out_databuf, void **out_exec_ptr,
                                                  uint32_t *out_entry_offset)
 {
-    return load_relocatable_image_ex(rb, len, path, log_tag, max_pages, expected_image_type, -1, out_databuf, out_exec_ptr, out_entry_offset);
+    return load_relocatable_image_ex(rb, len, path, log_tag, max_pages, expected_image_type, -1, out_databuf, out_exec_ptr, out_entry_offset, NULL);
 }
 
 /* `expected_subtype` is -1 for "any" (every module and app today) or a PURR_MOD_* the file must carry: a shell is the only caller that sets it, so a driver or any other
@@ -4306,7 +4308,7 @@ static purr_load_result_t load_relocatable_image(uint8_t *rb, size_t len, const 
 static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, const char *path, const char *log_tag,
                                                     uint32_t max_pages, uint8_t expected_image_type, int expected_subtype,
                                                     uint8_t **out_databuf, void **out_exec_ptr,
-                                                    uint32_t *out_entry_offset)
+                                                    uint32_t *out_entry_offset, purr_catrt_pkg_t *pkg)
 {
 #if CONFIG_PURR_TEST_DEBUG
     int64_t prof_t0 = esp_timer_get_time();
@@ -4330,6 +4332,12 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
 #if CONFIG_PURR_TEST_DEBUG
     int64_t prof_t2 = esp_timer_get_time();
 #endif
+    /* Who signed it: only a real signature counts, not the developer-mode and repository ways in below. */
+    uint8_t signer_role = PURR_ROLE_NONE;
+    if (vr == PURR_V_OK) {
+        const purr_key_t *key = purr_keybag_find(&bag, hdr.key_id);
+        signer_role = key != NULL ? key->role : PURR_ROLE_NONE;
+    }
     /* Developer mode, with "allow unsigned apps" switched on, lets an APP through that has no trusted
      * signature (never a module, driver or kernel mod, and never a revoked key). The verifier stops at the
      * key lookup, before it has looked at the payload, so its hash is checked here: an unsigned app is
@@ -4374,6 +4382,16 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
         ESP_LOGW(log_tag, "%s: payload runs past the file", path);
         free(rb);
         return PURR_LOAD_UNTRUSTED;
+    }
+
+    if (pkg != NULL) {                              /* what the permission gate needs to know (purr_catrt_power.c) */
+        memset(pkg, 0, sizeof(*pkg));
+        pkg->signer_role = signer_role;
+        uint32_t perms = 0;
+        purr_mem_read_ctx_t dr = {rb, len};
+        purr_appmeta_result_t ar = purr_appmeta_read_decl(purr_mem_read, &dr, &hdr, len, &perms);
+        pkg->declares = ar != PURR_APPMETA_NONE;    /* a declaration that does not check out declares nothing */
+        pkg->declared = perms;
     }
 
     const uint8_t *payload = rb + hdr.payload_offset;
@@ -4425,11 +4443,16 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     /* purrstrap's trailer ("PBSS" and the size of the module's variables) is the last 8 bytes of the file and must NOT go into memory: the module's own variables start right
      * where its code ends, and the trailer would be their first value (found on 2026-11-26: the OLED driver started with its "off" flag set and never drew). It is read here
      * and left out of the code size on every board. */
-    int has_trailer = layout.code_size >= 8 && memcmp(payload + layout.code_offset + layout.code_size - 8, "PBSS", 4) == 0;
+    /* An app's launcher footer goes the same way (purr_appmeta.h): it follows the trailer, and copied in it would be the first of the app's variables too. */
     uint32_t trailer_bss = 0;
-    if (has_trailer) {
-        memcpy(&trailer_bss, payload + layout.code_offset + layout.code_size - 4, 4);
-        layout.code_size -= 8;
+    int has_trailer = 0;
+    layout.code_size = purr_appmeta_program_size(hdr.image_type, hdr.flags, payload + layout.code_offset, layout.code_size, &trailer_bss, &has_trailer);
+    if (layout.entry_offset >= layout.code_size) {
+        ESP_LOGW(log_tag, "%s: the entry is outside the program", path);
+        free(data_offsets);
+        free(code_offsets);
+        free(rb);
+        return PURR_LOAD_UNTRUSTED;
     }
     if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0 && has_trailer) {
         extra = trailer_bss <= 65536u ? trailer_bss + 16u : 65536u;               /* the exact size, from purrstrap's trailer */
@@ -4611,11 +4634,11 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     return PURR_LOAD_OK;
 }
 
-static purr_load_result_t load_relocatable_file(const char *path, const char *log_tag,
-                                                uint32_t read_cap, uint32_t max_pages,
-                                                uint8_t expected_image_type,
-                                                uint8_t **out_databuf, void **out_exec_ptr,
-                                                uint32_t *out_entry_offset)
+static purr_load_result_t load_relocatable_file_ex(const char *path, const char *log_tag,
+                                                   uint32_t read_cap, uint32_t max_pages,
+                                                   uint8_t expected_image_type,
+                                                   uint8_t **out_databuf, void **out_exec_ptr,
+                                                   uint32_t *out_entry_offset, purr_catrt_pkg_t *pkg)
 {
     /* The buffer only has to hold this file: on a board whose heap is in pieces (the Heltec node) a buffer of the largest file's size may find no block, and a small file needs a small one. */
     int is_dir = 0;
@@ -4632,8 +4655,17 @@ static purr_load_result_t load_relocatable_file(const char *path, const char *lo
         free(rb);
         return PURR_LOAD_TRANSIENT;
     }
-    return load_relocatable_image(rb, rc.len, path, log_tag, max_pages, expected_image_type, out_databuf,
-                                  out_exec_ptr, out_entry_offset);
+    return load_relocatable_image_ex(rb, rc.len, path, log_tag, max_pages, expected_image_type, -1, out_databuf,
+                                     out_exec_ptr, out_entry_offset, pkg);
+}
+
+static purr_load_result_t load_relocatable_file(const char *path, const char *log_tag,
+                                                uint32_t read_cap, uint32_t max_pages,
+                                                uint8_t expected_image_type,
+                                                uint8_t **out_databuf, void **out_exec_ptr,
+                                                uint32_t *out_entry_offset)
+{
+    return load_relocatable_file_ex(path, log_tag, read_cap, max_pages, expected_image_type, out_databuf, out_exec_ptr, out_entry_offset, NULL);
 }
 
 #if CONFIG_PURR_PROFILE_FULL
@@ -4786,7 +4818,7 @@ const purr_shell_ops_t *purr_shell_module_load(const char *id)
     uint8_t *databuf;
     void *exec_ptr;
     uint32_t entry_offset;
-    if (load_relocatable_image_ex(rb, rc.len, path, "shell", PURR_SHELL_LOAD_MAX_PAGES, PURR_IMG_MODULE, PURR_MOD_SHELL, &databuf, &exec_ptr, &entry_offset) != PURR_LOAD_OK) {
+    if (load_relocatable_image_ex(rb, rc.len, path, "shell", PURR_SHELL_LOAD_MAX_PAGES, PURR_IMG_MODULE, PURR_MOD_SHELL, &databuf, &exec_ptr, &entry_offset, NULL) != PURR_LOAD_OK) {
         return NULL;
     }
     purr_shell_module_main_t entry = (purr_shell_module_main_t)((uint8_t *)exec_ptr + entry_offset);
@@ -4885,6 +4917,7 @@ typedef struct {
     uint8_t *databuf;
     void *exec_ptr;
     size_t len;                       /* the size of the image's pages (what the allocator gave), for the pointer rule */
+    purr_catrt_pkg_t pkg;             /* who signed it and what it declares */
 } catrt_loaded_t;
 
 static int catrt_try_load(const char *path, const purr_app_table_t **table, void **handle)
@@ -4892,9 +4925,10 @@ static int catrt_try_load(const char *path, const purr_app_table_t **table, void
     uint8_t *databuf;
     void *exec_ptr;
     uint32_t entry_offset;
-    purr_load_result_t r = load_relocatable_file(path, "apprt", APP_SCRATCH_CAP,
-                                                 PURR_APP_LOAD_MAX_PAGES, PURR_IMG_APP, &databuf,
-                                                 &exec_ptr, &entry_offset);
+    purr_catrt_pkg_t pkg = {0};
+    purr_load_result_t r = load_relocatable_file_ex(path, "apprt", APP_SCRATCH_CAP,
+                                                    PURR_APP_LOAD_MAX_PAGES, PURR_IMG_APP, &databuf,
+                                                    &exec_ptr, &entry_offset, &pkg);
     if (r == PURR_LOAD_UNTRUSTED) {
         ESP_LOGW("apprt", "%s: refused (not signed by a trusted key, or altered)", path);
         return PURR_RT_HOST_UNTRUSTED;
@@ -4920,6 +4954,7 @@ static int catrt_try_load(const char *path, const purr_app_table_t **table, void
     l->databuf = databuf;
     l->exec_ptr = exec_ptr;
     l->len = heap_caps_get_allocated_size(databuf);
+    l->pkg = pkg;
     *table = t;
     *handle = l;
     return 0;
@@ -4963,6 +4998,16 @@ static int catrt_platform_image(void *handle, void **data, void **code, size_t *
     *data = l->databuf;
     *code = l->exec_ptr;
     *len = l->len;
+    return 0;
+}
+
+static int catrt_platform_package(void *handle, purr_catrt_pkg_t *out)
+{
+    const catrt_loaded_t *l = handle;
+    if (l == NULL) {
+        return -1;
+    }
+    *out = l->pkg;
     return 0;
 }
 
@@ -5051,6 +5096,7 @@ void purr_catrt_setup(purr_cli_t *cli)
     static const purr_catrt_platform_t plat = {
         .load = catrt_platform_load,
         .image = catrt_platform_image,
+        .package = catrt_platform_package,
         .unload = catrt_platform_unload,
         .save_state = catrt_save_state,
         .load_state = catrt_load_state,
@@ -5068,6 +5114,7 @@ void purr_catrt_setup(purr_cli_t *cli)
     purr_catrt_devices_init();
     STORE_INIT();
     purr_catrt_power_init();
+    purr_netguard_init();                             /* downloads only for who may use the network (D18); the permissions are purr_catrt_power's */
     purr_catrt_media_init();
     purr_catrt_audio_init();
     purr_catrt_radio_init();

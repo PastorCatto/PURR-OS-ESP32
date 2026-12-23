@@ -9,6 +9,7 @@
 #define PURR_CATRT_POWER_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +33,13 @@ int purr_catrt_perm_answer(int answer, char *next_app, size_t cap, int *next_per
 /* May the calling app use this permission now? PURR_POWER_OK (0), PURR_POWER_DENIED, or PURR_POWER_ASK (a prompt is up: wait for
  * PURR_APPEV_PERM, then call again). Other catcalls (files) gate with it too. */
 int purr_catrt_perm_gate(int perm);
+/* Whether the calling app could have this permission at all (declared, and not refused for good), without asking: for a value that only an app using the feature
+ * should see, such as an identifier of this device. 1 also for a caller that is not an app. */
+int purr_catrt_perm_possible(int perm);
+/* Whether the calling app has this permission now, without asking (1 for a caller that is not an app). */
+int purr_catrt_perm_granted(int perm);
+/* The same for a named app with what its package says, for work done on its behalf on another task (purr_netguard.c). */
+int purr_catrt_perm_allowed(const char *app, int perm, int privileged, int declares, uint32_t declared);
 /* The calling app just used a permission it was granted for one use (PURR_PERM_USE: the microphone on a hardened device): spends the grant. Harmless for any other kind of grant. */
 void purr_catrt_perm_use(int perm);
 

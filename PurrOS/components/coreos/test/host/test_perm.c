@@ -138,7 +138,7 @@ static void test_mic_and_hardened(void)
 {
     purr_perm_t t;
     memset(&t, 0, sizeof(t));
-    CHECK_EQ(PURR_PERM_COUNT, 12);
+    CHECK_EQ(PURR_PERM_COUNT, 14);
     CHECK_EQ(purr_perm_by_name("mic"), PURR_PERM_MIC);
     CHECK_EQ(strcmp(purr_perm_name(PURR_PERM_MIC), "mic"), 0);
     CHECK(purr_perm_describe(PURR_PERM_MIC) != NULL);
@@ -193,8 +193,42 @@ static void test_mic_and_hardened(void)
     CHECK_EQ(purr_perm_state(&u, "store", PURR_PERM_MESSAGING), PURR_PERM_ALWAYS);
 }
 
+/* network and location (plan1.md D18, plan6.md): their names, and what a package's declaration allows */
+static void test_declared(void)
+{
+    purr_perm_t t;
+    memset(&t, 0, sizeof(t));
+    CHECK(purr_perm_by_name("network") == PURR_PERM_NETWORK && PURR_PERM_NETWORK == 12);
+    CHECK(purr_perm_by_name("location") == PURR_PERM_LOCATION && PURR_PERM_LOCATION == 13);
+    CHECK(purr_perm_describe(PURR_PERM_NETWORK) != NULL && purr_perm_describe(PURR_PERM_LOCATION) != NULL);
+    CHECK_EQ(purr_perm_policy(PURR_PERM_NETWORK, 1), PURR_PERM_POL_SAVE);
+    CHECK_EQ(purr_perm_policy(PURR_PERM_LOCATION, 1), PURR_PERM_POL_SAVE);
+
+    /* a package that declares: what it did not declare is refused without a prompt, whatever the person once said */
+    uint32_t store = 1u << PURR_PERM_INSTALL_APPS | 1u << PURR_PERM_NETWORK;
+    CHECK_EQ(purr_perm_check(&t, "store", PURR_PERM_NETWORK, 0, 1, store), PURR_PERM_PROMPT);
+    CHECK_EQ(purr_perm_check(&t, "store", PURR_PERM_LOCATION, 0, 1, store), PURR_PERM_NO);
+    CHECK_EQ(purr_perm_check(&t, "store", PURR_PERM_MIC, 0, 1, store), PURR_PERM_NO);
+    purr_perm_set(&t, "store", PURR_PERM_LOCATION, PURR_PERM_ALWAYS);                  /* a grant kept from an older package ... */
+    CHECK_EQ(purr_perm_check(&t, "store", PURR_PERM_LOCATION, 0, 1, store), PURR_PERM_NO);   /* ... is not honoured when the new one stops declaring it */
+    purr_perm_set(&t, "store", PURR_PERM_NETWORK, PURR_PERM_ALWAYS);
+    CHECK_EQ(purr_perm_check(&t, "store", PURR_PERM_NETWORK, 0, 1, store), PURR_PERM_YES);
+    purr_perm_set(&t, "store", PURR_PERM_NETWORK, PURR_PERM_NEVER);
+    CHECK_EQ(purr_perm_check(&t, "store", PURR_PERM_NETWORK, 0, 1, store), PURR_PERM_NO);
+    CHECK_EQ(purr_perm_check(&t, "quiet", PURR_PERM_NETWORK, 0, 1, 0), PURR_PERM_NO);   /* declares nothing at all */
+
+    /* a package from before declarations is asked, never given */
+    CHECK_EQ(purr_perm_check(&t, "old", PURR_PERM_NETWORK, 0, 0, 0), PURR_PERM_PROMPT);
+    CHECK_EQ(purr_perm_check(&t, "old", PURR_PERM_LOCATION, 0, 0, 0), PURR_PERM_PROMPT);
+
+    CHECK_EQ(purr_perm_check(&t, "sys", PURR_PERM_LOCATION, 1, 1, 0), PURR_PERM_YES);   /* the system's own */
+    CHECK_EQ(purr_perm_check(&t, "x", 40, 1, 1, 0xFFFFFFFFu), PURR_PERM_NO);
+    CHECK_EQ(purr_perm_check(&t, "x", -1, 0, 1, 0xFFFFFFFFu), PURR_PERM_NO);
+}
+
 int main(void)
 {
+    test_declared();
     test_decide();
     test_mic_and_hardened();
     test_once_and_denials();

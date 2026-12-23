@@ -8,6 +8,8 @@ extern "C" {
 
 /* Registers both catcalls with the app runtime. Once, before apps run (after purr_catrt_power_init, whose prompt it uses). */
 void purr_catrt_audio_init(void);
+/* The user took "mic" (recording = 1) or "audio" away from this app: that stream of its ends now. */
+void purr_catrt_audio_revoke(const char *app, int recording);
 
 /* The shell's microphone indicator (plan1.md D22: a privileged role of the shell). 1 and the recording app's name while a recording is open, else 0. Never blocks. */
 int purr_mic_dev_active(char *app, unsigned cap);

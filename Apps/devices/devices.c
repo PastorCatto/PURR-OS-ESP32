@@ -243,7 +243,7 @@ NO_OPT static void begin_job(int job, const char *what, const char *a, const cha
         return;
     }
     if (rc == PURR_DEVICES_DENIED) {
-        fail("Not allowed. Managing devices needs an administrator and their OK.");
+        fail("Not allowed. This needs an administrator and permission to manage devices and use the network (Settings, Apps).");
         return;
     }
     if (rc == PURR_DEVICES_BUSY) {

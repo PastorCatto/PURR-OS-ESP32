@@ -219,7 +219,7 @@ NO_OPT static void begin_job(int job, const char *what, const char *a, const cha
         return;
     }
     if (rc == PURR_STORE_DENIED) {
-        fail("Not allowed. The Store needs the permission to install apps, and only an administrator can add repositories.");
+        fail("Not allowed. The Store needs permission to install apps and use the network (Settings, Apps). Adding repositories takes an administrator.");
         return;
     }
     if (rc == PURR_STORE_BUSY) {

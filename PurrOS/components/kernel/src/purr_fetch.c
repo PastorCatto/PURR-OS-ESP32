@@ -18,11 +18,14 @@ static const char *TAG = "fetch";
 #define MAX_REDIRECTS 5
 
 static purr_fetch_progress_fn s_progress;
+static purr_fetch_gate_fn s_gate;
 static char s_last_error[96];                    /* "<file>: <why>" of the last fetch that failed; empty after one that worked */
 
 const char *purr_fetch_last_error(void) { return s_last_error; }
 
 void purr_fetch_set_progress(purr_fetch_progress_fn fn) { s_progress = fn; }
+
+void purr_fetch_set_gate(purr_fetch_gate_fn fn) { s_gate = fn; }
 
 /* GitHub (and most release hosting) answers a release asset URL with a redirect to the
  * real object store. esp_http_client only follows redirects on its own inside
@@ -295,6 +298,11 @@ static esp_err_t fetch_dispatch(fetch_req_t *r)
 
 static esp_err_t fetch_note(fetch_req_t *r)
 {
+    if (s_gate != NULL && !s_gate()) {                   /* before anything touches the network, and on the task that asked */
+        snprintf(s_last_error, sizeof(s_last_error), "the network is not allowed for this app");
+        ESP_LOGW(TAG, "refused %s", r->url);
+        return ESP_ERR_NOT_ALLOWED;
+    }
     esp_err_t e = fetch_dispatch(r);
     if (e == ESP_OK) {
         s_last_error[0] = '\0';

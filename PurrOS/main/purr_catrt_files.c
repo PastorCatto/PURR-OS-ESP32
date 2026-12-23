@@ -1,12 +1,13 @@
 /*
  * purr_catrt_files.c - the `files` catcall (purr_catcalls.h): what a file manager may do, and nothing more.
  *
- * Every call goes through the signed-in user's file system view (purr_login_fs), so the file system's own owner checks still apply on top of
- * these. On top of those: a path under /home/<user> needs "shared-storage" and may be changed; any other path needs "system-files", which only an
- * administrator can be granted, and is read-only. The one file an app must not rewrite is its own permission list.
+ * The file system itself checks no owners (purr_fs.c), so what an app may reach is decided here: a path under /home/<signed-in user> needs "shared-storage" and
+ * may be changed; any other path needs "system-files", which only an administrator can be granted, and is read-only; and purr_fsscope.c keeps some places closed
+ * to every app, whatever it was granted.
  */
 #include "purr_catrt_files.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +19,7 @@
 #include "purr_catrt.h"
 #include "purr_catrt_power.h"
 #include "purr_fs.h"
+#include "purr_fsscope.h"
 #include "purr_perm.h"
 #include "purr_users.h"
 
@@ -29,60 +31,21 @@ static int is_admin_now(void)
     return purr_login_is_root() || purr_login_current()->role == PURR_ROLE_USER_ADMIN;
 }
 
-/* A clean absolute path: starts with "/", no empty, "." or ".." parts, no backslash. */
-static int path_ok(const char *p)
-{
-    if (p == NULL || !purr_catrt_str_ok(p, PATH_MAX_LEN + 1) || p[0] != '/' || strlen(p) > PATH_MAX_LEN || strchr(p, '\\') != NULL) {
-        return 0;
-    }
-    if (p[1] == '\0') {
-        return 1;                                       /* the root */
-    }
-    const char *q = p + 1;
-    while (*q != '\0') {
-        const char *e = strchr(q, '/');
-        size_t n = e ? (size_t)(e - q) : strlen(q);
-        if (n == 0 || (n == 1 && q[0] == '.') || (n == 2 && q[0] == '.' && q[1] == '.')) {
-            return 0;                                   /* empty part (a double or trailing slash), "." or ".." */
-        }
-        q += n + (e ? 1 : 0);
-    }
-    return 1;
-}
-
-static int under_home(const char *p)
-{
-    const char *user = purr_login_current()->name;
-    char home[48];
-    if (user[0] == '\0') {
-        return 0;
-    }
-    int hn = snprintf(home, sizeof(home), "/home/%.24s", user);
-    return strncmp(p, home, (size_t)hn) == 0 && (p[hn] == '\0' || p[hn] == '/');
-}
-
-static int is_perm_file(const char *p)
-{
-    const char *slash = strrchr(p, '/');
-    return slash != NULL && strcmp(slash + 1, "permissions.conf") == 0;
-}
-
-/* 0 if the calling app may do this to this path now, else a PURR_FILES_* code (ASK means a prompt is up). */
+/* 0 if the calling app may do this to this path now, else a PURR_FILES_* code (ASK means a prompt is up). Which places are open at all is purr_fsscope's (other
+ * apps' data, messages, contacts, permissions, the lock PIN, password hashes, Wi-Fi passwords, saved state and other users' homes are closed to every app). */
 static int allow(const char *path, int write)
 {
-    if (!path_ok(path)) {
+    if (path == NULL || !purr_catrt_str_ok(path, PATH_MAX_LEN + 1) || !purr_fsscope_path_ok(path)) {
         return PURR_FILES_BAD;
     }
-    if (under_home(path)) {
-        if (write && is_perm_file(path)) {
-            return PURR_FILES_DENIED;
-        }
+    switch (purr_fsscope_need(path, purr_login_current()->name, write)) {
+    case PURR_FSSCOPE_HOME:
         return purr_catrt_perm_gate(PURR_PERM_SHARED_STORAGE);
-    }
-    if (write || !is_admin_now()) {
+    case PURR_FSSCOPE_SYSTEM:
+        return is_admin_now() ? purr_catrt_perm_gate(PURR_PERM_SYSTEM_FILES) : PURR_FILES_DENIED;
+    default:
         return PURR_FILES_DENIED;
     }
-    return purr_catrt_perm_gate(PURR_PERM_SYSTEM_FILES);
 }
 
 static int map(int rc)
@@ -104,12 +67,15 @@ static int cc_is_admin(void) { return is_admin_now(); }
 typedef struct {
     void (*cb)(const char *name, int is_dir, uint32_t size, void *ctx);
     void *ctx;
+    const char *dir;
 } list_ctx_t;
 
 static void list_thunk(void *vctx, const char *name, int is_dir, uint32_t size)
 {
     list_ctx_t *l = vctx;
-    l->cb(name, is_dir, size, l->ctx);
+    if (purr_fsscope_visible(l->dir, name, purr_login_current()->name)) {       /* what no app may read is not listed either */
+        l->cb(name, is_dir, size, l->ctx);
+    }
 }
 
 static int cc_list(const char *path, void (*cb)(const char *name, int is_dir, uint32_t size, void *ctx), void *ctx)
@@ -118,8 +84,10 @@ static int cc_list(const char *path, void (*cb)(const char *name, int is_dir, ui
     if (a != 0 || cb == NULL || !purr_catrt_ptr_ok((const void *)cb, 1, 0)) {
         return a != 0 ? a : PURR_FILES_BAD;
     }
-    list_ctx_t l = {cb, ctx};
-    return map(purr_fs_list(purr_login_fs(), path, list_thunk, &l));
+    char dir[PATH_MAX_LEN + 1];
+    snprintf(dir, sizeof(dir), "%s", path);
+    list_ctx_t l = {cb, ctx, dir};
+    return map(purr_fs_list(purr_login_fs(), dir, list_thunk, &l));
 }
 
 static int cc_stat(const char *path, uint32_t *size, int *is_dir)

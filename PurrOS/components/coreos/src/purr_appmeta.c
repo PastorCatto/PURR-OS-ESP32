@@ -73,3 +73,65 @@ purr_appmeta_result_t purr_appmeta_read_icon(purr_read_fn rd, void *ctx, const p
     purr_sha256(buf, m->icon_size, d);
     return memcmp(d, m->icon_sha256, 32) == 0 ? PURR_APPMETA_OK : PURR_APPMETA_BAD_HASH;
 }
+
+purr_appmeta_result_t purr_appmeta_read_decl(purr_read_fn rd, void *ctx, const purr_image_header_t *hdr, uint32_t file_len, uint32_t *perms)
+{
+    if (perms != NULL) {
+        *perms = 0;
+    }
+    if (rd == NULL || hdr == NULL || perms == NULL) {
+        return PURR_APPMETA_BAD_FOOTER;
+    }
+    if (!(hdr->flags & PURR_IMGF_APP_PERMS)) {
+        return PURR_APPMETA_NONE;
+    }
+    uint64_t start = hdr->payload_offset, end = start + hdr->payload_size;
+    if (end > file_len) {
+        return PURR_APPMETA_BAD_FOOTER;
+    }
+    if (hdr->flags & PURR_IMGF_APP_META) {
+        if (end - start < PURR_APPMETA_SIZE) {
+            return PURR_APPMETA_BAD_FOOTER;
+        }
+        end -= PURR_APPMETA_SIZE;
+    }
+    if (end - start >= 8) {
+        uint8_t tag[4];
+        if (rd(ctx, (uint32_t)(end - 8), tag, 4) != 0) {
+            return PURR_APPMETA_READ_ERROR;
+        }
+        if (memcmp(tag, "PBSS", 4) == 0) {
+            end -= 8;
+        }
+    }
+    purr_appdecl_t d;
+    if (end - start < PURR_APPDECL_SIZE) {
+        return PURR_APPMETA_BAD_FOOTER;
+    }
+    if (rd(ctx, (uint32_t)(end - PURR_APPDECL_SIZE), &d, sizeof(d)) != 0) {
+        return PURR_APPMETA_READ_ERROR;
+    }
+    if (d.magic != PURR_APPDECL_MAGIC || d.version != PURR_APPDECL_VERSION || d.reserved[0] != 0 || d.reserved[1] != 0 || d.reserved[2] != 0 || d.reserved2 != 0) {
+        return PURR_APPMETA_BAD_FOOTER;
+    }
+    *perms = d.perms;
+    return PURR_APPMETA_OK;
+}
+
+uint32_t purr_appmeta_program_size(uint8_t image_type, uint16_t flags, const uint8_t *code, uint32_t code_size, uint32_t *bss, int *has_trailer)
+{
+    if (image_type == PURR_IMG_APP && (flags & PURR_IMGF_APP_META) && code_size >= PURR_APPMETA_SIZE) {
+        code_size -= PURR_APPMETA_SIZE;
+    }
+    int trailer = code != NULL && code_size >= 8 && memcmp(code + code_size - 8, "PBSS", 4) == 0;
+    if (has_trailer != NULL) {
+        *has_trailer = trailer;
+    }
+    if (bss != NULL) {
+        *bss = 0;
+        if (trailer) {
+            memcpy(bss, code + code_size - 4, 4);
+        }
+    }
+    return trailer ? code_size - 8 : code_size;
+}

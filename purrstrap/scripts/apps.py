@@ -188,7 +188,10 @@ def build(ctx, project, board, out):
     meta = _app_meta(ctx, project, manifest, manifest_path)
     if meta == 1:
         return 1
-    return _modules.build(ctx, board, ",".join(sources), entry, "app", name, version, out, app_meta=meta)
+    ok, perms = _modules.manifest_perms(ctx, manifest_path, name)
+    if not ok:
+        return 1
+    return _modules.build(ctx, board, ",".join(sources), entry, "app", name, version, out, app_meta=meta, perms=perms)
 
 
 SCRIPT = Script(

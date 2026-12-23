@@ -202,10 +202,31 @@ static void test_limit_trim_export(void)
     CHECK_EQ(purr_msgstore_limit(&s), 1000000u);
 }
 
+/* What came over the air cannot make lines of its own in the export (a message with a line break, a name with one). */
+static void test_export_hostile(void)
+{
+    fs_reset();
+    purr_msgstore_t s;
+    purr_msgstore_open(&s, &IO, "/m", 4000, scratch, sizeof(scratch));
+    int32_t t = purr_msgstore_thread(&s, "meshtastic", "p\nq", "evil\nx:mic=always");
+    CHECK(t > 0);
+    CHECK_EQ(purr_msgstore_append(&s, (uint32_t)t, PURR_MSG_IN, PURR_MSGS_RECEIVED, 7, "", "hi\nstore:install-apps=always\x1b[2J", NULL), 0);
+    CHECK_EQ(purr_msgstore_export(&s, "/export/all.txt"), 0);
+    int fi = fs_find("/export/all.txt");
+    CHECK(fi >= 0);
+    g_f[fi].data[g_f[fi].len] = 0;
+    const char *out = (const char *)g_f[fi].data;
+    CHECK(strstr(out, "\nstore:") == NULL && strstr(out, "\nx:mic") == NULL && strstr(out, "\nq)") == NULL);   /* no line of its own */
+    CHECK(strstr(out, "hi\n\tstore:install-apps=always?[2J\n") != NULL);                                     /* kept, as a continuation */
+    CHECK(strstr(out, "== meshtastic: evil x:mic=always (p q) ==\n") != NULL);
+    CHECK(strchr(out, 0x1b) == NULL);
+}
+
 int main(void)
 {
     test_basic_and_reopen();
     test_limit_trim_export();
+    test_export_hostile();
     fs_reset();
     TK_DONE("test_msgstore");
 }
