@@ -61,6 +61,25 @@ class RecoveryHosting(unittest.TestCase):
         self.assertNotIn("component=kernel", mods)             # components and modules stay in their own manifests
         self.assertTrue(os.path.exists(os.path.join(rdir, "legal.txt")))
 
+    def test_system_modules_stay_listed_beside_hardware_drivers(self):
+        # Both are built as the driver kind: only what drivers.manifest names, and is no system module, stays out of modules.manifest.
+        rdir = os.path.join(self.repo, "recovery")
+        os.makedirs(rdir)
+        for name in ("st7789", "bme280"):
+            with open(os.path.join(rdir, "%s-tdeck_plus.cat" % name), "wb") as fh:
+                fh.write(img(name, "1.0.0", flags=pimg.MOD_DRIVER))
+        with open(os.path.join(rdir, "drivers.manifest"), "w") as fh:
+            fh.write("component=st7789\nfile=st7789-tdeck_plus.cat\n\ncomponent=bme280\nfile=bme280-tdeck_plus.cat\n")
+        sysinfo = os.path.join(self.tmp, "sysinfo.cat")
+        with open(sysinfo, "wb") as fh:
+            fh.write(img("sysinfo", "0.1.4", flags=pimg.MOD_DRIVER))
+        rc, _ = self.run_recovery(modules=sysinfo)
+        self.assertEqual(rc, 0)
+        mods = open(os.path.join(rdir, "modules.manifest")).read()
+        self.assertIn("component=sysinfo", mods)
+        self.assertIn("component=bme280", mods)                # a system module that is a hardware driver too
+        self.assertNotIn("component=st7789", mods)
+
     def named_kernel(self):
         text = open(os.path.join(self.repo, "recovery", "recovery.manifest")).read()
         return next(l.split("=", 1)[1] for l in text.splitlines() if l.startswith("file=kernel-"))

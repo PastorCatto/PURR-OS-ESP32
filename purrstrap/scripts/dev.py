@@ -25,6 +25,7 @@ Standard library only.
 import collections
 import hashlib
 import http.server
+import importlib.util
 import json
 import tempfile
 import os
@@ -340,14 +341,35 @@ def drivers_image_facts(data):
     return max(versions, key=_version_tuple), len(good)
 
 
+def _hardware_driver_files(rdir):
+    """The files drivers.manifest names (make_drivers_index.py): those drivers are installed from that list."""
+    try:
+        with open(os.path.join(rdir, "drivers.manifest"), encoding="utf-8") as fh:
+            return {line.split("=", 1)[1].strip() for line in fh if line.startswith("file=")}
+    except OSError:
+        return set()
+
+
+def _system_module_names():
+    """The system modules, from the one list of them (tools/release/system_modules.py). They are built as the driver kind too,
+    so the image header cannot tell them from hardware drivers, and bme280 is both."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    spec = importlib.util.spec_from_file_location("purr_system_modules", os.path.join(root, "tools", "release", "system_modules.py"))
+    listing = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(listing)
+    return {row[0] for row in listing.MODULES}
+
+
 def build_recovery_manifests(repo):
-    """Writes recovery/recovery.manifest (the components) and recovery/modules.manifest (everything else that is a PURR image)
-    from the images in the folder. Files are named <component>-<board>.<ext>; the format is purr_manifest.h's. Returns
-    (components, modules) as lists of the entries written."""
+    """Writes recovery/recovery.manifest (the components) and recovery/modules.manifest (everything else that is a PURR image,
+    less the hardware drivers) from the images in the folder. Files are named <component>-<board>.<ext>; the format is
+    purr_manifest.h's. Returns (components, modules) as lists of the entries written."""
     rdir = _recovery_dir(repo)
     comps, mods = [], []
     if not os.path.isdir(rdir):
         return comps, mods
+    hardware = _hardware_driver_files(rdir)
+    system = _system_module_names() if hardware else set()
     for fn in sorted(os.listdir(rdir)):
         m = re.match(r"^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)\.(cat|kitt)$", fn)
         if not m or not _safe_recovery_name(fn):
@@ -358,8 +380,8 @@ def build_recovery_manifests(repo):
         if not pimg.is_purr_image(data) or len(data) < pimg.HEADER_SIZE:
             continue
         f = pimg.header_fields(pimg.parse_header(data))
-        if f["image_type"] == pimg.IMG_MODULE and (f["flags"] & 0xFF) == pimg.MOD_DRIVER:
-            continue                        # a driver is listed in drivers.manifest (make_drivers_index.py), never as a system module
+        if fn in hardware and m.group(1) not in system:
+            continue                        # a hardware driver: drivers.manifest lists it
         sha = hashlib.sha256(data).hexdigest()
         immutable = _immutable_name(m.group(1), m.group(2), sha, m.group(3))
         if not os.path.exists(os.path.join(rdir, immutable)):
