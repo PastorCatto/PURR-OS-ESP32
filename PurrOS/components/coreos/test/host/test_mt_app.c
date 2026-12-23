@@ -13,8 +13,8 @@
 static uint32_t clock_ms = 5000;
 static char console_log[2048];
 /* the app's folder: a few named files; anything else (join.txt, link.txt) reads as missing and writes go nowhere */
-#define NFILES 5
-static const char *file_name[NFILES] = {"config.bin", "nodes.bin", "admin.bin", "adminid.bin", "admin.pub"};
+#define NFILES 6
+static const char *file_name[NFILES] = {"config.bin", "nodes.bin", "admin.bin", "adminid.bin", "admin.pub", "tx.bin"};
 static uint8_t file_data[NFILES][sizeof(config_t) + 64 + PURR_MT_MAX_NODES * (sizeof(purr_mt_nodeinfo_t) + 8)];
 static int file_len[NFILES], file_pos[NFILES];
 static int file_open;
@@ -315,6 +315,22 @@ int main(void)
     CHECK_EQ(in_n, 1);
     CHECK(strcmp(in_peer[0], "#LongFast") == 0 && strcmp(in_name[0], "LongFast") == 0);
     CHECK(strncmp(in_text[0], "!0000beef: hello from afar", 26) == 0);          /* the sender is not known by name yet: its number */
+
+    /* a new node only listens: a text typed now fails and nothing goes on the air, not even the node's own announcements */
+    CHECK_EQ(s_tx_on, 0);
+    out_w = 1;
+    outq[0].id = 500;
+    strcpy(outq[0].peer, "#LongFast");
+    strcpy(outq[0].text, "held back");
+    ticks(2000);                                                                /* past the first announcement */
+    CHECK_EQ(air_sent_n, 0);
+    CHECK_EQ(deliv_n, 1);
+    CHECK(deliv_id[0] == 500 && deliv_state[0] == PURR_MSGCC_FAILED);
+    s_tx_on = 1;                                                                /* the owner turns Listen only off (kept in tx.bin) */
+    save_tx();
+    CHECK(file_len[5] == 1 && file_data[5][0] == 1);
+    deliv_n = 0;
+    out_r = 0;
 
     /* a text typed in Messages for the channel goes out and the other device reads it */
     out_w = 1;

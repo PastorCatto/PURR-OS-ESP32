@@ -13,5 +13,7 @@
 - Broken Kitty asks **Which version?** after the network is up: each channel with its version, the legacy releases (`OTA/channels/legacy.list`, today 1.1), and a dev server when one was picked. An older version needs a confirmation (Cancel is the default); below the system's floor it needs developer mode first, and a hardened device refuses.
 - The system modules are rebuilt from source, signed with the developer key, and carried from one generated file (`tools/release/system_modules.py`, `PurrOS/main/system_modules.inc`). A built-in module now replaces an older copy, or one signed with a retired key.
 
+- Meshtastic 0.2.6 starts in **Listen only**: nothing is sent until you turn it off in its Settings.
+
 ## Not started or not finished
 Waveshare audio and mic (bus ABI 9, catcalls `audio` 1.0 and `mic` 1.0 are decided), the SD card and Doom on the device, the Messages overhaul, the window server, UI packages, the Auditor, the no-PSRAM tiers. See plan1.md, D18 to D25.

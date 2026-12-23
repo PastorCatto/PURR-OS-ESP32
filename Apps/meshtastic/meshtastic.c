@@ -55,6 +55,7 @@ typedef struct {
 } config_t;
 
 static config_t s_cfg;
+static uint8_t s_tx_on;                                      /* 0 = listen only: nothing goes on the air. The default, and kept in its own file */
 static purr_mt_t s_node;
 static int s_service = -1;
 static int s_timer = -1;
@@ -185,12 +186,34 @@ static void defaults(void)
     s_cfg.ch[0].role = 1;
 }
 
+static void load_tx(void)
+{
+    uint8_t v = 0;
+    s_tx_on = 0;
+    int h = stg->open("tx.bin", PURR_CC_O_READ);
+    if (h >= 0) {
+        s_tx_on = stg->read(h, &v, 1) == 1 && v == 1;
+        stg->close(h);
+    }
+}
+static void save_tx(void)
+{
+    if (stg == NULL) {
+        return;
+    }
+    int h = stg->open("tx.bin", PURR_CC_O_WRITE | PURR_CC_O_CREATE | PURR_CC_O_TRUNC);
+    if (h >= 0) {
+        stg->write(h, &s_tx_on, 1);
+        stg->close(h);
+    }
+}
 static void load_config(void)
 {
     defaults();
     if (stg == NULL) {
         return;
     }
+    load_tx();
     int h = stg->open("config.bin", PURR_CC_O_READ);
     if (h < 0) {
         return;
@@ -412,7 +435,7 @@ static void send_outgoing(void)
             ch = -1;                                                    /* a direct message goes out on the primary channel */
             ok = 1;
         }
-        uint32_t id = ok ? purr_mt_node_send_text(&s_node, now_ms(), to, ch, m.text) : 0;
+        uint32_t id = ok && s_tx_on ? purr_mt_node_send_text(&s_node, now_ms(), to, ch, m.text) : 0;      /* listen only: it shows as not sent */
         if (id == 0) {
             msg->delivery(m.id, PURR_MSGCC_FAILED);
             continue;
@@ -543,7 +566,7 @@ static int s_h_in;                                  /* the page's text field */
 static int s_h_row[PURR_MT_MAX_NODES];
 static uint32_t s_row_node[PURR_MT_MAX_NODES];
 static int s_rows;
-static int settings_row[6];
+static int settings_row[7];
 
 static void utoa_(char *dst, uint32_t v)
 {
@@ -653,6 +676,9 @@ static void show_home(void)
     copy(line, sizeof(line), "Nodes heard: ");
     cat_num(line, sizeof(line), (uint32_t)purr_mt_node_count(&s_node));
     ui->label(line, PURR_UI_ROLE_DIM);
+    if (!s_tx_on) {
+        ui->label("Listening only. Change it in Settings to send.", PURR_UI_ROLE_DIM);
+    }
     ui->spacer(6);
     s_h_btn[0] = ui->button("Nodes");
     s_h_btn[1] = ui->button("Channels");
@@ -830,6 +856,9 @@ static void show_settings(void)
     copy(t, sizeof(t), "Sealed direct messages: ");
     cat(t, sizeof(t), yes_no(s_cfg.pkc_send));
     settings_row[5] = ui->row(t, "experimental; needs the other node's key");
+    copy(t, sizeof(t), "Listen only: ");
+    cat(t, sizeof(t), yes_no(!s_tx_on));
+    settings_row[6] = ui->row(t, s_tx_on ? "messages and your node's name go out" : "nothing is sent; tap to join the mesh");
     (void)sub;
 }
 
@@ -955,6 +984,10 @@ static void click(int h)
         } else if (h == settings_row[5]) {
             s_cfg.pkc_send = (uint8_t)!s_cfg.pkc_send;
             restart_service();
+            show_settings();
+        } else if (h == settings_row[6]) {
+            s_tx_on = (uint8_t)!s_tx_on;
+            save_tx();
             show_settings();
         }
         break;
@@ -1465,7 +1498,7 @@ static void pump(void)
     }
     uint8_t out[255];
     size_t ol = 0;
-    if (purr_mt_node_tick(&s_node, now_ms(), out, sizeof(out), &ol)) {
+    if (purr_mt_node_tick(&s_node, now_ms(), out, sizeof(out), &ol) && s_tx_on) {      /* listen only: the packet is dropped here, the one way out */
         s_n_tx++;
         if (rad->send(out, ol, 4000) == PURR_RADIO_LOST) {
             s_leased = 0;
