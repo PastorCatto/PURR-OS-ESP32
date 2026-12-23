@@ -1,5 +1,5 @@
 name = "messages"
-version = "0.3.0"
+version = "0.3.1"
 description = "Messages, as a daemon with a UI description: one front end for messaging services such as Meshtastic, Reticulum and MeshCore"
 class = "unprivileged"
 kind = "daemon"

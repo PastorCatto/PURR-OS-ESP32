@@ -1,15 +1,15 @@
 #!/bin/zsh
-# Build the sample apps from Apps/<name>/, sign them with the developer key (id 2) and publish them to the dev
+# Build the sample apps from Apps/<name>/, sign them with the developer key (id 4) and publish them to the dev
 # repository folder that `purrstrap dev serve` serves. The passphrase comes from the environment of this one command.
 #
 #   PURRSTRAP_KEY_PASSWORD=... tools/vm/publish_apps.sh [app ...]      (default: notes beacon)
 #
-# Then:  python3 purrstrap/purrstrap.py dev serve --dir out/devrepo --port 47801 --name "Claude's Mac"
+# Then:  python3 purrstrap/purrstrap.py dev serve --dir rel/devrepo --port 47801 --name "Claude's Mac"
 set -e
 ROOT=${0:A:h:h:h}
 cd $ROOT
 . ~/esp/esp-idf-v5.3.5/export.sh >/dev/null 2>&1
-REPO=$ROOT/out/devrepo
+REPO=$ROOT/rel/devrepo
 APPS=$ROOT/out/apps
 mkdir -p $REPO $APPS
 ps() { python3 purrstrap/purrstrap.py "$@"; }
@@ -23,6 +23,6 @@ for a in $names; do
     src=$src,out/apps/ui-$a/ui_blobs.c
   fi
   ps modules build --board any --source $src --entry ${a}_entry --kind app --name $a --version $v --out $APPS/$a.cat | tail -1
-  ps keys sign --key signing_keys/developer.key --image $APPS/$a.cat --key-id 2 >/dev/null
+  ps keys sign --key signing_keys/new/developer.key --image $APPS/$a.cat --key-id 4 >/dev/null
   ps dev publish --file $APPS/$a.cat --dir $REPO --title "${(C)a}" --desc "$t" --manifest Apps/$a/manifest.toml | tail -1
 done
