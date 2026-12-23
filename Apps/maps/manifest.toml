@@ -12,9 +12,10 @@ sched = "1.0"
 files = "2.0"
 storage = "1.0"
 net = "1.0"
+location = "1.0"
 
 [permissions]
-requests = ["network"]
+requests = ["network", "location"]
 
 [requires]
 screen = "required"

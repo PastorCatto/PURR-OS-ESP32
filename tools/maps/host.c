@@ -258,11 +258,19 @@ static int n_read(void *buf, uint32_t cap) { if (cap < s_body_len) return PURR_N
 static int n_error(char *out, size_t cap) { snprintf(out, cap, "no"); return 2; }
 static const purr_cc_net_t NET = {.version = 1, .online = n_online, .get = n_get, .status = n_status, .read = n_read, .error = n_error};
 
+static int s_loc_rc = PURR_LOC_ASK, s_loc_calls;
+static purr_cc_fix_t s_loc_fix = {.lat_e7 = 407060000, .lon_e7 = -740100000, .speed_mmps = 1400, .course_cdeg = 4500, .age_ms = 200};
+static int l_get(purr_cc_fix_t *out) { s_loc_calls++; if (s_loc_rc == PURR_LOC_FIX) *out = s_loc_fix; return s_loc_rc; }
+static const purr_cc_location_t LOC = {.version = 1, .get = l_get};
+#define ME_PIXEL ((uint16_t)(((26 & 0xF8) << 8) | ((115 & 0xFC) << 3) | (232 >> 3)))
+static int me_at_centre(void) { return s_screen[(H / 2) * W + W / 2] == ME_PIXEL; }
+static int me_pixels(void) { int n = 0; for (int i = 0; i < W * H; i++) n += s_screen[i] == ME_PIXEL; return n; }
+
 static const void *catcall(const char *name, uint32_t v)
 {
     (void)v;
     return !strcmp(name, "game") ? (const void *)&GAME : !strcmp(name, "sched") ? (const void *)&SCHED : !strcmp(name, "files") ? (const void *)&FILES
-         : !strcmp(name, "storage") ? (const void *)&STORE : !strcmp(name, "net") ? (const void *)&NET : NULL;
+         : !strcmp(name, "storage") ? (const void *)&STORE : !strcmp(name, "net") ? (const void *)&NET : !strcmp(name, "location") ? (const void *)&LOC : NULL;
 }
 
 /* ---------------------------------------------------------------- running */
@@ -425,6 +433,35 @@ int main(int argc, char **argv)
         int f = st_find("server.txt");
         CHECK(f >= 0 && s_store[f].len == strlen("http://10.1.0.5:47802") && memcmp(s_store[f].data, "http://10.1.0.5:47802", s_store[f].len) == 0,
               "the typed server address is kept");
+    } else if (!strcmp(s_scen, "gps")) {
+        run(2500);
+        CHECK(s_loc_calls == 0 && me_pixels() == 0, "the GPS is not read until asked for");
+        press(PURR_GBTN_A, 50);
+        run(300);
+        CHECK(s_loc_calls >= 1, "L asks for the position");
+        shot("12-allow");
+        s_loc_rc = PURR_LOC_FIX;
+        event(PURR_APPEV_PERM, 1, "location");
+        run(800);
+        shot("13-found");
+        CHECK(me_at_centre(), "the view is on this device");
+        s_loc_fix.lat_e7 += 5400;                                       /* 60 m north */
+        s_loc_fix.course_cdeg = 0;
+        int before = s_loc_calls;
+        run(4500);
+        CHECK(s_loc_calls >= before + 1 && me_at_centre(), "followed");
+        shot("14-followed");
+        press(PURR_GBTN_UP, 250);
+        run(2500);
+        CHECK(!me_at_centre() && me_pixels() > 0, "moving the map stops following; the dot stays where it is");
+        shot("15-panned");
+        s_loc_rc = PURR_LOC_DENIED;
+        press(PURR_GBTN_A, 50);
+        run(300);
+        before = s_loc_calls;
+        run(8000);
+        CHECK(s_loc_calls == before, "refused: not asked again");
+        shot("16-refused");
     } else {
         run(3000);
         shot("11-nothing");

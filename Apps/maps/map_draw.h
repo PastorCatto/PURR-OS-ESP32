@@ -54,6 +54,9 @@ int  md_tile_check(const uint8_t *d, uint32_t len, int *z, uint32_t *x, uint32_t
 /* Draws the tiles (zoom 15 and zoom 12 may be mixed; the z12 ones are drawn first, under the others). Returns the number of buildings drawn. */
 int  md_render(const md_target_t *t, const md_view_t *v, const md_tile_t *tiles, int ntiles);
 
+/* Draws this device's place (a ringed dot, with dots ahead towards course, radians clockwise from north; a course below -2 pi for none) over a
+ * rendered view. 0 when it is not on the picture. */
+int  md_marker(const md_target_t *t, const md_view_t *v, double x15, double y15, float course);
 /* Screen text in the 8 x 8 font, with a light edge when halo is not 0; used for labels and the app's own messages. */
 void md_text(const md_target_t *t, int x, int y, const char *s, uint16_t color, uint16_t halo);
 void md_fill_rect(const md_target_t *t, int x, int y, int w, int h, uint16_t color);

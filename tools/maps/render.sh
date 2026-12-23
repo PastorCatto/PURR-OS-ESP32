@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 TILES=$1
 OUT=${2:-out/maps-host}
 B=$OUT/build
-rm -rf "$B" "$OUT"/card "$OUT"/fresh "$OUT"/*.png
+rm -rf "$B" "$OUT"/card "$OUT"/card2 "$OUT"/fresh "$OUT"/*.png
 mkdir -p "$B" "$OUT/card" "$OUT/fresh"
 cp "$TILES"/*.pmt "$TILES"/start.txt "$OUT/card/"
 cp "$TILES"/start.txt "$OUT/fresh/"
@@ -21,4 +21,6 @@ status=0
 "$B/host" city "$OUT/card" "$TILES" "$OUT" || status=1
 "$B/host" wifi "$OUT/fresh" "$TILES" "$OUT" || status=1
 "$B/host" nocard - "$TILES" "$OUT" || status=1
+mkdir -p "$OUT/card2" && cp "$TILES"/*.pmt "$TILES"/start.txt "$OUT/card2/"
+"$B/host" gps "$OUT/card2" "$TILES" "$OUT" || status=1
 exit $status

@@ -286,7 +286,8 @@ For emulators and games as portable modules (plan5, "Game packages"). Decided wi
 - **The app** (`Apps/maps`, `tools/maps/build.sh`, 24 KB): full screen, tilted 3D or straight down, pan, turn, zoom from 100 m to 6.5 km. Tiles come from `/sd/purr/maps/`, else from the server (asked once, "network"), and are kept on the card. The server address is typed with the game buttons.
 - **What the OS gained:** the `net` catcall (`purr_cc_net_t`, `purr_catrt_net.c`); `files` version 2 with `write()`; an app may write its own card folder.
 - **PC test:** `tools/maps/render.sh TILES` runs the app's code on a fake PURR with memory checkers, takes screenshots and draws 600 damaged tiles.
-- **Open:** run on the T-Deck (drawing speed); show the device's position from GPS (needs a location service for apps, with "location"); search; the tile server is plain HTTP on the local network, so its tiles are not signed.
+- **Find me (2026-12-23):** L reads the GPS (only then, behind the "location" permission, through the new `location` catcall), shows a dot with its direction when moving and keeps the view on it until the map is moved. Tested on the PC.
+- **Open:** run on the T-Deck (drawing speed); search; the tile server is plain HTTP on the local network, so its tiles are not signed.
 
 ## Files converted to a v3 daemon (2026-11-27, 1.2.0; built, host-checked, NOT seen running)
 `Apps/files/files.c` serves `places` (Home, and System files for an administrator), `dir` (a folder's entries, folders first then by name, up to 20 shown), `item` (one entry) and `text` (the first 16 lines of a file) and does `mkdir`, `rename`, `copy`, `paste`, `remove`. Screens (`ui/default.toml`, `ui/ipod.toml`): the places, a folder (rows, "New folder", "Paste here"), an entry (Open or View, Copy, Rename, Delete), a text viewer, a Delete confirmation, and typing screens. The old drawing version is `Apps/files/legacy/files_v2.c`.

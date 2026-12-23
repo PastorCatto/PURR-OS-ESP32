@@ -41,6 +41,7 @@ static const purr_cc_sched_t *sc;
 static const purr_cc_files_t *fl;
 static const purr_cc_storage_t *st;
 static const purr_cc_net_t *net;
+static const purr_cc_location_t *loc;              /* NULL on a system without it */
 
 static const float ZOOMS[] = {100, 150, 220, 330, 500, 750, 1100, 1700, 2500, 4000, 6500};    /* camera distance, metres */
 #define NZOOM ((int)(sizeof(ZOOMS) / sizeof(ZOOMS[0])))
@@ -75,6 +76,13 @@ static uint32_t s_held_since;
 static int s_net_wait_perm, s_net_denied, s_download = -1;      /* the slot a download is filling */
 static int s_loading, s_present_later;
 static uint32_t s_none_since, s_start_hash;
+/* Where this device is, once L was pressed and the person allowed it: nothing asks the GPS before. */
+static struct {
+    double x, y;                        /* zoom-15 tile units */
+    float course;                       /* radians from north, -10 for none */
+    uint8_t wanted, known, follow;
+    uint32_t next_ms;
+} s_me = {.course = -10};
 
 /* ---------------------------------------------------------------- small text helpers */
 
@@ -611,6 +619,55 @@ static void editor(void)
     centred(152, "Enter save   Backspace cancel", INK, 0);
 }
 
+/* ---------------------------------------------------------------- this device */
+
+#define LOC_EVERY_MS 2000u
+
+/* Reads the GPS. With report, says why there is no position. */
+static void locate(uint32_t now, int report)
+{
+    if (loc == NULL || !s_me.wanted) {
+        return;
+    }
+    s_me.next_ms = now + LOC_EVERY_MS;
+    purr_cc_fix_t f;
+    int r = loc->get(&f);
+    if (r != PURR_LOC_FIX || f.age_ms > 60000u) {
+        const char *why = r == PURR_LOC_ASK ? "Allow location to find you" : r == PURR_LOC_DENIED ? "Location is not allowed" :
+                          r == PURR_LOC_NO_RECEIVER ? "No GPS receiver" : "Waiting for the GPS...";
+        if (report) {
+            say(why, 2500);
+        }
+        if (r == PURR_LOC_DENIED || r == PURR_LOC_NO_RECEIVER) {
+            s_me.wanted = 0;
+        }
+        return;
+    }
+    if (report) {
+        s_msg_until = 0;                                                /* "allow location" has had its answer */
+    }
+    double x, y;
+    md_world((double)f.lat_e7 / 1e7, (double)f.lon_e7 / 1e7, &x, &y);
+    x = x < 0 ? 0 : x > 32767.9 ? 32767.9 : x;
+    y = y < 0 ? 0 : y > 32767.9 ? 32767.9 : y;
+    float course = f.speed_mmps > 800u ? (float)f.course_cdeg * 0.000174533f : -10.0f;     /* standing still, a course means nothing */
+    float mpu = md_metres_per_unit(y);
+    float dx = (float)(x - s_me.x) * mpu, dy = (float)(y - s_me.y) * mpu;
+    if (!s_me.known || dx * dx + dy * dy > 4.0f || (course > -6.3f) != (s_me.course > -6.3f) ||
+        (course > -6.3f && (course - s_me.course > 0.2f || s_me.course - course > 0.2f))) {
+        s_me.x = x;
+        s_me.y = y;
+        s_me.course = course;
+        s_dirty = 1;
+    }
+    s_me.known = 1;
+    if (s_me.follow && (s_view.cx != s_me.x || s_view.cy != s_me.y)) {
+        s_view.cx = s_me.x;
+        s_view.cy = s_me.y;
+        s_dirty = 1;
+    }
+}
+
 static void draw(void)
 {
     if (s_fb == NULL) {
@@ -633,8 +690,13 @@ static void draw(void)
     }
     md_view_t v = {s_view.cx, s_view.cy, s_view.heading, s_view.flat ? 1.5708f : 0.9f, ZOOMS[s_view.zoom]};
     md_render(target(), &v, tiles, nt);
-    md_fill_rect(target(), s_w / 2 - 4, s_h / 2, 9, 1, PINK);            /* the centre of the view */
-    md_fill_rect(target(), s_w / 2, s_h / 2 - 4, 1, 9, PINK);
+    if (!s_me.follow) {
+        md_fill_rect(target(), s_w / 2 - 4, s_h / 2, 9, 1, PINK);        /* the centre of the view */
+        md_fill_rect(target(), s_w / 2, s_h / 2 - 4, 1, 9, PINK);
+    }
+    if (s_me.known) {
+        md_marker(target(), &v, s_me.x, s_me.y, s_me.course);
+    }
     compass();
     scale_bar();
     md_text(target(), s_w - 17 * 8 - 2, s_h - 10, "(c) OpenStreetMap", INK, PAPER);
@@ -654,8 +716,9 @@ static void draw(void)
         md_text(target(), 4, 4, "Allow the network to download", INK, PAPER);
     }
     if ((int32_t)(s_help_until - now) > 0) {
-        md_fill_rect(target(), 0, s_h - 40, s_w, 14, PAPER);
-        centred(s_h - 37, "ESDF move P/O zoom Shift turn Space 3D", INK, 0);
+        md_fill_rect(target(), 0, s_h - 50, s_w, 24, PAPER);
+        centred(s_h - 47, "ESDF move  P/O zoom  Shift turn", INK, 0);
+        centred(s_h - 36, "Space 3D  L find me  Enter server", INK, 0);
     }
     s_present_later = gm->present(0, 0, s_w, s_h) < 0;      /* a prompt may have the screen: show it when it is back */
 }
@@ -720,6 +783,7 @@ static void view_input(uint32_t btn, uint32_t pressed, uint32_t now)
     side += (btn & PURR_GBTN_RIGHT) ? 1 : 0;
     side -= (btn & PURR_GBTN_LEFT) ? 1 : 0;
     if (ahead != 0 || side != 0) {
+        s_me.follow = 0;                                                 /* moving the map stops following */
         float step = ZOOMS[s_view.zoom] * 0.07f, ch = md_cos(s_view.heading), sh = md_sin(s_view.heading);
         east = (sh * ahead + ch * side) * step;
         north = (ch * ahead - sh * side) * step;
@@ -752,11 +816,17 @@ static void view_input(uint32_t btn, uint32_t pressed, uint32_t now)
         s_view.heading = 0;
         s_dirty = 1;
     }
-    if (pressed & PURR_GBTN_A) {
+    if (pressed & PURR_GBTN_A) {                                        /* find me; missing map is looked for again too */
         memset(s_miss, 0, sizeof(s_miss));
         s_net_denied = 0;
         s_net_wait_perm = 0;
-        say(s_server[0] == '\0' ? "No map server set (Enter)" : "Looking for missing map...", 2000);
+        if (loc != NULL) {
+            s_me.wanted = 1;
+            s_me.follow = 1;
+            locate(now, 1);
+        } else {
+            say(s_server[0] == '\0' ? "No map server set (Enter)" : "Looking for missing map...", 2000);
+        }
     }
     if (pressed & PURR_GBTN_OPTION) {
         s_help_until = now + 5000;
@@ -780,6 +850,9 @@ static void step(void)
         edit_input(btn, pressed, now);
     } else {
         view_input(btn, pressed, now);
+        if (s_me.wanted && (int32_t)(now - s_me.next_ms) >= 0) {
+            locate(now, 0);
+        }
         if (load_one()) {
             s_dirty = 1;
         }
@@ -828,6 +901,7 @@ static int on_create(const purr_app_env_t *env, const void *state, uint32_t len)
     fl = (const purr_cc_files_t *)env->catcall_get("files", 1);
     st = (const purr_cc_storage_t *)env->catcall_get("storage", 1);
     net = (const purr_cc_net_t *)env->catcall_get("net", 1);
+    loc = (const purr_cc_location_t *)env->catcall_get("location", 1);
     return gm != NULL && sc != NULL && fl != NULL ? 0 : -1;
 }
 
@@ -876,6 +950,15 @@ static void on_event(const purr_app_event_t *ev)
         if (s_front && s_fb != NULL && s_arena != NULL) {
             step();
             arm();
+        }
+        return;
+    }
+    if (ev->type == PURR_APPEV_PERM && ev->name != NULL && ev->name[0] == 'l' && ev->name[1] == 'o' && ev->name[2] == 'c') {
+        s_me.wanted = ev->arg != 0;
+        s_me.follow = s_me.wanted;
+        if (s_arena != NULL) {
+            locate(sc->uptime_ms(), 1);
+            s_dirty = 1;
         }
         return;
     }

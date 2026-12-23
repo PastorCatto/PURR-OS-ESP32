@@ -7,6 +7,8 @@
 #define RGB(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 
 #define C_LAND      RGB(233, 229, 219)
+#define C_ME        RGB(26, 115, 232)
+#define C_ME_RING   RGB(255, 255, 255)
 #define C_GREEN     RGB(194, 221, 167)
 #define C_WATER     RGB(148, 195, 232)
 #define C_EDGE      RGB(176, 170, 160)
@@ -613,7 +615,7 @@ static void labels(const cam_t *c, const md_view_t *v, const md_tile_t *tiles, i
     }
 }
 
-int md_render(const md_target_t *t, const md_view_t *v, const md_tile_t *tiles, int ntiles)
+static cam_t cam_set(const md_target_t *t, const md_view_t *v)
 {
     cam_t c;
     c.t = t;
@@ -629,6 +631,12 @@ int md_render(const md_target_t *t, const md_view_t *v, const md_tile_t *tiles, 
     c.xmax = v->dist * 1.3f + 40;
     c.ymin = -v->dist * 0.75f - 60;
     c.ymax = v->dist * 1.25f + 60;
+    return c;
+}
+
+int md_render(const md_target_t *t, const md_view_t *v, const md_tile_t *tiles, int ntiles)
+{
+    cam_t c = cam_set(t, v);
     float mpu = md_metres_per_unit(v->cy);
     md_fill_rect(t, 0, 0, t->w, t->h, C_LAND);
     for (int pass = 0; pass <= 9; pass++) {
@@ -637,4 +645,57 @@ int md_render(const md_target_t *t, const md_view_t *v, const md_tile_t *tiles, 
     int n = buildings(&c, v, tiles, ntiles, mpu);
     labels(&c, v, tiles, ntiles, mpu);
     return n;
+}
+
+/* ---------------------------------------------------------------- this device on the map */
+
+/* The screen position of a world point: 0 when it is behind the camera or off the picture. */
+static int point_on_screen(const cam_t *c, const md_view_t *v, double x15, double y15, int *sx, int *sy)
+{
+    float mpu = md_metres_per_unit(v->cy);
+    float wx = (float)(x15 - v->cx) * mpu, wy = -(float)(y15 - v->cy) * mpu;
+    cv_t p = to_cam(c, wx * c->ch - wy * c->sh, wx * c->sh + wy * c->ch, 0);
+    if (p.d < c->near) {
+        return 0;
+    }
+    float px, py;
+    project(c, &p, &px, &py);
+    if (px < -20 || py < -20 || px > (float)c->t->w + 20 || py > (float)c->t->h + 20) {
+        return 0;
+    }
+    *sx = (int)px;
+    *sy = (int)py;
+    return 1;
+}
+
+static void disc(const md_target_t *t, int x, int y, int r, uint16_t color)
+{
+    for (int dy = -r; dy <= r; dy++) {
+        int dx = 0;
+        while ((dx + 1) * (dx + 1) + dy * dy <= r * r) {
+            dx++;
+        }
+        md_fill_rect(t, x - dx, y + dy, 2 * dx + 1, 1, color);
+    }
+}
+
+int md_marker(const md_target_t *t, const md_view_t *v, double x15, double y15, float course)
+{
+    cam_t c = cam_set(t, v);
+    int x, y;
+    if (!point_on_screen(&c, v, x15, y15, &x, &y)) {
+        return 0;
+    }
+    if (course >= -6.3f) {                                              /* which way we are going: a few dots ahead, on the ground */
+        float step = v->dist * 0.028f / md_metres_per_unit(v->cy);
+        for (int i = 3; i >= 1; i--) {
+            int ax, ay;
+            if (point_on_screen(&c, v, x15 + (double)(md_sin(course) * step * (float)i), y15 - (double)(md_cos(course) * step * (float)i), &ax, &ay)) {
+                disc(t, ax, ay, 4 - i, C_ME);
+            }
+        }
+    }
+    disc(t, x, y, 6, C_ME_RING);
+    disc(t, x, y, 4, C_ME);
+    return 1;
 }
