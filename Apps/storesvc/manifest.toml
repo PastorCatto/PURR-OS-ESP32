@@ -12,7 +12,7 @@ sched = "1.0"
 store = "1.0"
 
 [permissions]
-requests = ["install-apps"]
+requests = ["install-apps", "network"]
 
 [runtime]
 stack_bytes = 8192

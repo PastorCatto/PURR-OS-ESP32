@@ -13,7 +13,7 @@ app = "1.0"
 devices = "1.0"
 
 [permissions]
-requests = ["manage-devices"]
+requests = ["manage-devices", "network", "location"]
 
 [runtime]
 stack_bytes = 8192

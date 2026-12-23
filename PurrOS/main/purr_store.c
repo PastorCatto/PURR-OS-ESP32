@@ -44,6 +44,7 @@
 #include "purr_fetch.h"
 #include "purr_fs.h"
 #include "purr_net.h"
+#include "purr_netguard.h"
 #include "purr_perm.h"
 #include "purr_repo.h"
 #include "purr_repo_trust.h"
@@ -64,10 +65,12 @@ typedef struct {
     char what[16], a[104], b[24];
     char msg[200];
     int rc;
+    purr_netguard_who_t who;                /* the app the job works for: its network permission goes with it (the system's own job: no app) */
 } job_t;
 
 static job_t s_job;
 static char s_last[200];
+static char s_last_app[32];                 /* whose job s_last is from: what it says is for that app ("" = the system's) */
 static SemaphoreHandle_t s_lock;
 static purr_repos_t s_repos;
 static int s_repos_loaded;
@@ -1153,6 +1156,7 @@ static void self_update_task(void *arg)
         if (!s_job.busy && purr_catrt_slot_of("storesvc") < 0 && net_up() && user_name()[0] != '\0') {
             s_job.busy = 1;
             s_job.slot = -1;
+            memset(&s_job.who, 0, sizeof(s_job.who));           /* the system's own */
             snprintf(s_job.what, sizeof(s_job.what), "self-update");
             s_job.a[0] = s_job.b[0] = '\0';
             if (purr_task_create_ext(job_task, "store-job", 14336, NULL, 3, NULL) != pdPASS) {
@@ -1273,12 +1277,15 @@ static void job_task(void *arg)
     s_job_task = xTaskGetCurrentTaskHandle();
     s_job.msg[0] = '\0';
     uint32_t fast0 = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    purr_netguard_begin(&s_job.who);
     s_job.rc = run_job();
+    purr_netguard_end();
     uint32_t fast1 = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     ESP_LOGI(TAG, "job \"%s\": fast RAM %u -> %u bytes (biggest free block %u, lowest ever %u)", s_job.what, (unsigned)fast0, (unsigned)fast1,
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));   /* what a job leaves behind: this task's own stack is still counted as used */
     snprintf(s_last, sizeof(s_last), "%s", s_job.msg);
+    snprintf(s_last_app, sizeof(s_last_app), "%s", s_job.who.app);
     int slot = s_job.slot;
     s_job.busy = 0;
     if (slot >= 0) {                                      /* a job the system started itself (the Store's own update) has no app to tell */
@@ -1308,6 +1315,17 @@ static int cc_start(const char *what, const char *a, const char *b)
     if (g != 0) {
         return g;
     }
+    char self[32];
+    if (purr_catrt_caller(self, sizeof(self)) >= 0 && strcmp(self, "storesvc") == 0 && companion_listed() &&
+        purr_catrt_perm_get(self, PURR_PERM_INSTALL_APPS) == PURR_PERM_ALWAYS && purr_catrt_perm_get(self, PURR_PERM_NETWORK) == PURR_PERM_ASK) {
+        purr_catrt_perm_put(self, PURR_PERM_NETWORK, PURR_PERM_ALWAYS);             /* switched on before the network permission existed, and it cannot ask */
+    }
+    if (strcmp(what, "remove") != 0 && strcmp(what, "repo-remove") != 0) {          /* everything but taking things away goes to a repository */
+        g = purr_catrt_perm_gate(PURR_PERM_NETWORK);
+        if (g != 0) {
+            return g;
+        }
+    }
     if (s_job.busy) {
         return PURR_STORE_BUSY;
     }
@@ -1317,6 +1335,7 @@ static int cc_start(const char *what, const char *a, const char *b)
     }
     s_job.busy = 1;
     s_job.slot = slot;
+    purr_netguard_caller(&s_job.who);
     snprintf(s_job.what, sizeof(s_job.what), "%s", what);
     snprintf(s_job.a, sizeof(s_job.a), "%s", a != NULL ? a : "");
     snprintf(s_job.b, sizeof(s_job.b), "%s", b != NULL ? b : "");
@@ -1335,7 +1354,10 @@ static int cc_result(char *out, size_t cap)
     if (out == NULL || cap == 0) {
         return PURR_STORE_BAD;
     }
-    snprintf(out, cap, "%s", s_last);
+    char app[32];
+    int mine = purr_catrt_caller(app, sizeof(app)) >= 0 && strcmp(app, s_last_app) == 0;
+    int system = s_last_app[0] == '\0' && purr_catrt_perm_granted(PURR_PERM_INSTALL_APPS);
+    snprintf(out, cap, "%s", mine || system ? s_last : "");                          /* what a job said is for who asked for it */
     return (int)strlen(out);
 }
 
@@ -1347,7 +1369,7 @@ static int cc_pending(char *out, size_t cap)
     if (out == NULL || cap == 0) {
         return PURR_STORE_BAD;
     }
-    if (!s_pending.valid) {
+    if (!purr_catrt_perm_granted(PURR_PERM_INSTALL_APPS) || !s_pending.valid) {
         out[0] = '\0';
         return 0;
     }
@@ -1841,6 +1863,10 @@ static int companion_set(int on)
     char out[120];
     if (on) {
         purr_catrt_perm_put("storesvc", PURR_PERM_INSTALL_APPS, PURR_PERM_ALWAYS);          /* a background app cannot be asked: the Store grants its own companion */
+        /* The network only as far as the Store itself has it (this job carries the Store's answer), and never over a "don't allow" the person gave the companion. */
+        if (purr_netguard_ok() && purr_catrt_perm_get("storesvc", PURR_PERM_NETWORK) != PURR_PERM_NEVER) {
+            purr_catrt_perm_put("storesvc", PURR_PERM_NETWORK, PURR_PERM_ALWAYS);
+        }
         ensure_exec_once("storesvc");
         purr_catrt_dispatch("exec storesvc", out, sizeof(out));
     } else {

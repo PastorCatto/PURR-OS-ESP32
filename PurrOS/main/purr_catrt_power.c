@@ -1,5 +1,7 @@
 /* purr_catrt_power.c - see purr_catrt_power.h and plan10.md. */
 #include "purr_catrt_power.h"
+#include "purr_catrt_audio.h"
+#include "purr_catrt_radio.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -118,7 +120,10 @@ static int gate(int perm, int *slot_out)
     *slot_out = slot;
     lock();
     ensure_loaded();
-    int d = purr_perm_decide(&s_perm, name, perm, si.privileged);
+    int d = purr_perm_check(&s_perm, name, perm, si.privileged, si.declares, si.declared);
+    if (d == PURR_PERM_NO && !si.privileged && si.declares && !(si.declared & (1u << perm))) {
+        ESP_LOGW(TAG, "%s: %s refused (the app does not declare it)", name, purr_perm_name(perm));
+    }
     int rc;
     if (d == PURR_PERM_YES) {
         rc = 0;
@@ -173,6 +178,37 @@ int purr_catrt_perm_gate(int perm)
 {
     int slot;
     return gate(perm, &slot);
+}
+
+/* What the calling app's permission stands at, without asking: a PURR_PERM_YES/NO/PROMPT; YES when the caller is not an app. */
+static int standing(int perm)
+{
+    char name[32];
+    purr_catrt_slot_info_t si;
+    int slot = purr_catrt_caller(name, sizeof(name));
+    if (slot < 0) {
+        return PURR_PERM_YES;                       /* not an app: the system itself */
+    }
+    if (purr_catrt_slot_info(slot, &si) != 0) {
+        return PURR_PERM_NO;
+    }
+    lock();
+    ensure_loaded();
+    int d = purr_perm_check(&s_perm, name, perm, si.privileged, si.declares, si.declared);
+    unlock();
+    return d;
+}
+
+int purr_catrt_perm_possible(int perm) { return standing(perm) != PURR_PERM_NO; }
+int purr_catrt_perm_granted(int perm) { return standing(perm) == PURR_PERM_YES; }
+
+int purr_catrt_perm_allowed(const char *app, int perm, int privileged, int declares, uint32_t declared)
+{
+    lock();
+    ensure_loaded();
+    int d = purr_perm_check(&s_perm, app, perm, privileged, declares, declared);
+    unlock();
+    return d == PURR_PERM_YES;
 }
 
 int purr_catrt_perm_answer(int answer, char *next_app, size_t cap, int *next_perm, int *next_denials)
@@ -232,6 +268,10 @@ static void revoke_running(const char *app, int perm)
         } else if (perm == PURR_PERM_WAKE_ALARM) {
             purr_power_sys_alarm_cancel(slot, 0);
             purr_power_sys_alarm_cancel(slot, 1);
+        } else if (perm == PURR_PERM_RADIO) {
+            purr_catrt_radio_revoke(app);
+        } else if (perm == PURR_PERM_MIC || perm == PURR_PERM_AUDIO) {
+            purr_catrt_audio_revoke(app, perm == PURR_PERM_MIC);
         }
     }
 }

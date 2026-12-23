@@ -52,6 +52,8 @@ app's own storage folder, `system` (read-only battery, time, memory), audio outp
 | `system-files` | Reading (never changing) the rest of the file system through the `files` catcall. Administrators only. |
 | `input-monitor` | Reading keys while the app is not focused |
 | `mic` | Recording sound with the microphone (a later catcall, `mic`). Its own permission: `audio` (playback) never implies it. Named `mic`, not "audio-input" (owner, 2026-12-19). On a hardened (DEV_LOCKED) device it is asked on every use and never saved; the powerful permissions (`system-files`, `manage-devices`, `install-apps`) are granted for the session only. Added 2026-12-19 (plan9.md). |
+| `network` | Wi-Fi and the internet: repositories, downloads, developer servers, nearby devices over Wi-Fi. Checked in the kernel (`purr_netguard.c`), so a catcall that forgets to ask still cannot download. Added 2026-12-23. |
+| `location` | Where the device is (GPS). Added 2026-12-23. |
 | `system-settings` | Brightness, time and similar settings |
 | `hardware-raw` | Direct GPIO, I2C and SPI (`gpio`, `i2c`, `spi`), never pins or buses that drivers own |
 | `device-admin` | Adding, removing and exporting other installed apps (`appmgr` catcall) |
@@ -69,6 +71,8 @@ normal permission; here a CPU lock carries a lease and expires on its own, and t
 | `superuser` | Only an app signed with the **owner key** can hold it. It never appears in a prompt, so nobody can be talked into granting it. |
 
 ## 3. Privileged apps
+
+As built (2026-12-23): `privileged` is honoured only for a **system-signed** package; the warnings below do not exist yet, so no other app is privileged. A package with a declaration is refused anything it did not declare; one without (older) is asked.
 
 - The privileged class has **every permission on, and they cannot be turned off**
   except by deleting the app.

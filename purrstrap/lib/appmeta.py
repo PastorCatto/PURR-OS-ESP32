@@ -2,6 +2,8 @@
 
 An app's .cat carries, for the launcher, its generic icon name and optionally its own picture:
   header flags bit 8 (IMGF_APP_META) | payload ... | 64-byte footer (the last bytes of the payload, so signed) | picture bytes (after the payload; their SHA-256 is in the footer)
+and, for the kernel, the permissions the app may ask for at all (its manifest's [permissions] requests):
+  header flags bit 9 (IMGF_APP_PERMS) | ... code, ending in the 16-byte declaration block (laid out by the linker, before the .bss) | the "PBSS" trailer | footer
 """
 import hashlib
 import os
@@ -9,6 +11,13 @@ import struct
 import tomllib
 
 IMGF_APP_META = 1 << 8
+IMGF_APP_PERMS = 1 << 9
+DECL_MAGIC = 0x4D524550                # "PERM"
+DECL_VERSION = 1
+DECL_SIZE = 16
+# The permission names, in the kernel's order (purr_perm.c's table): bit i of the declaration is permission i. tests/test_appmeta.py keeps the two in step.
+PERMISSIONS = ("keep-awake", "wake-alarm", "shared-storage", "system-files", "manage-devices", "install-apps", "messaging", "contacts", "radio", "audio", "link",
+               "mic", "network", "location")
 MAGIC = 0x54454D50                     # "PMET"
 VERSION = 1
 SIZE = 64
@@ -70,3 +79,33 @@ def parse(file_bytes, payload_offset, payload_size):
         return None
     pic = file_bytes[off:off + size]
     return {"generic": name.decode(), "picture": pic} if hashlib.sha256(pic).digest() == sha else None
+
+
+def perm_bits(names):
+    """The declaration bits of a manifest's [permissions] requests. ValueError for a name the kernel does not know: a typing slip must not become a silent refusal."""
+    bits = 0
+    for name in names:
+        if name not in PERMISSIONS:
+            raise ValueError(f"unknown permission {name!r} (the permissions are: {', '.join(PERMISSIONS)})")
+        bits |= 1 << PERMISSIONS.index(name)
+    return bits
+
+
+def decl_words(bits):
+    """The declaration block as four little-endian words: magic, version (and three zero bytes), the permission bits, zero."""
+    return DECL_MAGIC, DECL_VERSION, bits, 0
+
+
+def parse_decl(file_bytes, payload_offset, payload_size, flags):
+    """The declared permission bits of an app image, or None when it carries none or it does not check out (the same rules as purr_appmeta_read_decl)."""
+    if not flags & IMGF_APP_PERMS:
+        return None
+    end = payload_offset + payload_size
+    if flags & IMGF_APP_META:
+        end -= SIZE
+    if end - 8 >= payload_offset and file_bytes[end - 8:end - 4] == b"PBSS":
+        end -= 8
+    if end - DECL_SIZE < payload_offset or end > len(file_bytes):
+        return None
+    magic, word1, bits, reserved = struct.unpack("<IIII", file_bytes[end - DECL_SIZE:end])
+    return bits if magic == DECL_MAGIC and word1 == DECL_VERSION and reserved == 0 else None

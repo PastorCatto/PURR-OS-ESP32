@@ -656,6 +656,26 @@ typedef struct {
     int err;
 } export_ctx_t;
 
+/* What arrived over the air goes into a file a person opens, so it cannot make lines of its own: other control characters become '?', and in a message a line break
+ * continues after a tab. `lines` 0: no line break at all (a name). */
+static size_t plain(char *out, size_t cap, const char *in, int lines)
+{
+    size_t n = 0;
+    for (; *in != '\0' && n + 3 < cap; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (c == '\n' && lines) {
+            out[n++] = '\n';
+            out[n++] = '\t';
+        } else if (c < 0x20 || c == 0x7f) {
+            out[n++] = lines && c == '\t' ? '\t' : lines ? '?' : ' ';
+        } else {
+            out[n++] = (char)c;
+        }
+    }
+    out[n] = '\0';
+    return n;
+}
+
 static void export_line(void *vctx, const char *line, size_t len)
 {
     export_ctx_t *c = vctx;
@@ -664,12 +684,15 @@ static void export_line(void *vctx, const char *line, size_t len)
     if (c->err || len < 2 || line[0] != 'M' || split(line, len, f, fl, 7) < 7) {
         return;
     }
-    char attach[PURR_MSG_ATTACH_LEN], text[PURR_MSG_TEXT_MAX + 1], out[PURR_MSG_TEXT_MAX + PURR_MSG_ATTACH_LEN + 64];
+    char attach[PURR_MSG_ATTACH_LEN], name[PURR_MSG_ATTACH_LEN], text[PURR_MSG_TEXT_MAX + 1], body[2 * PURR_MSG_TEXT_MAX + 3];
+    char out[sizeof(body) + PURR_MSG_ATTACH_LEN + 64];
     unesc(attach, sizeof(attach), f[5], fl[5]);
     unesc(text, sizeof(text), f[6], fl[6]);
-    int n = snprintf(out, sizeof(out), "[%u] %s: %s", (unsigned)num(f[4], fl[4]), num(f[2], fl[2]) == PURR_MSG_OUT ? "you" : "them", text);
-    if (attach[0] && n > 0 && (size_t)n < sizeof(out)) {
-        n += snprintf(out + n, sizeof(out) - (size_t)n, " (picture: %s)", attach);
+    plain(body, sizeof(body), text, 1);
+    plain(name, sizeof(name), attach, 0);
+    int n = snprintf(out, sizeof(out), "[%u] %s: %s", (unsigned)num(f[4], fl[4]), num(f[2], fl[2]) == PURR_MSG_OUT ? "you" : "them", body);
+    if (name[0] && n > 0 && (size_t)n < sizeof(out)) {
+        n += snprintf(out + n, sizeof(out) - (size_t)n, " (picture: %s)", name);
     }
     if (n > 0 && (size_t)n + 1 < sizeof(out)) {
         out[n++] = '\n';
@@ -691,8 +714,10 @@ int purr_msgstore_export(purr_msgstore_t *s, const char *path)
     export_ctx_t c = {s, path, 0};
     for (int i = 0; i < s->nth && !c.err; i++) {
         const purr_msgthread_t *t = &s->th[i];
-        char hd[160], tp[96];
-        int hn = snprintf(hd, sizeof(hd), "== %s: %s (%s) ==\n", t->service, t->name[0] ? t->name : t->peer, t->peer);
+        char hd[160], tp[96], who[PURR_MSG_NAME_LEN + 3], addr[PURR_MSG_PEER_LEN + 3];
+        plain(who, sizeof(who), t->name[0] ? t->name : t->peer, 0);
+        plain(addr, sizeof(addr), t->peer, 0);
+        int hn = snprintf(hd, sizeof(hd), "== %s: %s (%s) ==\n", t->service, who, addr);
         if (s->io.append(s->io.ctx, path, hd, (size_t)hn) != 0) {
             return PURR_MSG_ERR;
         }

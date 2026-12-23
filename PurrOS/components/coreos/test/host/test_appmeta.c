@@ -44,6 +44,82 @@ static purr_image_header_t build(uint16_t flags, uint32_t payload, const char *n
     return hd;
 }
 
+/* Loads a whole fixture file into g_file and returns its header. */
+static purr_image_header_t load(const unsigned char *blob, uint32_t len)
+{
+    purr_image_header_t hd;
+    memset(g_file, 0, sizeof g_file);
+    memcpy(g_file, blob, len);
+    g_len = len;
+    memcpy(&hd, g_file, sizeof hd);
+    return hd;
+}
+
+/* What an app may ask for (header flag PURR_IMGF_APP_PERMS): as purrstrap writes it, older packages, and broken ones */
+static void test_declarations(void)
+{
+    const uint32_t want = 1u << 12 | 1u << 5;                                  /* network and install-apps */
+    uint32_t perms = 77;
+    purr_image_header_t hd = load(am_declared, sizeof am_declared);
+    CHECK_EQ(purr_appmeta_read_decl(rd, NULL, &hd, g_len, &perms), PURR_APPMETA_OK);
+    CHECK_EQ(perms, want);
+    hd = load(am_declared_meta, sizeof am_declared_meta);
+    CHECK_EQ(purr_appmeta_read_decl(rd, NULL, &hd, g_len, &perms), PURR_APPMETA_OK);
+    CHECK_EQ(perms, want);
+    purr_appmeta_t m;
+    CHECK_EQ(purr_appmeta_read(rd, NULL, &hd, g_len, &m), PURR_APPMETA_OK);        /* the launcher's footer is still read */
+    CHECK(strcmp(m.generic, "store") == 0);
+
+    hd = load(am_with_picture, sizeof am_with_picture);                          /* made before declarations */
+    perms = 77;
+    CHECK_EQ(purr_appmeta_read_decl(rd, NULL, &hd, g_len, &perms), PURR_APPMETA_NONE);
+    CHECK_EQ(perms, 0);
+
+    hd = load(am_declared, sizeof am_declared);
+    uint32_t end = hd.payload_offset + hd.payload_size;                       /* the block is the 16 bytes before the trailer */
+    uint32_t at = end - 8 - PURR_APPDECL_SIZE;
+    static const struct { int off; uint8_t v; } broken[] = {{0, 'Q'}, {4, 2}, {5, 1}, {7, 1}, {12, 1}};
+    for (size_t i = 0; i < sizeof(broken) / sizeof(broken[0]); i++) {
+        uint8_t old = g_file[at + broken[i].off];
+        g_file[at + broken[i].off] = broken[i].v;
+        perms = 77;
+        CHECK_EQ(purr_appmeta_read_decl(rd, NULL, &hd, g_len, &perms), PURR_APPMETA_BAD_FOOTER);
+        CHECK_EQ(perms, 0);                                                      /* a broken declaration declares nothing */
+        g_file[at + broken[i].off] = old;
+    }
+    CHECK_EQ(purr_appmeta_read_decl(rd, NULL, &hd, end - 1, &perms), PURR_APPMETA_BAD_FOOTER);      /* the file is shorter than the payload says */
+    hd.payload_size = 8 + PURR_APPDECL_SIZE - 1;                                 /* too short to hold the block and the trailer */
+    CHECK_EQ(purr_appmeta_read_decl(rd, NULL, &hd, g_len, &perms), PURR_APPMETA_BAD_FOOTER);
+    hd.payload_offset = 0xFFFFFFF0u; hd.payload_size = 300;
+    CHECK_EQ(purr_appmeta_read_decl(rd, NULL, &hd, g_len, &perms), PURR_APPMETA_BAD_FOOTER);
+    hd = load(am_declared_meta, sizeof am_declared_meta);
+    hd.payload_size = PURR_APPMETA_SIZE - 1;
+    CHECK_EQ(purr_appmeta_read_decl(rd, NULL, &hd, g_len, &perms), PURR_APPMETA_BAD_FOOTER);
+    CHECK_EQ(purr_appmeta_read_decl(NULL, NULL, &hd, g_len, &perms), PURR_APPMETA_BAD_FOOTER);
+}
+
+/* What the loader copies into memory: never the footer or the "PBSS" trailer, which would be the app's first variables */
+static void test_program_size(void)
+{
+    static uint8_t c[256];
+    memset(c, 0x11, sizeof c);
+    memcpy(c + 100, "PBSS", 4);
+    uint32_t n = 40;
+    memcpy(c + 104, &n, 4);
+    uint32_t bss = 0;
+    int has = 0;
+    CHECK_EQ(purr_appmeta_program_size(PURR_IMG_APP, 0, c, 108, &bss, &has), 100);
+    CHECK(has == 1 && bss == 40);
+    CHECK_EQ(purr_appmeta_program_size(PURR_IMG_APP, PURR_IMGF_APP_META, c, 108 + PURR_APPMETA_SIZE, &bss, &has), 100);      /* a footer after the trailer */
+    CHECK(has == 1 && bss == 40);
+    CHECK_EQ(purr_appmeta_program_size(PURR_IMG_APP, 0, c, 108 + PURR_APPMETA_SIZE, &bss, &has), 108 + PURR_APPMETA_SIZE);   /* no flag: left alone */
+    CHECK(has == 0 && bss == 0);
+    CHECK_EQ(purr_appmeta_program_size(PURR_IMG_MODULE, PURR_IMGF_APP_META, c, 108 + PURR_APPMETA_SIZE, &bss, &has), 108 + PURR_APPMETA_SIZE);
+    CHECK_EQ(purr_appmeta_program_size(PURR_IMG_APP, PURR_IMGF_APP_META, c, 40, &bss, &has), 40);                            /* shorter than a footer */
+    CHECK_EQ(purr_appmeta_program_size(PURR_IMG_APP, 0, c, 6, NULL, NULL), 6);
+    CHECK_EQ(purr_appmeta_program_size(PURR_IMG_APP, 0, NULL, 108, &bss, &has), 108);
+}
+
 int main(void)
 {
     purr_appmeta_t m;
@@ -116,5 +192,7 @@ int main(void)
     hd.payload_offset = 0xFFFFFFF0u; hd.payload_size = 300;                                  /* offset + size wraps a 32-bit sum */
     CHECK_EQ(purr_appmeta_read(rd, NULL, &hd, g_len, &m), PURR_APPMETA_BAD_FOOTER);
     CHECK_EQ(purr_appmeta_read(NULL, NULL, &hd, g_len, &m), PURR_APPMETA_BAD_FOOTER);
+    test_declarations();
+    test_program_size();
     TK_DONE("appmeta");
 }

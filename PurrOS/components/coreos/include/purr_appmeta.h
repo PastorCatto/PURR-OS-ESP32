@@ -67,6 +67,31 @@ purr_appmeta_result_t purr_appmeta_read(purr_read_fn rd, void *ctx, const purr_i
 /* Reads the picture (m->icon_size bytes, at most cap) into buf and checks its SHA-256 against the footer. PURR_APPMETA_OK, or why not. */
 purr_appmeta_result_t purr_appmeta_read_icon(purr_read_fn rd, void *ctx, const purr_appmeta_t *m, void *buf, uint32_t cap);
 
+/* ---- what the app may ask the user for (plan6.md, permissions; plan1.md D18). Header flag PURR_IMGF_APP_PERMS ----
+ * A 16-byte block at the end of the program, laid out by the linker before the app's .bss (so an older loader sees ordinary constant data), followed by purrstrap's
+ * "PBSS" trailer and then the footer above. It is part of the payload, so signed with it. */
+#define PURR_APPDECL_MAGIC     0x4D524550u      /* "PERM" */
+#define PURR_APPDECL_VERSION   1
+#define PURR_APPDECL_SIZE      16
+
+typedef struct PURR_PACKED {
+    uint32_t magic;
+    uint8_t  version;
+    uint8_t  reserved[3];                       /* 0 */
+    uint32_t perms;                             /* bit p: the app may ask for permission p (purr_perm.h) */
+    uint32_t reserved2;                         /* 0 */
+} purr_appdecl_t;
+
+PURR_STATIC_ASSERT(sizeof(purr_appdecl_t) == PURR_APPDECL_SIZE, "permission declaration layout changed");
+
+/* PURR_APPMETA_OK and *perms; PURR_APPMETA_NONE for a package built before declarations (no PURR_IMGF_APP_PERMS bit). Anything else is a declaration that does not
+ * check out: the caller treats the app as declaring nothing (fail closed). Either way *perms is 0 unless OK. */
+purr_appmeta_result_t purr_appmeta_read_decl(purr_read_fn rd, void *ctx, const purr_image_header_t *hdr, uint32_t file_len, uint32_t *perms);
+
+/* How many bytes of an image's code go into memory: without an app's footer (left there it would be the first of the app's own variables, which the linker places right
+ * after the program) and without purrstrap's "PBSS" trailer. *has_trailer says whether there was one, and *bss then holds the size of the variables it gives. */
+uint32_t purr_appmeta_program_size(uint8_t image_type, uint16_t flags, const uint8_t *code, uint32_t code_size, uint32_t *bss, int *has_trailer);
+
 #ifdef __cplusplus
 }
 #endif

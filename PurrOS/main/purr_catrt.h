@@ -23,6 +23,13 @@
 extern "C" {
 #endif
 
+/* What the loader learned from a loaded app's package, for the permission gate (purr_catrt_power.c): who signed it and what it declares. */
+typedef struct {
+    uint8_t signer_role;        /* PURR_ROLE_* of the key whose signature verified it; PURR_ROLE_NONE when it came in another way (developer mode, or vouched by a repository) */
+    uint8_t declares;           /* it carries a permission declaration (PURR_IMGF_APP_PERMS); older packages do not */
+    uint32_t declared;          /* bit p: it may ask for permission p (0 for a declaration that does not check out) */
+} purr_catrt_pkg_t;
+
 typedef struct {
     /* Find, verify and load an app by name. On success *table is the app's v1 or v2 table and
      * *handle is an opaque value for unload. Returns 0; PURR_RT_HOST_UNTRUSTED (-2) if the image is
@@ -46,6 +53,8 @@ typedef struct {
      * for the pointer rule (purr_userptr.h). NULL: no image ranges, so the app's pointers are checked against its stack only and a catcall that takes a buffer refuses an
      * app's own globals: always set it. */
     int  (*image)(void *handle, void **data, size_t *data_len, void **code, size_t *code_len);
+    /* The package of a loaded app. NULL or non-zero: taken as signed by nobody and without a declaration (never privileged; it asks for everything). */
+    int  (*package)(void *handle, purr_catrt_pkg_t *out);
 } purr_catrt_platform_t;
 
 /* The pointer rule for catcalls (plan1.md D12): 1 when [p, p+len) is memory the calling app owns (its image, its task stack) with the access asked for; 1 also when the caller is
@@ -89,6 +98,8 @@ void purr_catrt_set_storage(const void *table, void (*release)(int slot));
 /* For those tables: who is calling (the app's slot 0..PURR_RT_MAX_APPS-1, and its name), or -1 when the
  * calling task is not an app. */
 int purr_catrt_caller(char *name, size_t cap);
+/* 1 when the calling task is an app's, even one that is being closed (which purr_catrt_caller no longer names). */
+int purr_catrt_on_app_task(void);
 /* Queues a PURR_APPEV_UI event on an app's own task. Never blocks; safe from the UI task. */
 int purr_catrt_post_ui(int slot, int handle, const char *what);
 /* The app's own close request (what app->close_self does), for the shell's back arrow. */
@@ -100,9 +111,11 @@ void purr_catrt_close_slot(int slot);
 typedef struct {
     char name[32];
     int foreground;             /* has the front of the screen now */
-    int privileged;
+    int privileged;             /* only a system-signed app that says so */
     int background_ok;          /* may keep running when it leaves the front (a daemon, or a rule says so) */
     int kind;                   /* PURR_APP_KIND_* */
+    int declares;               /* its package says what it may ask for ... */
+    uint32_t declared;          /* ... bit p = permission p (purr_perm.h) */
 } purr_catrt_slot_info_t;
 int purr_catrt_slot_info(int slot, purr_catrt_slot_info_t *out);
 int purr_catrt_slot_of(const char *name);                      /* -1 if it is not running */

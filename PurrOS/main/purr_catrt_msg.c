@@ -27,6 +27,7 @@
 #include "purr_catrt_power.h"
 #include "purr_contacts.h"
 #include "purr_fs.h"
+#include "purr_fsscope.h"
 #include "purr_msgstore.h"
 #include "purr_perm.h"
 
@@ -275,6 +276,12 @@ static int cc_service_register(const char *key, const char *name, const char *ta
         }
     }
     lock();
+    svc_t *other = svc_by_key(key);
+    if (other != NULL && strcmp(other->app, app) != 0) {        /* a running app's service is its own: nobody else may take over its messages */
+        ESP_LOGW(TAG, "%s: the service %s belongs to %s, which is running", app, key, other->app);
+        unlock();
+        return PURR_MSGCC_DENIED;
+    }
     svc_t *s = NULL;
     for (int i = 0; i < MAX_SVC; i++) {
         if (s_svc[i].used && (strcmp(s_svc[i].key, key) == 0 || strcmp(s_svc[i].app, app) == 0)) {
@@ -682,12 +689,14 @@ static int cc_set_limit(uint32_t bytes)
     return PURR_MSGCC_OK;
 }
 
-/* A path an app may export to: the user's own folder, or the SD card. */
+/* A path an app may export to: a file it could write through the `files` catcall in the user's own folder, or one on the SD card. Never the permission list, the
+ * PIN, the message store, apps or another app's data (purr_fsscope.c): the export is a way to write a file, so it asks for "shared-storage" too. */
 static int export_path_ok(const char *p)
 {
-    char home[40];
-    snprintf(home, sizeof(home), "/home/%.24s/", purr_login_current()->name);
-    return p != NULL && strstr(p, "..") == NULL && strlen(p) < 96 && (strncmp(p, home, strlen(home)) == 0 || strncmp(p, "/sd/", 4) == 0);
+    if (p == NULL || strlen(p) >= 96 || !purr_fsscope_path_ok(p)) {
+        return 0;
+    }
+    return purr_fsscope_need(p, purr_login_current()->name, 1) == PURR_FSSCOPE_HOME || strncmp(p, "/sd/", 4) == 0;
 }
 
 static int cc_export_all(const char *path)
@@ -701,6 +710,10 @@ static int cc_export_all(const char *path)
     }
     if (!export_path_ok(path)) {
         return PURR_MSGCC_BAD;
+    }
+    g = purr_catrt_perm_gate(PURR_PERM_SHARED_STORAGE);
+    if (g != 0) {
+        return g;
     }
     lock();
     purr_msgstore_t *st = store();

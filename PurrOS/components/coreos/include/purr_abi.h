@@ -43,6 +43,8 @@ extern "C" {
 /* The high byte of the header flags (signed with the header). PURR_IMGF_APP_META: the last PURR_APPMETA_SIZE bytes of the payload are an app-meta footer (purr_appmeta.h):
  * the app's generic icon name and, optionally, where its own picture sits in the file after the payload. Set only on apps; every older image has the bit clear. */
 #define PURR_IMGF_APP_META         (1u << 8)
+/* PURR_IMGF_APP_PERMS: the app declares the permissions it may ask for (purr_appmeta.h, the block before the "PBSS" trailer). Apps only; an older app has it clear. */
+#define PURR_IMGF_APP_PERMS        (1u << 9)
 
 #define PURR_MOD_KERNEL            1
 #define PURR_MOD_COREOS            2

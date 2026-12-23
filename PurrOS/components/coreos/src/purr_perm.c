@@ -19,6 +19,8 @@ static const struct {
     {"audio", "play sound and show what is playing on the lock screen"},
     {"link", "find, pair with and talk to nearby devices"},
     {"mic", "record sound with the microphone"},
+    {"network", "use the network (Wi-Fi and the internet)"},
+    {"location", "know where you are (GPS)"},
 };
 
 const char *purr_perm_name(int perm)
@@ -48,7 +50,8 @@ static int valid_app(const char *app)
         return 0;
     }
     for (size_t i = 0; i < n; i++) {
-        if (app[i] == ':' || app[i] == '=' || app[i] == '\n' || app[i] == '\r' || app[i] == ' ') {
+        unsigned char c = (unsigned char)app[i];
+        if (c == ':' || c == '=' || c <= ' ' || c == 0x7f) {
             return 0;
         }
     }
@@ -131,6 +134,14 @@ int purr_perm_decide(const purr_perm_t *t, const char *app, int perm, int privil
     case PURR_PERM_USE:   return PURR_PERM_YES;
     default:              return PURR_PERM_PROMPT;
     }
+}
+
+int purr_perm_check(const purr_perm_t *t, const char *app, int perm, int privileged, int declares, uint32_t declared)
+{
+    if (!privileged && declares && (perm < 0 || perm >= 32 || !(declared & (1u << perm)))) {
+        return PURR_PERM_NO;
+    }
+    return purr_perm_decide(t, app, perm, privileged);
 }
 
 int purr_perm_set(purr_perm_t *t, const char *app, int perm, int state)

@@ -68,6 +68,19 @@ static void end_stream(void)
     snapshot();
 }
 
+void purr_catrt_audio_revoke(const char *app, int recording)
+{
+    if (s_mu == NULL) {
+        return;
+    }
+    lock();
+    if (strcmp(s_holder, app) == 0 && s_dir == (recording ? DIR_REC : DIR_PLAY)) {
+        strlcpy(s_lost, s_holder, sizeof(s_lost));
+        end_stream();
+    }
+    unlock();
+}
+
 static int app_in_front(const char *app)
 {
     purr_catrt_slot_info_t si;

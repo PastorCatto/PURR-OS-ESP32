@@ -31,7 +31,9 @@ extern "C" {
 #define PURR_PERM_AUDIO     9       /* "audio": play sound and be the "now playing" source: the lock screen, the shell's playing screen and the buttons control it (the `media` catcall) */
 #define PURR_PERM_LINK      10      /* "link": find, pair with and talk to nearby devices over the proximity link (nodes, hosts, displays; a privacy choice: an app that does not ask cannot) */
 #define PURR_PERM_MIC       11      /* "mic": record sound with the microphone. Never implied by "audio" (playback): its own permission, its own prompt, and on a hardened device it is asked on every use and never saved (plan9.md, plan1.md D22) */
-#define PURR_PERM_COUNT      12
+#define PURR_PERM_NETWORK   12      /* "network": use the network (Wi-Fi and the internet): downloads, repositories, developer servers, nearby devices over Wi-Fi (plan1.md D18, GrapheneOS's Network permission) */
+#define PURR_PERM_LOCATION  13      /* "location": know where the device is (GPS) */
+#define PURR_PERM_COUNT      14
 
 /* What the user has said about one permission of one app. */
 #define PURR_PERM_ASK    0          /* not decided: ask at first use */
@@ -77,6 +79,10 @@ const char *purr_perm_describe(int perm);           /* "keep the device awake", 
 
 int purr_perm_state(const purr_perm_t *t, const char *app, int perm);      /* PURR_PERM_ASK if never seen */
 int purr_perm_decide(const purr_perm_t *t, const char *app, int perm, int privileged);
+/* purr_perm_decide, limited by what the app's signed package declares (purr_appmeta.h): a package that declares its permissions gets PURR_PERM_NO, with no prompt, for
+ * anything it did not declare (bit p of `declared` = permission p). `declares` is 0 for a package built before declarations: it is asked, as before, never granted
+ * by itself. A privileged app is not limited (only the system's own signing gives that, purr_catrt). */
+int purr_perm_check(const purr_perm_t *t, const char *app, int perm, int privileged, int declares, uint32_t declared);
 int purr_perm_set(purr_perm_t *t, const char *app, int perm, int state);   /* 0, or -1 (bad input / table full) */
 int purr_perm_deny(purr_perm_t *t, const char *app, int perm);             /* counts one denial; returns the count */
 int purr_perm_denials(const purr_perm_t *t, const char *app, int perm);

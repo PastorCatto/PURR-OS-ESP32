@@ -19,6 +19,8 @@
 - **Updates from Settings finish by themselves again:** when the system asks for a reinstall, Broken Kitty restores at once instead of waiting at its menu.
 - **Broken Kitty updates over the air:** a system update now brings the newer (or rebuilt) loader too, written by KittenOS in the second stage.
 - **Crashes:** opening apps while Meshtastic runs in the background (the loader did not give an app room for its variables); a likely cause of a rare screen panic on the Recents page.
+- **Permissions:** apps now need `network` to download and `location` for position; the kernel refuses what was not allowed, and Settings has a switch for each. Turning a switch off means the app asks again.
+- **Security fixes:** an app could make itself privileged; app file access reached other users' files and secrets; message export could overwrite the permissions file.
 - **Display and power:** frames are sent by their own task while the next one is drawn; 240 MHz while drawing, 80 MHz idle; Settings lists the apps that keep the device awake.
 - **Settings:** themes under Shells and themes, a Licences page, storage and Developer options in About; the sign-in screen names the build.
 - **Store:** a withdrawn version is never offered and an installed copy of it is flagged; after an OS update the built-in Store replaces an older copy.

@@ -26,8 +26,10 @@
 #include "purr_catrt.h"
 #include "purr_catrt_power.h"
 #include "purr_driver.h"
+#include "purr_driver_class.h"
 #include "purr_hwscan_plat.h"
 #include "purr_hwsetup.h"
+#include "purr_netguard.h"
 #include "purr_perm.h"
 #include "purr_repo_dev.h"
 #include "purr_sysupdate.h"
@@ -43,9 +45,11 @@ static struct {
     char what[16], a[72], b[72];
     char msg[160];
     int rc;
+    purr_netguard_who_t who;                /* the app the job works for: its network permission goes with it */
 } s_job;
 
 static char s_last[160];
+static char s_last_app[32];                 /* whose job s_last is from: a reading (a sensor, a position) is for that app */
 
 static int is_admin_now(void)
 {
@@ -59,6 +63,35 @@ static int gate(void)
         return PURR_DEVICES_DENIED;
     }
     return purr_catrt_perm_gate(PURR_PERM_MANAGE_DEVICES);
+}
+
+static int in_list(const char *what, const char *const *list, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(what, list[i]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The other permissions a job needs. Jobs that only ever go to a repository or the network need "network" now. Setting up a device may work from what is
+ * already here, so it only asks (once): a "no" lets it run, and the kernel refuses its downloads. A reading of the GPS needs "location". */
+static int job_gate(const char *what, const char *a)
+{
+    static const char *const net[] = {"get-drivers", "get-driver", "update-drivers", "check", "update", "reinstall", "dev-find", "dev-set"};
+    static const char *const maybe[] = {"setup", "add"};
+    if (in_list(what, net, sizeof(net) / sizeof(net[0])) ||
+        (in_list(what, maybe, sizeof(maybe) / sizeof(maybe[0])) && purr_catrt_perm_possible(PURR_PERM_NETWORK) && !purr_catrt_perm_granted(PURR_PERM_NETWORK))) {
+        return purr_catrt_perm_gate(PURR_PERM_NETWORK);
+    }
+    if (strcmp(what, "read") == 0) {
+        const purr_driver_t *drv = purr_device_driver(a);
+        if (drv != NULL && purr_driver_class_id(drv) == PURR_DRV_CLASS_GNSS) {
+            return purr_catrt_perm_gate(PURR_PERM_LOCATION);
+        }
+    }
+    return 0;
 }
 
 static int to_set_up(void)
@@ -155,8 +188,11 @@ static void job_task(void *arg)
 {
     (void)arg;
     s_job.msg[0] = '\0';
+    purr_netguard_begin(&s_job.who);
     s_job.rc = run();
+    purr_netguard_end();
     snprintf(s_last, sizeof(s_last), "%s", s_job.msg);
+    snprintf(s_last_app, sizeof(s_last_app), "%s", s_job.who.app);
     int slot = s_job.slot;
     s_job.busy = 0;
     purr_catrt_post_ui(slot, s_job.rc < 0 ? 1 : s_job.rc == 1 ? 2 : 0, "job");
@@ -175,12 +211,17 @@ static int cc_start(const char *what, const char *a, const char *b)
     if (s_job.busy) {
         return PURR_DEVICES_BUSY;
     }
+    g = job_gate(what, a != NULL ? a : "");
+    if (g != 0) {
+        return g;
+    }
     int slot = purr_catrt_caller(NULL, 0);
     if (slot < 0) {
         return PURR_DEVICES_BAD;
     }
     s_job.busy = 1;
     s_job.slot = slot;
+    purr_netguard_caller(&s_job.who);
     snprintf(s_job.what, sizeof(s_job.what), "%s", what);
     snprintf(s_job.a, sizeof(s_job.a), "%s", a != NULL ? a : "");
     snprintf(s_job.b, sizeof(s_job.b), "%s", b != NULL ? b : "");
@@ -196,7 +237,9 @@ static int cc_result(char *out, size_t cap)
     if (out == NULL || cap == 0 || !purr_catrt_ptr_ok(out, cap, 1)) {
         return PURR_DEVICES_BAD;
     }
-    snprintf(out, cap, "%s", s_last);
+    char app[32];
+    int mine = purr_catrt_caller(app, sizeof(app)) >= 0 && strcmp(app, s_last_app) == 0;
+    snprintf(out, cap, "%s", mine ? s_last : "");                   /* what a job read is for who asked for it */
     return (int)strlen(out);
 }
 
