@@ -40,12 +40,16 @@ mine = [os.path.join(HERE, "host_render.c"), os.path.join(HERE, "stubs.c"),
 for n in ("purr_oobe.c", "purr_ui_theme.c", "purr_ui_widgets.c"):
     shutil.copyfile(os.path.join(MAIN, n), os.path.join(SRCCOPY, n))
     mine.append(os.path.join(SRCCOPY, n))
+APP_MODE = any("HOST_APP_DEVICES" in d for d in DEFS)        # render the real Device Manager through the real app painter (app_devices.inc)
+if APP_MODE:
+    shutil.copyfile(os.path.join(MAIN, "purr_catrt_ui.c"), os.path.join(SRCCOPY, "purr_catrt_ui.c"))
+    mine += [os.path.join(SRCCOPY, "purr_catrt_ui.c"), os.path.join(ROOT, "Apps", "devices", "devices.c")]
 
 def build(src):
     obj = os.path.join(OBJ, src.replace("/", "_") + ".o")
     if os.path.exists(obj) and os.path.getmtime(obj) >= os.path.getmtime(src) and src not in mine:
         return obj, None
-    flags = ["-std=gnu11", "-O1", "-w"] if src not in mine else ["-std=gnu11", "-O1", "-Wall", "-Wno-unused-function"]
+    flags = ["-std=gnu11", "-O1", "-w"] if src not in mine else ["-std=gnu11", "-O1", "-Wall", "-Wno-unused-function", "-Wno-incompatible-pointer-types"]
     r = subprocess.run(["gcc"] + flags + DEFS + INC + ["-c", src, "-o", obj], capture_output=True, text=True)
     return obj, (r.stdout + r.stderr) if r.returncode else None
 
@@ -67,6 +71,31 @@ def ppm(path):
     head, rest = data.split(b"\n255\n", 1)
     w, h = map(int, head.split(b"\n")[1].split())
     return w, h, [[tuple(rest[(y * w + x) * 3:(y * w + x) * 3 + 3]) for x in range(w)] for y in range(h)]
+
+if APP_MODE:                                                  # one picture per page and a sheet of them
+    frames = sorted(glob.glob(os.path.join(OUT, "app-*.ppm")), key=os.path.getmtime)
+    cells = []
+    for f in frames:
+        w, h, px = ppm(f)
+        sc = [[p for p in row for _ in range(2)] for row in px for _ in range(2)]
+        pv.png(f[:-4] + ".png", sc, w * 2, h * 2)
+        cells.append((os.path.basename(f)[4:-4], w, h, px))
+    cw, ch, gap, lab = cells[0][1], cells[0][2], 8, 14
+    mw, mh = 4 * cw + 5 * gap, ((len(cells) + 3) // 4) * (ch + lab + gap) + gap
+    mont = [[(60, 60, 60)] * mw for _ in range(mh)]
+    for n, (cap, w, h, px) in enumerate(cells):
+        ox, oy = gap + (n % 4) * (cw + gap), gap + (n // 4) * (ch + lab + gap) + lab
+        for y, row in enumerate(px):
+            mont[oy + y][ox:ox + cw] = row
+        for i, chh in enumerate(cap):
+            for r8 in range(8):
+                for c8 in range(8):
+                    if pv.FONT[ord(chh) - 32][r8] & (0x80 >> c8):
+                        mont[oy - lab + 3 + r8][ox + i * 8 + c8] = (240, 240, 240)
+    sheet = os.environ.get("HOST_SHEET", "app-devices.png")
+    pv.png(os.path.join(OUT, sheet), mont, mw, mh)
+    print("wrote", os.path.join(OUT, sheet))
+    sys.exit(0)
 
 names = [("loader-dev-0", "D1  RECOVERY, dev server allowed: looking"), ("loader-dev-1", "D2  verified, ready to use it"), ("loader-first", "0  RECOVERY: first run, nothing installed"), ("loader-0", "1  RECOVERY: what went wrong (from the bootloader)"), ("loader-1", "2  RECOVERY: Wi-Fi"),
          ("loader-2", "3  RECOVERY: the legal stuff & cool people (a text file)"), ("loader-3", "4  RECOVERY: restoring"),

@@ -160,6 +160,10 @@ static void fresh(void)
     lv_obj_clean(lv_screen_active());
 }
 
+#ifdef HOST_APP_DEVICES
+#include "app_devices.inc"
+#endif
+
 #ifdef CONFIG_PURR_SHELL_HOLO
 /* ---- proposal mock-ups (Settings and Messages in the Holo look): the real theme and the real purr_ui_* widgets, with the proposed content ---- */
 static lv_obj_t *mock_screen(const char *title, const char *right)
@@ -438,6 +442,10 @@ int main(int argc, char **argv)
     purr_theme_set_holo_look(1);
 #endif
     purr_theme_init();
+#ifdef HOST_APP_DEVICES                   /* only the app's own pages */
+    app_devices_frames();
+    return 0;
+#endif
 #ifdef CONFIG_PURR_SHELL_HOLO
     mock_apps();                                   /* the Settings and Messages proposals first: no wizard has been started yet, so no wizard timer is running */
 #endif

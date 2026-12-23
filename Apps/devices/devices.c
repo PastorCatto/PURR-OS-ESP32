@@ -153,6 +153,34 @@ NO_OPT static void mark_pressed(int h)
     }
 }
 
+/* An action drawn as a row with a summary, the way the Holo Settings draws one; its (empty) message line sits under it. */
+NO_OPT static int act_row(const char *title, const char *sub)
+{
+    int b = ui->row(title, sub);
+    int m = ui->label("", PURR_UI_ROLE_DIM);
+    if (s_npair < MAX_PAIRS) {
+        s_pair_btn[s_npair] = b;
+        s_pair_msg[s_npair] = m;
+        s_npair++;
+    }
+    return b;
+}
+
+/* A section heading: capitals in the accent colour, over the rows it names. */
+NO_OPT static void section(const char *name)
+{
+    ui->label(name, PURR_UI_ROLE_ACCENT);
+}
+
+/* A one-line box (ui version 3); an older system gets the multi-line one. */
+NO_OPT static int line_input(int max_len, const char *placeholder)
+{
+    if (ui->version >= 3 && ui->input_line != NULL) {
+        return ui->input_line(max_len, placeholder);
+    }
+    return ui->textarea(max_len, placeholder, 0);
+}
+
 /* The text between the first pair of double quotes: the driver's name inside `needs the "x" driver`. */
 NO_OPT static void quoted(const char *s, char *out, int cap)
 {
@@ -239,10 +267,12 @@ NO_OPT static void show_home(void)
     if (dv->info("versions", v, sizeof(v)) > 0) {
         ui->label(v, PURR_UI_ROLE_DIM);
     }
+    section("HARDWARE");
     h_home_row[0] = ui->row("Find hardware", "Look for attached devices");
     h_home_row[1] = ui->row("My devices", "Built in and found");
     h_home_row[2] = ui->row("Add by hand", "You know the wiring");
     h_home_row[3] = ui->row("Drivers", "Installed, and updates");
+    section("SYSTEM");
     h_home_row[4] = ui->row("System update", "Check, install, reinstall");
     char dm[4];
     h_home_row[5] = 0;
@@ -254,8 +284,8 @@ NO_OPT static void show_home(void)
 NO_OPT static void show_find(void)
 {
     begin_page(PG_FIND, "Find hardware", 0);
-    ui->label("Looks for hardware that is attached but not set up. It only reads: it never touches the flash, USB or boot pins.", PURR_UI_ROLE_DIM);
-    h_find = action("Find hardware");
+    h_find = act_row("Scan now", "Only reads: never flash, USB or boot pins");
+    section("FOUND");
     char a[TXT], b[TXT];
     int n = 0;
     while (n < MAX_ROWS && dv->list("found", n, a, sizeof(a), b, sizeof(b)) == 1) {
@@ -272,19 +302,19 @@ NO_OPT static void show_find(void)
         put(t, "Set up ", sizeof(t));
         append_num(t, to_int(c), sizeof(t));
         append(t, to_int(c) == 1 ? " device" : " devices", sizeof(t));
-        h_setup = action(t);
+        h_setup = act_row(t, "Add what was found to this device");
     }
 }
 
 NO_OPT static void show_devices(void)
 {
     begin_page(PG_DEVICES, "My devices", 0);
-    ui->label("Built in", PURR_UI_ROLE_TITLE);
+    section("BUILT IN");
     char a[TXT], b[TXT];
     for (int i = 0; i < 12 && dv->list("board", i, a, sizeof(a), b, sizeof(b)) == 1; i++) {
         ui->row(a, b);
     }
-    ui->label("Found and added", PURR_UI_ROLE_TITLE);
+    section("FOUND AND ADDED");
     int n = 0;
     while (n < MAX_ROWS && dv->list("profile", n, a, sizeof(a), b, sizeof(b)) == 1) {
         s_row[s_nrow] = ui->row(a, b);
@@ -303,18 +333,18 @@ NO_OPT static void show_item(const char *name)
 {
     put(s_item, name, sizeof(s_item));
     begin_page(PG_ITEM, name, 0);
-    h_read = action("Take a reading");
-    h_remove = action("Remove");
+    h_read = act_row("Take a reading", "Read it once now");
+    h_remove = act_row("Remove", "Tap twice to forget this device");
 }
 
 NO_OPT static void show_add(void)
 {
     begin_page(PG_ADD, "Add by hand", 0);
-    ui->label("For hardware you know the wiring of, or that sits on a bus Find hardware does not scan. Example: kbd-backlight, pins 18 and 8, address 0x55.", PURR_UI_ROLE_DIM);
-    h_driver = ui->textarea(31, "Driver name", 0);
-    h_sda = ui->textarea(3, "SDA pin", 0);
-    h_scl = ui->textarea(3, "SCL pin", 0);
-    h_addr = ui->textarea(5, "Address, like 0x55", 0);
+    ui->label("For hardware whose wiring you know. Example: kbd-backlight, pins 18 and 8, address 0x55.", PURR_UI_ROLE_DIM);
+    h_driver = line_input(31, "Driver name");
+    h_sda = line_input(3, "SDA pin");
+    h_scl = line_input(3, "SCL pin");
+    h_addr = line_input(5, "Address, like 0x55");
     h_add = action("Add this device");
     if (h_driver > 0) {
         ui->focus(h_driver);
@@ -324,6 +354,7 @@ NO_OPT static void show_add(void)
 NO_OPT static void show_drivers(void)
 {
     begin_page(PG_DRIVERS, "Drivers", 0);
+    section("DOWNLOADED");
     char a[TXT], b[TXT];
     int n = 0;
     while (n < MAX_ROWS && dv->list("drivers", n, a, sizeof(a), b, sizeof(b)) == 1) {
@@ -331,7 +362,7 @@ NO_OPT static void show_drivers(void)
         n++;
     }
     if (n == 0) {
-        ui->label("No downloaded drivers yet. The ones the system came with are part of the system.", PURR_UI_ROLE_DIM);
+        ui->label("None yet. The built-in ones are part of the system.", PURR_UI_ROLE_DIM);
     }
     char mc[8];
     h_getdrv = 0;
@@ -342,8 +373,8 @@ NO_OPT static void show_drivers(void)
         put(t, "Get all ", sizeof(t));
         append_num(t, to_int(mc), sizeof(t));
         append(t, to_int(mc) == 1 ? " missing driver" : " missing drivers", sizeof(t));
-        h_getdrv = action(t);
-        ui->label("Or tap one of these to get just that driver. They are downloaded from the official server, or from your developer server when one is in use.", PURR_UI_ROLE_DIM);
+        section("MISSING");
+        h_getdrv = act_row(t, "Official server, or your developer server");
         for (int i = 0; i < 12 && dv->list("missing", i, a, sizeof(a), b, sizeof(b)) == 1; i++) {
             char compat[32], sub[TXT];
             quoted(b, compat, sizeof(compat));
@@ -358,28 +389,27 @@ NO_OPT static void show_drivers(void)
     }
     char cc[8];
     if (dv->info("crashed", cc, sizeof(cc)) > 0 && to_int(cc) > 0) {
-        ui->label("These stopped the device while it was starting them, so they were set aside. Tap one to put it back and try it again after a restart.", PURR_UI_ROLE_ACCENT);
+        section("SET ASIDE");
+        ui->label("These stopped the device while starting. Tap one to try it again after a restart.", PURR_UI_ROLE_DIM);
         for (int i = 0; i < 8 && dv->list("crashed", i, a, sizeof(a), b, sizeof(b)) == 1; i++) {
             put(s_crash_name[s_nc], a, 32);
             s_crash_row[s_nc++] = ui->row(a, b);
         }
     }
-    h_drv = action("Update drivers");
-    ui->label("Drivers update on their own, apart from the system. They must be signed; in developer mode with unsigned drivers allowed, they can be unsigned. Updated drivers start after a restart.", PURR_UI_ROLE_DIM);
+    section("UPDATES");
+    h_drv = act_row("Update drivers", "Apart from the system; used after a restart");
+    ui->label("Drivers must be signed, unless developer mode allows unsigned ones.", PURR_UI_ROLE_DIM);
 }
 
-NO_OPT static void source_text(char *out, int cap)
+NO_OPT static void source_name(char *out, int cap)
 {
     char sv[TXT];
-    char dm[4];
     if (s_dev_src && dv->info("devserver", sv, sizeof(sv)) > 0 && sv[0]) {
-        put(out, "Source: ", cap);
-        append(out, sv, cap);
+        put(out, sv, cap);
     } else {
         s_dev_src = 0;
-        put(out, "Source: the official server", cap);
+        put(out, "The official server", cap);
     }
-    (void)dm;
 }
 
 NO_OPT static void show_update(void)
@@ -393,43 +423,41 @@ NO_OPT static void show_update(void)
     h_src = 0;
     if (dv->info("dev-mode", dm, sizeof(dm)) > 0 && dm[0] == '1' && dv->info("devserver", sv, sizeof(sv)) > 0 && sv[0]) {
         char t[TXT];
-        source_text(t, sizeof(t));
-        h_src = ui->button(t);
+        source_name(t, sizeof(t));
+        h_src = ui->row("Update source", t);
     } else {
         s_dev_src = 0;
     }
-    h_check = action("Check for update");
+    h_check = act_row("Check for update", "Looks at the update source");
     h_install = 0;
     if (s_newer) {
         char c[4];
-        h_install = action(dv->info("bootloader-update", c, sizeof(c)) > 0 && c[0] == '1' ? "Install update (includes the bootloader)" : "Install update");
+        h_install = act_row("Install update", dv->info("bootloader-update", c, sizeof(c)) > 0 && c[0] == '1' ? "Includes the bootloader; restarts" : "Downloads it and restarts");
     }
-    ui->label("Reinstall", PURR_UI_ROLE_TITLE);
-    ui->label("Puts the system back from the source above, kernel and recovery both, even if they look fine. Your files and accounts are kept.", PURR_UI_ROLE_DIM);
-    h_reinstall = action("Reinstall");
+    section("REINSTALL");
+    h_reinstall = act_row("Reinstall the system", "Kernel and recovery; files and accounts kept");
 }
 
 NO_OPT static void show_server(void)
 {
     begin_page(PG_SERVER, "Developer server", 0);
-    ui->label("One server for apps, drivers, system updates and reinstall. It must be on this network.", PURR_UI_ROLE_DIM);
+    ui->label("One server for apps, drivers, updates and reinstall, on this network.", PURR_UI_ROLE_DIM);
+    section("IN USE");
     char sv[TXT];
     if (dv->info("devserver", sv, sizeof(sv)) > 0 && sv[0]) {
-        char t[TXT];
-        put(t, "In use: ", sizeof(t));
-        append(t, sv, sizeof(t));
-        ui->label(t, PURR_UI_ROLE_TEXT);
+        ui->label(sv, PURR_UI_ROLE_TEXT);
     } else {
         ui->label("None chosen yet.", PURR_UI_ROLE_TEXT);
     }
-    h_devfind = action("Find on this network");
+    h_devfind = act_row("Find on this network", "Look for a developer server");
     char a[TXT], b[TXT];
     for (int i = 0; i < 4 && dv->list("servers", i, a, sizeof(a), b, sizeof(b)) == 1; i++) {
         s_row[s_nrow] = ui->row(a, b);
         s_row_kind[s_nrow] = 2;
         s_nrow++;
     }
-    h_srvaddr = ui->textarea(60, "Or type an address, like 192.168.1.20:47801", 0);
+    section("BY ADDRESS");
+    h_srvaddr = line_input(60, "192.168.1.20:47801");
     h_devset = action("Use this address");
 }
 
