@@ -3316,6 +3316,31 @@ static purr_load_result_t load_relocatable_image(uint8_t *rb, size_t len, const 
  * mapped (ABI version, export count) and its bss size is added to the mapped block (zeroed memory after the code, where the linker put .bss). */
 #define PURR_GAME_LOAD_MAX_PAGES 16            /* a signed app whose header says it is a game: 1 MB of code and variables (purrstrap's GAME_PAGES) */
 
+/* A load's temporary buffers. With PSRAM the file is read into the scan's work buffer (kept for the life of the system anyway) and the
+ * relocation lists go in what is left of it: a block of their own would take the place right after the last module, and push this one a whole
+ * page on. Only the load that holds that buffer, under its lock, uses the rest of it. */
+#define LOAD_PAGE_SLACK 32u             /* left free at the end of a module's last page, so the next one can start on the next page */
+static uint8_t *s_load_next, *s_load_end;
+
+static void *load_temp(const uint8_t *rb, size_t n)
+{
+    n = (n + 3u) & ~(size_t)3u;
+    if (rb != NULL && rb == s_scan_scratch && s_load_next != NULL && n <= (size_t)(s_load_end - s_load_next)) {
+        void *p = s_load_next;
+        s_load_next += n;
+        return p;
+    }
+    return malloc(n);
+}
+
+static void load_temp_free(void *p)
+{
+    if (s_scan_scratch != NULL && (uint8_t *)p >= s_scan_scratch && (uint8_t *)p < s_scan_scratch + APP_SCRATCH_CAP) {
+        return;                         /* part of the work buffer: nothing to give back */
+    }
+    free(p);
+}
+
 static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, const char *path, const char *log_tag,
                                                     uint32_t max_pages, uint8_t expected_image_type, int expected_subtype,
                                                     uint8_t **out_databuf, void **out_exec_ptr,
@@ -3386,12 +3411,12 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     if (vr != PURR_V_OK || hdr.image_type != expected_image_type ||
         (expected_subtype >= 0 && PURR_FLAGS_SUBTYPE(hdr.flags) != (unsigned)expected_subtype)) {
         ESP_LOGW(log_tag, "%s: %s", path, vr != PURR_V_OK ? purr_verify_name(vr) : "wrong image type");
-        free(rb);
+        load_temp_free(rb);
         return PURR_LOAD_UNTRUSTED;
     }
     if ((uint64_t)hdr.payload_offset + hdr.payload_size > len) {
         ESP_LOGW(log_tag, "%s: payload runs past the file", path);
-        free(rb);
+        load_temp_free(rb);
         return PURR_LOAD_UNTRUSTED;
     }
 
@@ -3410,7 +3435,7 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     purr_module_layout_result_t lr = purr_module_parse_layout(payload, hdr.payload_size, &layout);
     if (lr != PURR_MOD_LAYOUT_OK) {
         ESP_LOGW(log_tag, "%s: bad layout: %s", path, purr_module_layout_result_name(lr));
-        free(rb);
+        load_temp_free(rb);
         return PURR_LOAD_UNTRUSTED;
     }
 
@@ -3428,19 +3453,19 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
      * nm's section letters), not anything guessed here. */
     uint32_t *data_offsets = NULL;
     if (layout.data_reloc_count > 0) {
-        data_offsets = malloc(layout.data_reloc_count * sizeof(uint32_t));
+        data_offsets = load_temp(rb, layout.data_reloc_count * sizeof(uint32_t));
         if (data_offsets == NULL) {
-            free(rb);
+            load_temp_free(rb);
             return PURR_LOAD_TRANSIENT;
         }
         purr_module_read_data_relocs(payload, &layout, data_offsets);
     }
     uint32_t *code_offsets = NULL;
     if (layout.code_reloc_count > 0) {
-        code_offsets = malloc(layout.code_reloc_count * sizeof(uint32_t));
+        code_offsets = load_temp(rb, layout.code_reloc_count * sizeof(uint32_t));
         if (code_offsets == NULL) {
-            free(data_offsets);
-            free(rb);
+            load_temp_free(data_offsets);
+            load_temp_free(rb);
             return PURR_LOAD_TRANSIENT;
         }
         purr_module_read_code_relocs(payload, &layout, code_offsets);
@@ -3455,9 +3480,9 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     purr_module_mem_t mm;
     if (purr_module_memory(payload + layout.code_offset, layout.code_size, data_offsets, layout.data_reloc_count, &mm) != 0 || layout.entry_offset >= mm.code_size) {
         ESP_LOGW(log_tag, "%s: claims more variables than any module has, or starts outside its own code", path);
-        free(data_offsets);
-        free(code_offsets);
-        free(rb);
+        load_temp_free(data_offsets);
+        load_temp_free(code_offsets);
+        load_temp_free(rb);
         return PURR_LOAD_UNTRUSTED;
     }
     layout.code_size = mm.code_size;                                        /* the trailer is not copied: the variables start where the code ends */
@@ -3473,9 +3498,9 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
         }
         if (hr != PURR_SHELLHDR_OK) {
             ESP_LOGW(log_tag, "%s: %s%s%s", path, purr_shellhdr_result_name(hr), problem != NULL ? ": " : "", problem != NULL ? problem : "");
-            free(data_offsets);
-            free(code_offsets);
-            free(rb);
+            load_temp_free(data_offsets);
+            load_temp_free(code_offsets);
+            load_temp_free(rb);
             return PURR_LOAD_UNTRUSTED;
         }
         if (sh.bss_size > extra) {
@@ -3493,9 +3518,9 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     if (need > (uint64_t)max_pages * CONFIG_MMU_PAGE_SIZE) {
         ESP_LOGW(log_tag, "%s: too big (%u bytes of code, %u of variables, room for %u page(s))", path,
                 (unsigned)layout.code_size, (unsigned)extra, (unsigned)max_pages);
-        free(data_offsets);
-        free(code_offsets);
-        free(rb);
+        load_temp_free(data_offsets);
+        load_temp_free(code_offsets);
+        load_temp_free(rb);
         return PURR_LOAD_UNTRUSTED;
     }
     uint32_t want = (uint32_t)((need + CONFIG_MMU_PAGE_SIZE - 1) / CONFIG_MMU_PAGE_SIZE) * CONFIG_MMU_PAGE_SIZE;
@@ -3531,15 +3556,20 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
             free(held[--nheld]);
         }
     } else {
+        /* The heap keeps a few bytes of its own in front of every block, so a block of exactly whole pages leaves the next module unable to
+         * start on the next page: it skipped one, 64 KB lost after each module, until a game found no 4 MB block. */
+        if (need + LOAD_PAGE_SLACK <= want) {
+            want -= LOAD_PAGE_SLACK;
+        }
         databuf = heap_caps_aligned_alloc(CONFIG_MMU_PAGE_SIZE, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     }
     if (databuf == NULL) {
         if (internal) {
             ESP_LOGW(log_tag, "%s: no internal RAM for %u bytes (largest free block %u)", path, (unsigned)want, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         }
-        free(data_offsets);
-        free(code_offsets);
-        free(rb);
+        load_temp_free(data_offsets);
+        load_temp_free(code_offsets);
+        load_temp_free(rb);
         return PURR_LOAD_TRANSIENT;
     }
     memset(databuf, 0, want);
@@ -3550,11 +3580,11 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     purr_reloc_result_t rr = purr_relocate(databuf, want, data_offsets, layout.data_reloc_count,
                                           (uint32_t)(uintptr_t)databuf);
     purr_heap_step("loader: data relocations done");
-    free(data_offsets);
+    load_temp_free(data_offsets);
     if (rr != PURR_RELOC_OK) {
         ESP_LOGW(log_tag, "%s: data relocation failed: %s", path, purr_reloc_result_name(rr));
-        free(code_offsets);
-        free(rb);
+        load_temp_free(code_offsets);
+        load_temp_free(rb);
         free(databuf);
         return PURR_LOAD_UNTRUSTED;
     }
@@ -3576,8 +3606,8 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     }
     if (ee != ESP_OK) {
         ESP_LOGW(log_tag, "%s: PSRAM exec mapping failed: %s", path, esp_err_to_name(ee));
-        free(code_offsets);
-        free(rb);
+        load_temp_free(code_offsets);
+        load_temp_free(rb);
         free(databuf);
         return PURR_LOAD_TRANSIENT;
     }
@@ -3585,8 +3615,8 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
     rr = purr_relocate(databuf, want, code_offsets, layout.code_reloc_count,
                        (uint32_t)(uintptr_t)exec_ptr);
     purr_heap_step("loader: code relocations done");
-    free(code_offsets);
-    free(rb);
+    load_temp_free(code_offsets);
+    load_temp_free(rb);
     if (rr != PURR_RELOC_OK) {
         ESP_LOGW(log_tag, "%s: code relocation failed: %s", path, purr_reloc_result_name(rr));
         module_unmap(exec_ptr);
@@ -3648,17 +3678,30 @@ static purr_load_result_t load_relocatable_file_ex(const char *path, const char 
     if (purr_fs_stat(&s_fs, path, &is_dir, &fsize) == 0 && !is_dir && fsize > 0 && fsize + 64u < read_cap) {
         read_cap = fsize + 64u;
     }
-    uint8_t *rb = malloc(read_cap);
+    SCRATCH_GUARD(s_scan_lock);                     /* the work buffer is the file being loaded until the load is over */
+    uint8_t *rb = NULL;
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 && read_cap <= APP_SCRATCH_CAP) {
+        rb = scan_scratch();
+    }
+    if (rb == NULL) {
+        rb = malloc(read_cap);
+    }
     if (rb == NULL) {
         return PURR_LOAD_TRANSIENT;
     }
     appinstall_read_ctx_t rc = {rb, read_cap, 0};
     if (purr_fs_read(&s_fs, path, appinstall_accumulate, &rc) < 0) {
-        free(rb);
+        load_temp_free(rb);
         return PURR_LOAD_TRANSIENT;
     }
-    return load_relocatable_image_ex(rb, rc.len, path, log_tag, max_pages, expected_image_type, -1, out_databuf,
-                                     out_exec_ptr, out_entry_offset, out_exec_len, pkg);
+    if (rb == s_scan_scratch) {
+        s_load_next = rb + ((rc.len + 3u) & ~(size_t)3u);
+        s_load_end = rb + APP_SCRATCH_CAP;
+    }
+    purr_load_result_t r = load_relocatable_image_ex(rb, rc.len, path, log_tag, max_pages, expected_image_type, -1, out_databuf,
+                                                     out_exec_ptr, out_entry_offset, out_exec_len, pkg);
+    s_load_next = s_load_end = NULL;
+    return r;
 }
 
 static purr_load_result_t load_relocatable_file(const char *path, const char *log_tag,
