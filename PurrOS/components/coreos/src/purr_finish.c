@@ -56,6 +56,9 @@ void purr_finish_draw(const purr_finish_t *f, purr_tui_t *t)
     if (f->state == PURR_FINISH_FAILED) {
         purr_tui_text_n(t, x, d.y + 2, "The install did not finish.", w, st->warn);
         purr_tui_text_n(t, x, d.y + 3, f->msg, w, st->dlg);
+        if (f->hint != NULL) {
+            purr_tui_text_n(t, x, d.y + 5, f->hint, w, st->dlg);
+        }
         return;
     }
     purr_tui_text_n(t, x, d.y + 2, f->msg, w, st->dlg);

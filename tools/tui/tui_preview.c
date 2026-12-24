@@ -384,7 +384,34 @@ static void v2_finish(purr_tui_t *t, const style_t *st, const char *what, int pc
     fin_msg = failed ? "No network." : what;
     purr_finish_init(&f, &purr_bk_style_dos, fin_poll, NULL, 0);
     purr_finish_tick(&f, 300);
+    f.hint = failed ? "Enter: choose Wi-Fi" : NULL;
     purr_finish_draw(&f, t);
+}
+
+/* The Wi-Fi screen the second stage shows when it needs a network: the REAL Broken Kitty one (purr_bk.c) over made-up networks. */
+static int fw_wired(void *c) { (void)c; return 0; }
+static const char *fw_reason(void *c) { (void)c; return NULL; }
+static int fw_scan(void *c, purr_bk_ap_t *out, int max)
+{
+    (void)c;
+    static const purr_bk_ap_t ap[] = {{"HomeNet", -52, 1}, {"Workshop 2.4", -67, 1}, {"Cafe Guest", -74, 0}};
+    int n = max < 3 ? max : 3;
+    memcpy(out, ap, (size_t)n * sizeof(ap[0]));
+    return n;
+}
+static int fw_start(void *c, purr_bk_job_t k, const char *a, const char *b) { (void)c; (void)k; (void)a; (void)b; return 0; }
+static int fw_job(void *c, purr_bk_job_t k, char *msg, size_t cap, int *per) { (void)c; (void)k; (void)msg; (void)cap; (void)per; return 0; }
+static void v2_finish_wifi(purr_tui_t *t)
+{
+    static const purr_bk_ops_t ops = {.reason = fw_reason, .wired = fw_wired, .scan_results = fw_scan, .job_start = fw_start, .job_poll = fw_job};
+    static purr_bk_t bk;
+    purr_bk_init(&bk, &ops, NULL, &purr_bk_style_dos, 40, 15, 0);
+    bk.app_title = "PURR OS";
+    purr_bk_open_wifi(&bk);
+    for (int i = 0; i < 4 && bk.screen != PURR_BK_WIFI; i++) {
+        purr_bk_tick(&bk, 300);
+    }
+    purr_bk_draw(&bk, t);
 }
 
 /* The version picker drawn by the REAL Broken Kitty screens (purr_bk.c), driven by keys over a small stand-in system. */
@@ -521,6 +548,7 @@ int main(int argc, char **argv)
     V2("h-loader-relax-offer", v2_loader_relax(&t, &k_dos, 1));
     V2("j-finish-modules", v2_finish(&t, &k_dos, "(3/3) Installing modules", 46, 0));
     V2("k-finish-failed", v2_finish(&t, &k_dos, "", 30, 1));
+    V2("l-finish-wifi", v2_finish_wifi(&t));
     static const char *const rk_names[5] = {"1-versions", "2-legacy", "3-older", "4-older-weaken", "5-older-hardened"};
     for (int i = 0; i < 5; i++) {
         purr_tui_init(&t, 40, 15, front, shown);

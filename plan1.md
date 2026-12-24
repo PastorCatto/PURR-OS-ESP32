@@ -1102,6 +1102,9 @@ Candidates built unsigned in scratch (`/home/user/tmp/c_tdtest` = `-Os` + nano p
 - **Built:** `purr_channel` (stable, beta, edge; legacy list; what a version needs: nothing, a confirmation, weaker security, or refused), the choice kept in the raw `netrec` partition (Broken Kitty mounts no filesystem), Broken Kitty's Which version? / Legacy versions / Older version pages, KittenOS's Version page and the Settings button for the same three channels.
 - **Differs from D26's split:** D26 put "choose a version or channel" in KittenOS only; the owner asked for it in Broken Kitty too, so both have it.
 
+### D26 progress (2026-12-23: the second stage stays in the text UI; host-tested, previewed and compiled for the T-Deck Plus, not run on a device)
+- The finishing screen ("Just a few more minutes") no longer hands over to the graphical wizard. When the install needs a network it shows Broken Kitty's own Wi-Fi screens (as KittenOS does), and a connection starts the install again; backed out of, or failed otherwise, it says what Enter does (choose Wi-Fi, or try again).
+
 ## D18 to D26: status audit (2026-12-21, read against the code in the restored pack; nothing built or run, so no flash or RAM figure here is new)
 Method: each item's named artifacts and counts were looked up in the tree (`check_shell_isolation.py --report`, `wc -l`, grep for the symbols, `ls` of the files and folders the plan names). "Built" means the code exists and (where the plan says so) is host-tested; it does not mean it ran on a device. Device and VM results are quoted from this plan, not re-run.
 | Item | Built (verified in code) | Not built | Needs a device, a build or the key |

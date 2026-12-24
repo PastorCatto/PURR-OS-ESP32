@@ -1,6 +1,8 @@
 /* oobe_ui.c - see oobe_ui.h. */
 #include "oobe_ui.h"
+#include <string.h>
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -15,6 +17,7 @@
 #include "purr_lvgl.h"
 #include "purr_ui_service.h"
 #if CONFIG_PURR_TUI_FINISHING
+#include "purr_bk.h"
 #include "purr_finish.h"
 #include "purr_tui_dev.h"
 #endif
@@ -81,36 +84,144 @@ static int lvgl_run(int part, const purr_oobe_ops_t *ops, int start_page, int ho
 
 #if CONFIG_PURR_TUI_FINISHING
 /* The second stage in the loader's look: one text-UI dialog over the install job. The job runs on the main task (oobe_job_host_run), the screen on a task of its own,
- * as in the loader. When the install ends well the device restarts; when it fails or wants a network the wizard's LVGL page takes over from this task. */
+ * as in the loader. When the install needs a network, Broken Kitty's Wi-Fi screens take the dialog's place, as they do in KittenOS; when it fails otherwise, Enter
+ * tries again. It stays in the text UI all the way, and restarts the device when the install has ended well. */
 typedef struct {
     purr_finish_t f;
+    purr_bk_t net;                      /* Broken Kitty's Wi-Fi screens, while in_net */
+    int in_net;
+    int net_offered;                    /* they came up by themselves for this attempt: if left, only Enter brings them back */
     const purr_oobe_ops_t *ops;
-    int part;
 } fin_t;
-static fin_t s_fin;
+static EXT_RAM_BSS_ATTR fin_t s_fin;
 
 static int fin_poll(void *c, char *msg, size_t cap)
 {
     fin_t *x = c;
     return x->ops->background != NULL ? x->ops->background(msg, cap) : -2;
 }
-static void fin_draw(void *c, purr_tui_t *t) { purr_finish_draw(&((fin_t *)c)->f, t); }
-static void fin_event(void *c, const purr_tui_event_t *ev) { (void)c; (void)ev; }
-static void fin_tick(void *c, uint32_t dt_ms) { purr_finish_tick(&((fin_t *)c)->f, dt_ms); }
-static int fin_done(void *c) { return purr_finish_state(&((fin_t *)c)->f) != PURR_FINISH_RUNNING; }
+
+static int fin_wants_net(const fin_t *x) { return x->ops->need_wifi != NULL && x->ops->need_wifi(); }
+
+/* Broken Kitty's Wi-Fi screens, on the wizard's own scan and connect jobs. */
+static int net_wired(void *c) { (void)c; return 0; }
+static const char *net_reason(void *c) { (void)c; return NULL; }
+
+static int net_scan_results(void *c, purr_bk_ap_t *out, int max)
+{
+    static EXT_RAM_BSS_ATTR purr_oobe_ap_t ap[PURR_BK_MAX_AP];
+    int n = ((fin_t *)c)->ops->scan_results(ap, max < PURR_BK_MAX_AP ? max : PURR_BK_MAX_AP);
+    for (int i = 0; i < n; i++) {
+        memcpy(out[i].ssid, ap[i].ssid, sizeof(out[i].ssid));
+        out[i].ssid[sizeof(out[i].ssid) - 1] = '\0';
+        out[i].rssi = ap[i].rssi;
+        out[i].secure = ap[i].secure;
+    }
+    return n;
+}
+
+static int net_job_start(void *c, purr_bk_job_t kind, const char *a, const char *b)
+{
+    if (kind != PURR_BK_JOB_SCAN && kind != PURR_BK_JOB_CONNECT) {
+        return -1;                      /* nothing else is offered from here */
+    }
+    return ((fin_t *)c)->ops->job_start(kind == PURR_BK_JOB_SCAN ? PURR_OOBE_JOB_SCAN : PURR_OOBE_JOB_CONNECT, a, b);
+}
+
+static int net_job_poll(void *c, purr_bk_job_t kind, char *msg, size_t cap, int *per_mille)
+{
+    return ((fin_t *)c)->ops->job_poll(kind == PURR_BK_JOB_SCAN ? PURR_OOBE_JOB_SCAN : PURR_OOBE_JOB_CONNECT, msg, cap, per_mille);
+}
+
+static const purr_bk_ops_t k_net_ops = {
+    .reason = net_reason, .wired = net_wired, .scan_results = net_scan_results, .job_start = net_job_start, .job_poll = net_job_poll,
+};
+
+static void fin_show(fin_t *x)          /* the progress dialog, watching the install from its start */
+{
+    purr_finish_init(&x->f, &purr_bk_style_dos, fin_poll, x, purr_tui_dev_small());
+    x->in_net = 0;
+    x->net_offered = 0;
+}
+
+static void net_open(fin_t *x)
+{
+    purr_bk_init(&x->net, &k_net_ops, x, &purr_bk_style_dos, purr_tui_dev_cols(), purr_tui_dev_rows(), purr_tui_dev_small());
+    x->net.app_title = "PURR OS";
+    purr_bk_open_wifi(&x->net);
+    x->in_net = 1;
+}
+
+static void net_check(fin_t *x)
+{
+    if (x->net.screen == PURR_BK_DONE) {            /* connected: the connect job has started the install again */
+        fin_show(x);
+    } else if (x->net.exited) {
+        x->in_net = 0;                              /* back to "did not finish": Enter asks for a network again */
+    }
+}
+
+static void fin_draw(void *c, purr_tui_t *t)
+{
+    fin_t *x = c;
+    if (x->in_net) {
+        purr_bk_draw(&x->net, t);
+    } else {
+        purr_finish_draw(&x->f, t);
+    }
+}
+
+static void fin_event(void *c, const purr_tui_event_t *ev)
+{
+    fin_t *x = c;
+    if (x->in_net) {
+        purr_bk_event(&x->net, ev);
+        net_check(x);
+        return;
+    }
+    int press = (ev->type == PURR_TUI_EV_KEY && ev->key == PURR_TUI_K_ENTER) || ev->type == PURR_TUI_EV_PTR_UP;
+    if (!press || purr_finish_state(&x->f) != PURR_FINISH_FAILED) {
+        return;
+    }
+    if (fin_wants_net(x)) {
+        net_open(x);
+    } else if (x->ops->retry != NULL) {
+        x->ops->retry();
+        fin_show(x);
+    }
+}
+
+static void fin_tick(void *c, uint32_t dt_ms)
+{
+    fin_t *x = c;
+    if (x->in_net) {
+        purr_bk_tick(&x->net, dt_ms);
+        net_check(x);
+        return;
+    }
+    purr_finish_tick(&x->f, dt_ms);
+    if (purr_finish_state(&x->f) == PURR_FINISH_FAILED) {
+        x->f.hint = fin_wants_net(x) ? "Enter: choose Wi-Fi" : "Enter: try again";
+        if (!x->net_offered && fin_wants_net(x)) {
+            x->net_offered = 1;
+            net_open(x);
+        }
+    }
+}
+
+static int fin_done(void *c)
+{
+    fin_t *x = c;
+    return !x->in_net && purr_finish_state(&x->f) == PURR_FINISH_OK;
+}
 
 static void fin_task(void *arg)
 {
     fin_t *x = arg;
     const purr_tui_dev_screen_t scr = {fin_draw, fin_event, fin_tick, fin_done, x};
-    purr_tui_dev_run(&scr);
-    if (purr_finish_state(&x->f) == PURR_FINISH_OK) {
-        vTaskDelay(pdMS_TO_TICKS(800));                 /* the full bar is seen */
-        x->ops->finish();
-    } else {
-        ESP_LOGW(TAG, "the text screen saw the install fail or stop; the wizard's page takes over");
-        lvgl_run(x->part, x->ops, 0, 0);                 /* the main task keeps hosting the jobs */
-    }
+    purr_tui_dev_run(&scr);             /* returns once the install is done */
+    vTaskDelay(pdMS_TO_TICKS(800));     /* the full bar is seen */
+    x->ops->finish();
     vTaskDelete(NULL);
 }
 #endif
@@ -120,9 +231,8 @@ int oobe_ui_run(int part, const purr_oobe_ops_t *ops, int start_page)
 #if CONFIG_PURR_TUI_FINISHING
     if (part == PURR_OOBE_PART_FINISHING && purr_tui_dev_open(0) == 0) {
         s_fin.ops = ops;
-        s_fin.part = part;
-        purr_finish_init(&s_fin.f, &purr_bk_style_dos, fin_poll, &s_fin, purr_tui_dev_small());
-        if (xTaskCreatePinnedToCore(fin_task, "fin-ui", 6144, &s_fin, 4, NULL, 1) == pdPASS) {
+        fin_show(&s_fin);
+        if (xTaskCreatePinnedToCore(fin_task, "fin-ui", 8192, &s_fin, 4, NULL, 1) == pdPASS) {
             oobe_job_host_run();                        /* the main task runs the install jobs; never returns */
         }
     }

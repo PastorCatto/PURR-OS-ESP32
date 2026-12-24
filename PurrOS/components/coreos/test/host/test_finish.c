@@ -90,6 +90,9 @@ static void test_failed(void)
     CHECK_EQ(purr_finish_state(&f), PURR_FINISH_FAILED);
     CHECK(has(&f, 0, "The install did not finish."));
     CHECK_EQ(f.pct, 30);                                          /* the bar stays where it stopped */
+    CHECK(!has(&f, 0, "Enter:"));
+    f.hint = "Enter: choose Wi-Fi";
+    CHECK(has(&f, 0, "Enter: choose Wi-Fi"));
 }
 
 static void test_small(void)

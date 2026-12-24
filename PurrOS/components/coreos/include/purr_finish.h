@@ -27,6 +27,7 @@ typedef struct {
     purr_finish_state_t state;
     int pct;                            /* 0..100 */
     char msg[48];
+    const char *hint;                   /* under a failure: what Enter does (NULL = nothing) */
     uint32_t since_ms;
     int small;                          /* the 25 by 25 layout (the e-paper board) */
 } purr_finish_t;
