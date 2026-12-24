@@ -100,9 +100,15 @@ static int url_ok(const char *url)
 
 static int cc_online(void)
 {
-    esp_netif_t *nif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    esp_netif_ip_info_t ip;
-    return nif != NULL && esp_netif_get_ip_info(nif, &ip) == ESP_OK && ip.ip.addr != 0;
+    static const char *const keys[] = {"WIFI_STA_DEF", "ETH_DEF"};     /* Wi-Fi, or a wired board's Ethernet */
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        esp_netif_t *nif = esp_netif_get_handle_from_ifkey(keys[i]);
+        esp_netif_ip_info_t ip;
+        if (nif != NULL && esp_netif_get_ip_info(nif, &ip) == ESP_OK && ip.ip.addr != 0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static int cc_get(const char *url)
