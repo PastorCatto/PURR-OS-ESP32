@@ -51,6 +51,7 @@ int purr_px_hdr_get(const uint8_t *in, int n, purr_px_hdr_t *h);
 #define PURR_PX_CLASS_MINI    2                 /* a PURR OS Mini (CYD) */
 #define PURR_PX_CLASS_HELTEC  3
 #define PURR_PX_CLASS_VM      4                 /* the emulator */
+#define PURR_PX_CLASS_PC      5                 /* a computer running tools/purrlink */
 
 typedef struct {
     uint8_t roles;
@@ -68,6 +69,7 @@ typedef struct {
 #define PURR_PX_CAP_RELAY        (1u << 4)      /* relays a mesh radio */
 
 #define PURR_PX_BEACON_LEN 28
+#define PURR_PX_BF_REPLY   0x01      /* in the frame's flags: a beacon sent back to one device over the network; it is not answered again */
 int purr_px_beacon_put(const purr_px_beacon_t *b, uint8_t *out, int cap);
 int purr_px_beacon_get(const uint8_t *in, int n, purr_px_beacon_t *b);
 

@@ -50,6 +50,28 @@ void purr_px_store_init(purr_px_store_t *s)
     memset(s, 0, sizeof(*s));
 }
 
+int purr_px_store_rename_peer(purr_px_store_t *s, const uint8_t id[8], const char *name)
+{
+    char nm[16];
+    copy_name(nm, name);
+    purr_px_peer_rec_t *mine = NULL;
+    for (int i = 0; i < PURR_PX_MAX_PEERS; i++) {
+        if (!s->peers[i].used) {
+            continue;
+        }
+        if (memcmp(s->peers[i].id, id, 8) == 0) {
+            mine = &s->peers[i];
+        } else if (strcmp(s->peers[i].name, nm) == 0) {
+            return 0;
+        }
+    }
+    if (mine == NULL || nm[0] == '\0' || strcmp(mine->name, nm) == 0) {
+        return 0;
+    }
+    copy_name(mine->name, nm);
+    return 1;
+}
+
 int purr_px_store_add_peer(purr_px_store_t *s, const uint8_t pub[64], const char *name, uint8_t flags)
 {
     uint8_t id[8];

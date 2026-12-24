@@ -16,6 +16,7 @@
 #include "lwip/inet.h"
 #include "esp_netif.h"
 #include "lwip/sockets.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "link";
 
@@ -138,7 +139,7 @@ int purr_pxe_radio_recv(uint8_t mac[6], int8_t *rssi_dbm, uint8_t *buf, size_t c
 
 int purr_pxe_udp_open(uint16_t port)
 {
-    if (esp_netif_next(NULL) == NULL) {
+    if (esp_netif_get_nr_of_ifs() == 0) {
         return -1;                              /* no network interface exists (a node that only uses ESP-NOW): the TCP/IP stack is not running, and a socket call would stop the device */
     }
     int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
@@ -188,6 +189,17 @@ int purr_pxe_udp_recv(int handle, uint32_t *ip, uint16_t *port, uint8_t *buf, si
     }
     *ip = a.sin_addr.s_addr;
     *port = ntohs(a.sin_port);
+#if CONFIG_PURR_NET_ETH_W5500
+    /* The emulator build only: a port forwarded from the computer shows it as 127.0.0.1, and an answer sent there would never leave this machine. The answer goes to the
+     * gateway, which is that computer. A real network never delivers a loopback source. */
+    if ((ntohl(a.sin_addr.s_addr) >> 24) == 127) {
+        esp_netif_ip_info_t info;
+        esp_netif_t *nif = esp_netif_get_default_netif();
+        if (nif != NULL && esp_netif_get_ip_info(nif, &info) == ESP_OK && info.gw.addr != 0) {
+            *ip = info.gw.addr;
+        }
+    }
+#endif
     return n;
 }
 

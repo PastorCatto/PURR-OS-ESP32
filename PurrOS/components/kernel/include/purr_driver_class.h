@@ -285,7 +285,7 @@ typedef struct {
     uint8_t close;              /* brought close: strong for a moment */
     uint8_t online;             /* heard within the last few seconds */
     uint8_t via;                /* PURR_LINK_VIA_*, 0 when not heard */
-    uint8_t session;            /* a secure session is up */
+    uint8_t session;            /* non-zero while a secure session is up; the number changes when the session is made anew (a sign-in can be tied to it) */
     uint8_t caps_lo;            /* PURR_PX_CAP_* (the low byte): what it offers */
     uint32_t ip;                /* its address on the network the beacons came over, in network byte order; 0 if it has only been heard over the radio */
 } purr_link_peer_t;
@@ -333,6 +333,8 @@ typedef struct {
     int (*stream_open)(void *h, int stream, const uint8_t *rec, size_t n, uint8_t *channel, uint8_t *pt, size_t cap); /* the plaintext length, < 0 if the record does not check */
     void (*stream_close)(void *h, int stream);
     int (*has_peers)(void *h);                                                                                        /* 1 if any device is paired */
+    /* version 3: the name others are shown (printable, up to 15; "" is PREFIX-xxxx). Paired devices update their record over a session. 0 or < 0. */
+    int (*set_name)(void *h, const char *name);
 } purr_link_ops_t;
 
 #ifdef __cplusplus

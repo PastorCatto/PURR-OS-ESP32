@@ -24,7 +24,8 @@ static bool s_up;
 static int rng_fn(uint8_t *dest, unsigned size) { return purr_pxe_rand(dest, size) == 0 ? 1 : 0; }
 static void e_random(uint8_t *out, int n) { purr_pxe_rand(out, (size_t)n); }
 static int e_keypair(uint8_t pub[64], uint8_t priv[32]) { return uECC_make_key(pub, priv, uECC_secp256r1()); }
-static int e_shared(const uint8_t pub[64], const uint8_t priv[32], uint8_t out[32]) { return uECC_shared_secret(pub, priv, out, uECC_secp256r1()); }
+/* the point is checked first: pairing uses the lasting private key, and a made-up point off the curve would give pieces of it away */
+static int e_shared(const uint8_t pub[64], const uint8_t priv[32], uint8_t out[32]) { return uECC_valid_public_key(pub, uECC_secp256r1()) && uECC_shared_secret(pub, priv, out, uECC_secp256r1()); }
 static int e_sign(const uint8_t priv[32], const uint8_t hash[32], uint8_t sig[64]) { return uECC_sign(priv, hash, 32, sig, uECC_secp256r1()); }
 static int e_verify(const uint8_t pub[64], const uint8_t hash[32], const uint8_t sig[64]) { return uECC_verify(pub, hash, 32, sig, uECC_secp256r1()); }
 static const purr_px_ecc_t s_ecc = {.random = e_random, .keypair = e_keypair, .shared = e_shared, .sign = e_sign, .verify = e_verify};

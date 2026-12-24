@@ -28,12 +28,28 @@ extern "C" {
 #define PURR_PXL_STREAMS 2              /* secure streams (over TCP) */
 #endif
 
-/* what travels in a PAIR frame after the pairing messages (1..4): a session's two hellos; and the first byte of a message on the control channel */
+/* what travels in a PAIR frame after the pairing messages (1..4): a session's two hellos; and the first byte of a message on the control channel.
+ * The frame header's sender id is not authenticated: a HELLO1 is taken only when it equals the signed client id inside, and it replaces a working session only when
+ * the first record under its keys arrives (anyone can send a copy of an old HELLO1). */
 #define HELLO1_TAG        0x10
 #define HELLO2_TAG        0x11
 #define CTL_WIFI_OFFER    1
 #define CTL_WIFI_ACK      2
 #define CTL_PING          3
+#define CTL_CAPS          4             /* [4][features]: what this end can do beyond the first version; an older end ignores it */
+#define CTL_ACK           5             /* [5][seq lo][seq hi]: that reliable message arrived */
+#define CTL_PONG          6
+#define CTL_NAME          7             /* [7][1..15 printable bytes]: what this end is called now; over a session only, so only that paired device can change its own record; an older end ignores it */
+
+/* Reliable delivery (plan1.md, "Proximity rebuild"): a radio drops frames. Between two ends that both can, a message is kept until the other says it has it, and sent again until then;
+ * one at a time, in order, and a receiver that has not taken the last one does not acknowledge the next. Carried in the flags of the sealed record (authenticated), so an older end,
+ * which ignores them, goes on as before. */
+#define PXL_RF_CAN        0x02          /* the sender can do this */
+#define PXL_RF_REL        0x01          /* this record wants an acknowledgement; its payload starts with a two-byte sequence number */
+#define PXL_FEATURE_REL   0x01
+#ifndef PURR_PXL_OUTQ
+#define PURR_PXL_OUTQ     1024          /* bytes of messages kept per session until acknowledged; a bigger message is sent once. The driver must stay in one 64 KB page */
+#endif
 
 typedef struct {
     const purr_px_ecc_t *ecc;           /* the curve, with random(); its random() is what everything here draws on */
@@ -61,10 +77,12 @@ typedef struct {
     uint8_t mac[6];
     uint32_t ip;
     uint16_t port;
+    uint32_t replied_ms;            /* when a beacon was last sent back to it over the network (0: never) */
 } pxl_addr_t;
 
 typedef struct {
     uint8_t used;
+    uint8_t gen;                    /* 1..255, new with every session made: what paired() reports as `session` */
     uint8_t id[8];
     purr_px_sess_t s;
     purr_px_reasm_t reasm;
@@ -73,6 +91,15 @@ typedef struct {
     int in_len;
     uint8_t in[PURR_PX_MSG_MAX];
     uint32_t started_ms;
+    /* reliable delivery */
+    uint8_t peer_rel;               /* the other end can */
+    uint8_t q[PURR_PXL_OUTQ];       /* [len lo][len hi][channel][bytes] ..., the first one on its way */
+    uint16_t q_len;
+    uint16_t tx_seq;                /* the number of the first in the queue */
+    uint16_t rx_seq;                /* the number of the last one taken */
+    uint8_t rx_seen;
+    uint8_t tries;
+    uint32_t sent_ms;
 } pxl_sess_t;
 
 typedef struct {
@@ -94,13 +121,21 @@ typedef struct {
     int pair_rx_n;
     uint8_t pair_flags;
     int udp;
+    uint32_t udp_tried_ms;           /* when the network socket was last asked for: there may be no network yet when the link starts */
     uint32_t beacon_counter;
     uint32_t last_beacon_ms;
     uint32_t boot_ms;
     uint32_t pair_window_until;     /* ms; 0: closed */
     int asks_setup;                 /* 1: no account yet, asking a paired device to set this one up (PURR_LINK_OPT_SETUP) */
-    int dirty;
+    int dirty;                      /* 1: the pairing store is to be saved now */
+    int dirty_later;                /* 1: the other end changed something small: saved at most once a minute, so it cannot wear the flash */
+    uint32_t saved_ms;
+    uint32_t offer_ms;              /* networks handed over lately: see offer_allowed() */
+    int offer_used;
     pxl_sess_t sess[PURR_PXL_SESSIONS];
+    uint8_t sess_gen;               /* the number given to the last one made */
+    purr_px_sess_t next;            /* a hello is answered into this first: a frame that does not check out changes nothing */
+    uint8_t next_held;              /* 1: `next` is a new session of a device whose old one still works; it takes over with its first record */
     int notice_pending;
     uint8_t rec[PURR_PX_MSG_MAX];   /* scratch for one whole message: in the context, not on a stack */
     uint8_t pt[PURR_PX_MSG_MAX];

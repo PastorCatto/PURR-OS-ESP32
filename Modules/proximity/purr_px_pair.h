@@ -70,6 +70,8 @@ void purr_px_store_init(purr_px_store_t *s);
 int purr_px_store_add_peer(purr_px_store_t *s, const uint8_t pub[64], const char *name, uint8_t flags);
 const purr_px_peer_rec_t *purr_px_store_find_peer(const purr_px_store_t *s, const uint8_t id[8]);
 int purr_px_store_forget_peer(purr_px_store_t *s, const uint8_t id[8]);      /* 1 if it was there; forgetting the owner clears the owner */
+/* A paired device's new name. 1 if the record changed; 0 if it is unknown, unchanged, or another paired device already goes by that name (one may not pass for another in a list). */
+int purr_px_store_rename_peer(purr_px_store_t *s, const uint8_t id[8], const char *name);
 /* Marks a network trusted. 1 if it is new (the caller shows the one-line notice), 0 if it was known, -1 if the list is full. from may be NULL (the user chose it). */
 int purr_px_store_add_net(purr_px_store_t *s, const char *ssid, const uint8_t from[8], int by_peer);
 int purr_px_store_net_trusted(const purr_px_store_t *s, const char *ssid);
