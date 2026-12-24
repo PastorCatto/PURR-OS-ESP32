@@ -410,9 +410,11 @@ static void finish(void)
 
 static void fail(const char *title, const char *body)
 {
+    static char msg[256];
+    snprintf(msg, sizeof(msg), "%s\n\nPress the trackball or menu button\nto close.", body);  /* 38 characters fit a line */
     audio_close();
-    show(title, body);
-    wait_for_button(30000);
+    show(title, msg);
+    wait_for_button(15000);
     finish();
 }
 

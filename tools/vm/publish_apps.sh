@@ -15,7 +15,7 @@ REPO=$ROOT/rel/devrepo
 APPS=$ROOT/out/apps
 mkdir -p $REPO $APPS
 ps() { python3 purrstrap/purrstrap.py "$@"; }
-SYSTEM_APPS=(messages)
+SYSTEM_APPS=(messages nodes)
 names=("$@"); (( $#names )) || names=(notes beacon)
 for a in $names; do
   v=$(grep -m1 '^version' Apps/$a/manifest.toml | cut -d'"' -f2)
