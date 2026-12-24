@@ -95,6 +95,7 @@ is remembered.
 | 6 | Withdrawn versions (`"removed": 1`, `Repositories/SPEC.md` 3.2): never offered, installed copies flagged | **done 2026-12-22**, host-tested (`test_repo.c`), kernel compiles, not run on a device |
 | 7 | The details page (owner, 2026-11-07: `about` + `about_sha256`, `Repositories/SPEC.md` 3.4) | **done 2026-12-22**, host-tested (parser, page text, repo tool), rendered with the real painter, kernel compiles, not run on a device; the hub's `hubsign.py` still has to write the files |
 | 8 | A new firmware's built-in Store replaces the old copy at sign-in | **done 2026-12-22** (it was left in place, unverified and hidden), not run on a device |
+| 9 | `min_os`: an item that names a newer OS is not offered ("needs PURR OS X or newer") | **done 2026-12-23** (apps declared it and nothing checked it), host-tested, not run on a device |
 
 Item 6: the parser keeps withdrawn entries apart from the offered ones (16 remembered), so a withdrawal can sit beside a newer version and wins over an offered entry with the same version number.
 The Store flags the installed copy if it came from that repository (its receipt; a copy with no receipt is flagged too): an update if something newer is offered, else the new item state

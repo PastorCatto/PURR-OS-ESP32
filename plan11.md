@@ -101,6 +101,16 @@ Run the `mirror` sink firmware in the owner's emulator (`ESP32-Emulator`, a Rust
 Which second board first (another T-Deck, or an S3 board with a bigger screen); resolution and orientation (scale or letterbox); mirror versus "extend" (a second screen that shows something different); what the control commands may run (the terminal's rule applies: no flashing, no key or trust commands); how this meets the work the owner has already started.
 
 ## Status
+
+Updated 2026-12-23. The work went on under [RemoteDisplay/SPEC.md](RemoteDisplay/SPEC.md) and the dated status sections of plan1, which replace this plan's framing where they differ (the link is records over TCP on a network, not COBS over UART). "Emulator" below means exactly that: it says nothing about a real device.
+
 | Phase | State |
 |-------|-------|
-| 0 to 7 | not started |
+| 0 | partly: `tools/lvgl_host` draws the real screens on a computer at the device's size; 1280 x 720 has not been tried |
+| 1 | built: the codecs in plain C with host tests; a computer can be the screen (`tools/rdisp/test_client.py`, `tools/purrlink` in a browser) |
+| 2 | built over the network: flush hook, screen, touch, and keys (2026-12-23); run in the emulator. UART/USB transport: not built |
+| 3a, 3b | the sink is the PURR OS Mini image (CYD 2.4C), built. 3a (emulator as the sink of a real T-Deck) not done |
+| 4 | built with the proximity link: discovery, pairing with six digits, sealed stream; emulator |
+| 5, 6, 7 | not started (5 is the SPEC's "secondary GPU") |
+
+Also built, from "Open": **extend** (a second screen with its own content, 2026-12-23) besides mirror.
