@@ -34,6 +34,8 @@
 #include "login.h"
 #include "purr_brand.h"
 #include "purr_sd.h"
+#include "purr_sysupdate.h"
+#include "purr_rd_host.h"
 #include "purr_shell.h"
 #include "purr_shell_abi.h"
 #include "purr_ui_assets.h"
@@ -691,7 +693,7 @@ static void rebuild_items(void)
             it->type = a->type;
             it->target = a->target;
             it->needs_sd = a->needs_sd;
-            char unfit[28] = "";
+            char unfit[40] = "";
             if (a->type == PURR_REPO_ITEM_APP) {
                 purr_repo_fits(a, &dev, unfit, sizeof(unfit));
                 const purr_app_entry_t *have = purr_appmgr_find(&reg, a->name);
@@ -736,6 +738,8 @@ static void device_profile(purr_repo_device_t *d)
     d->ram_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024);
     d->psram_kb = (int)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024);
     d->has_sd = purr_sd_present();
+    char kitten[16];
+    purr_sysupdate_versions(d->os, kitten);               /* the signed kernel slot's version, as Settings > About shows it */
 }
 
 /* ------------------------------------------------------------------ install and remove */
@@ -886,7 +890,7 @@ static int install_item(const char *name, const char *repo_id)
     }
     if (a->type == PURR_REPO_ITEM_APP) {                 /* the requirements block: say no before downloading, not after */
         purr_repo_device_t dev;
-        char why[32];
+        char why[48];
         device_profile(&dev);
         if (!purr_repo_fits(a, &dev, why, sizeof(why))) {
             setmsg("%s %s.", a->title, why);
@@ -1435,6 +1439,11 @@ static int cc_start(const char *what, const char *a, const char *b)
     int g = gate(admin);
     if (g != 0) {
         return g;
+    }
+    if (strcmp(what, "repo-confirm") == 0 && purr_rd_latest_press_was_remote()) {
+        /* what a new repository vouches for runs like any app: that trust is given by the person at the device */
+        purr_shell_notify("On this device only", "A connected screen cannot trust a new repository. Do it on the device itself.");
+        return PURR_STORE_BAD;
     }
     char self[32];
     if (purr_catrt_caller(self, sizeof(self)) >= 0 && strcmp(self, "storesvc") == 0 && companion_listed() &&

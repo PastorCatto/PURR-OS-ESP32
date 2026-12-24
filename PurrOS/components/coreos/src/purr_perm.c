@@ -21,6 +21,7 @@ static const struct {
     {"mic", "record sound with the microphone"},
     {"network", "use the network (Wi-Fi and the internet)"},
     {"location", "know where you are (GPS)"},
+    {"sd-card", "see and change the files on the SD card"},
 };
 
 const char *purr_perm_name(int perm)
@@ -89,6 +90,7 @@ int purr_perm_policy(int perm, int hardened)
     case PURR_PERM_MIC:
         return PURR_PERM_POL_EVERY_USE;
     case PURR_PERM_SYSTEM_FILES:
+    case PURR_PERM_SD_CARD:
     case PURR_PERM_MANAGE_DEVICES:
     case PURR_PERM_INSTALL_APPS:
         return PURR_PERM_POL_SESSION;

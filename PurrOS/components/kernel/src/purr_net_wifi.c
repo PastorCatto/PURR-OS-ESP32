@@ -436,6 +436,10 @@ int purr_net_saved_pass(const char *ssid, char pass[65])
 
 esp_err_t purr_net_save(const char *ssid, const char *pass)
 {
+    const purr_wifi_net_t *had = ssid != NULL ? purr_wifi_list_find(&s_saved, ssid) : NULL;
+    if (had != NULL && strcmp(had->pass, pass != NULL ? pass : "") == 0) {
+        return ESP_OK;                          /* saved exactly so already: no flash write */
+    }
     int r = purr_wifi_list_add(&s_saved, ssid, pass ? pass : "");
     if (r == PURR_WIFI_ADDED || r == PURR_WIFI_UPDATED) {
         save_list();

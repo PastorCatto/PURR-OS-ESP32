@@ -16,6 +16,7 @@
 #include "mini_lcd.h"
 #include "mini_link.h"
 #include "mini_px.h"
+#include "purr_rdisp.h"
 #include "mini_setup.h"
 #include "mini_touch.h"
 #include "mini_gfx.h"
@@ -319,22 +320,19 @@ void app_main(void)
         switch (mini_ui_home(&info)) {
         case MINI_HOME_VGPU: {
             int mode = mini_ui_vgpu(info.host);
-            if (mode == MINI_GPU_EXTEND) {
-                say_and_wait("Extend", "Coming soon", "a second display of the host");
-                break;
-            }
             if (mode == MINI_GPU_GPU) {
                 say_and_wait("Secondary GPU", "Coming soon", "this Mini draws, the host computes");
                 break;
             }
-            if (mode != MINI_GPU_MIRROR) {
+            if (mode != MINI_GPU_MIRROR && mode != MINI_GPU_EXTEND) {
                 break;
             }
+            mini_link_display_mode(mode == MINI_GPU_EXTEND ? PURR_RD_MODE_EXTEND : PURR_RD_MODE_MIRROR);
             if (!mini_wifi_up() && !join_saved() && !choose_network()) {
                 strip = "Choose a Wi-Fi network first.";
                 break;
             }
-            int r = mini_link_search();                              /* the host's screen, here (Mirror: the host's own screen) */
+            int r = mini_link_search();                              /* the host's screen, here (Mirror), or a second one it draws for this Mini (Extend) */
             if (r == MINI_LINK_LOST) {
                 strip = "The host went away.";
             }

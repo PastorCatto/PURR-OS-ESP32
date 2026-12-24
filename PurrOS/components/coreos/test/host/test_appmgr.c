@@ -160,6 +160,16 @@ static void test_add_then_scan(void)
     CHECK_EQ(e->chip_ok, 1);
     CHECK_EQ(e->verified, 1);
     CHECK_EQ(e->signer_role, PURR_ROLE_DEVELOPER);
+
+    /* the package comes back exactly as installed, by name only */
+    static uint8_t back[sizeof(s_img)];
+    uint32_t got = 0;
+    CHECK_EQ(purr_appmgr_read(&s_test_fs, "/", "paint", back, sizeof(back), &got), 0);
+    CHECK(got == len && memcmp(back, s_img, len) == 0);
+    CHECK_EQ(purr_appmgr_read(&s_test_fs, "/", "paint", back, len - 1, &got), -1);       /* does not fit */
+    CHECK_EQ(purr_appmgr_read(&s_test_fs, "/", "nope", back, sizeof(back), &got), -1);
+    CHECK_EQ(purr_appmgr_read(&s_test_fs, "/", "../paint", back, sizeof(back), &got), -1);
+    CHECK_EQ(purr_appmgr_read(&s_test_fs, "/", "", back, sizeof(back), &got), -1);
 }
 
 static void test_add_rejects_bad_magic(void)
@@ -235,6 +245,45 @@ static void test_unsigned_rules(void)
 
     cfg.secure_mode = PURR_SECURE_OFF;
     CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len), PURR_APP_OK);
+}
+
+/* What a package would install, checked without writing: what the receiver of a shared app shows before anyone says yes. */
+static void test_inspect(void)
+{
+    fresh_fs();
+    purr_appmgr_env_t env = env_for(PURR_CHIP_ESP32S3);
+    purr_cfg_t cfg;
+    purr_cfg_defaults(&cfg);
+    cfg.secure_mode = PURR_SECURE_WARN;
+    purr_app_registry_t reg = {0};
+    purr_app_entry_t e;
+
+    appspec_t s = {"paint", "1.2.0", PURR_CHIP_ESP32S3, 200, K_SYS};
+    uint32_t len = build_app(&s, s_img);
+    CHECK_EQ(purr_appmgr_inspect(&env, &cfg, &reg, s_img, len, &e), PURR_APP_OK);
+    CHECK(strcmp(e.name, "paint") == 0 && strcmp(e.version, "1.2.0") == 0 && e.verified && e.chip_ok && e.size == len);
+    CHECK_EQ(e.signer_role, PURR_ROLE_DEVELOPER);
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    CHECK_EQ(reg.count, 0);                                              /* nothing was written */
+
+    s_img[len - 1] ^= 1;                                                 /* one bit of the payload changed */
+    CHECK_EQ(purr_appmgr_inspect(&env, &cfg, &reg, s_img, len, &e), PURR_APP_BAD_VERIFY);
+    CHECK(!e.verified && e.signer_role == PURR_ROLE_NONE);
+
+    appspec_t u = {"sketchy", "1.0.0", PURR_CHIP_ESP32S3, 50, -1};
+    len = build_app(&u, s_img);
+    CHECK_EQ(purr_appmgr_inspect(&env, &cfg, &reg, s_img, len, &e), PURR_APP_BAD_VERIFY);
+    CHECK(strcmp(e.name, "sketchy") == 0 && !e.verified);
+    CHECK_EQ(purr_appmgr_inspect(&env, &cfg, &reg, s_img, 4, &e), PURR_APP_BAD_MAGIC);
+    CHECK_EQ(e.name[0], '\0');
+
+    len = build_app(&s, s_img);                                          /* installed: the same again is not offered */
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len), PURR_APP_OK);
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    CHECK_EQ(purr_appmgr_inspect(&env, &cfg, &reg, s_img, len, &e), PURR_APP_EXISTS_NEWER);
+    appspec_t newer = {"paint", "1.3.0", PURR_CHIP_ESP32S3, 210, K_SYS};
+    len = build_app(&newer, s_img);
+    CHECK_EQ(purr_appmgr_inspect(&env, &cfg, &reg, s_img, len, &e), PURR_APP_OK);
 }
 
 static void test_update_rules(void)
@@ -808,6 +857,7 @@ int main(void)
     test_scan_ignores_stray_files_and_incoming();
     test_nested_root_is_isolated_from_filesystem_root();
     test_recover_works_under_a_nested_root();
+    test_inspect();
     test_an_update_can_be_rolled_back_and_forward();
     test_a_kept_version_that_no_longer_verifies_is_not_restored();
     TK_DONE("test_appmgr");

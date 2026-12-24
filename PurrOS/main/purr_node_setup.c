@@ -21,7 +21,7 @@
 
 static const char *TAG = "node-setup";
 
-void purr_node_term_handle(const uint8_t id[8], const uint8_t *msg, int len);
+#include "purr_node_term.h"
 
 static purr_pxs_node_t s_node;
 static int s_inited;
@@ -35,7 +35,11 @@ static int op_set_name(void *ctx, const char *name)
 {
     (void)ctx;
     ESP_LOGI(TAG, "name: %s", name);
-    return purr_settings_kv_set("device.name", name) == 0 ? 0 : -1;
+    if (purr_settings_kv_set("device.name", name) != 0) {
+        return -1;
+    }
+    purr_link_rename();                                 /* and the others are shown it */
+    return 0;
 }
 
 static int op_set_account(void *ctx, const char *user, const char *pass)
@@ -107,6 +111,7 @@ void purr_node_setup_poll(void)
     int n = purr_link_paired(pr, 4);
     int up = 0;
     for (int i = 0; i < n && i < 4; i++) {
+        purr_node_term_session(pr[i].id, pr[i].session);                               /* a shell sign-in ends with its session */
         if (!pr[i].session) {
             continue;
         }
@@ -130,7 +135,7 @@ void purr_node_setup_poll(void)
                 break;
             }
             if (ch == PURR_PX_CH_TERMINAL) {
-                purr_node_term_handle(pr[i].id, buf, m);                              /* the shell of the node (purr_node_term.c) */
+                purr_node_term_handle(pr[i].id, pr[i].session, buf, m);                              /* the shell of the node (purr_node_term.c) */
                 memset(buf, 0, sizeof(buf));
                 continue;
             }

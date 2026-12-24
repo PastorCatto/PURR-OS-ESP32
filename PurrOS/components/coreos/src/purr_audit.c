@@ -34,6 +34,8 @@ static void emit(uint32_t ms, purr_audit_kind_t kind, const char *app, int perm,
     e.flags = flags;
     e.arg = arg;
     copy_app(e.app, app);
+    e.count = 1;
+    e.last_ms = ms;
     s_ops->event(s_ops->ctx, &e);
 }
 
@@ -64,14 +66,20 @@ void purr_audit_ring_push(purr_audit_ring_t *r, const purr_audit_event_t *e)
         r->dropped++;
         return;
     }
+    purr_audit_event_t *slot;
     if (r->count == r->cap) {                    /* the oldest goes */
-        r->buf[r->head] = *e;
+        slot = &r->buf[r->head];
         r->head = (r->head + 1) % r->cap;
         r->dropped++;
-        return;
+    } else {
+        slot = &r->buf[(r->head + r->count) % r->cap];
+        r->count++;
     }
-    r->buf[(r->head + r->count) % r->cap] = *e;
-    r->count++;
+    *slot = *e;
+    if (slot->count == 0) {
+        slot->count = 1;
+        slot->last_ms = slot->ms;
+    }
 }
 
 int purr_audit_ring_get(const purr_audit_ring_t *r, int i, purr_audit_event_t *out)
@@ -93,7 +101,41 @@ int purr_audit_ring_clear(purr_audit_ring_t *r)
     return 0;
 }
 
-void purr_audit_ring_event(void *ctx, const purr_audit_event_t *e) { purr_audit_ring_push(ctx, e); }
+#define REPEAT_LOOK 8           /* how far back an entry to add a repeat to is looked for */
+
+/* Adds a repeated permission decision or catcall to the entry that already stands for it. The search stops at anything else the same app did in between
+ * (a grant, the microphone, a start or a stop), so what happened after a grant is never counted into an entry from before it. */
+static int ring_repeat(purr_audit_ring_t *r, const purr_audit_event_t *e)
+{
+    if (e->kind != PURR_AUDIT_PERM && e->kind != PURR_AUDIT_CATCALL) {
+        return 0;
+    }
+    for (int back = 1; back <= r->count && back <= REPEAT_LOOK; back++) {
+        purr_audit_event_t *p = &r->buf[(r->head + r->count - back) % r->cap];
+        if (strncmp(p->app, e->app, PURR_AUDIT_APP_LEN) != 0) {
+            continue;
+        }
+        if (p->kind != PURR_AUDIT_PERM && p->kind != PURR_AUDIT_CATCALL) {
+            return 0;
+        }
+        if (p->kind == e->kind && p->perm == e->perm && p->result == e->result && p->flags == e->flags && p->arg == e->arg) {
+            if (e->ms - p->ms >= PURR_AUDIT_REPEAT_MS || p->count >= UINT16_MAX) {
+                return 0;
+            }
+            p->count++;
+            p->last_ms = e->ms;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void purr_audit_ring_event(void *ctx, const purr_audit_event_t *e)
+{
+    if (!ring_repeat(ctx, e)) {
+        purr_audit_ring_push(ctx, e);
+    }
+}
 
 /* ---- the rules ---- */
 
@@ -115,11 +157,11 @@ typedef struct {
 } tally_t;
 
 /* Adds one to the entry for (app, perm), making it if there is room. */
-static void tally_add(tally_t *t, int *n, const char *app, int perm, uint32_t ms)
+static void tally_add(tally_t *t, int *n, const char *app, int perm, int count, uint32_t ms)
 {
     for (int i = 0; i < *n; i++) {
         if (t[i].perm == perm && strncmp(t[i].app, app, PURR_AUDIT_APP_LEN) == 0) {
-            t[i].count++;
+            t[i].count += count;
             t[i].last = ms;
             return;
         }
@@ -129,7 +171,7 @@ static void tally_add(tally_t *t, int *n, const char *app, int perm, uint32_t ms
     }
     memcpy(t[*n].app, app, PURR_AUDIT_APP_LEN);
     t[*n].perm = (uint8_t)perm;
-    t[*n].count = 1;
+    t[*n].count = count;
     t[*n].last = ms;
     (*n)++;
 }
@@ -164,7 +206,7 @@ int purr_audit_scan(const purr_audit_ring_t *r, uint32_t now_ms, const purr_audi
     int nc = 0, nd = 0, nx = 0;
     for (int i = 0; i < r->count; i++) {
         purr_audit_event_t e = r->buf[(r->head + i) % r->cap];
-        uint32_t age = now_ms - e.ms;                          /* unsigned: right across the wrap of the clock; an event from the future is far outside the window */
+        uint32_t age = now_ms - e.last_ms;                     /* unsigned: right across the wrap of the clock; an event from the future is far outside the window */
         if (age > rules->window_ms) {
             continue;
         }
@@ -175,16 +217,16 @@ int purr_audit_scan(const purr_audit_ring_t *r, uint32_t now_ms, const purr_audi
             }
             break;
         case PURR_AUDIT_CATCALL:
-            tally_add(calls, &nc, e.app, 0, e.ms);
+            tally_add(calls, &nc, e.app, 0, e.count, e.last_ms);
             break;
         case PURR_AUDIT_PERM:
             if (e.result == PURR_PERM_NO) {
-                tally_add(denied, &nd, e.app, e.perm, e.ms);
+                tally_add(denied, &nd, e.app, e.perm, e.count, e.last_ms);
             }
             break;
         case PURR_AUDIT_APP_STOP:
             if (e.arg != PURR_AUDIT_STOP_NORMAL) {
-                tally_add(crashes, &nx, e.app, 0, e.ms);
+                tally_add(crashes, &nx, e.app, 0, e.count, e.last_ms);
             }
             break;
         case PURR_AUDIT_GRANT:

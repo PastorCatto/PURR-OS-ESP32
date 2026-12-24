@@ -91,8 +91,11 @@ int purr_fsscope_need(const char *path, const char *user, int write)
         const char *mine = below(rel, user);
         return mine != NULL ? home_need(mine, write) : PURR_FSSCOPE_DENY;      /* another user's home is closed to every app */
     }
+    if (below(path, "/sd") != NULL) {
+        return write && strcmp(path, "/sd") == 0 ? PURR_FSSCOPE_DENY : PURR_FSSCOPE_CARD;       /* the card itself is never moved or removed */
+    }
     if (write) {
-        return PURR_FSSCOPE_DENY;                   /* apps change nothing outside the user's own folder */
+        return PURR_FSSCOPE_DENY;                   /* apps change nothing else outside the user's own folder */
     }
     const char *etc = below(path, "/etc");
     if (etc != NULL && (strncmp(etc, "shadow", 6) == 0 || strncmp(etc, "wifi", 4) == 0)) {

@@ -138,7 +138,9 @@ static void test_mic_and_hardened(void)
 {
     purr_perm_t t;
     memset(&t, 0, sizeof(t));
-    CHECK_EQ(PURR_PERM_COUNT, 14);
+    CHECK_EQ(PURR_PERM_COUNT, 15);
+    CHECK_EQ(purr_perm_by_name("sd-card"), PURR_PERM_SD_CARD);
+    CHECK_EQ(purr_perm_policy(PURR_PERM_SD_CARD, 1), purr_perm_policy(PURR_PERM_SYSTEM_FILES, 1));   /* asked each session when hardened */
     CHECK_EQ(purr_perm_by_name("mic"), PURR_PERM_MIC);
     CHECK_EQ(strcmp(purr_perm_name(PURR_PERM_MIC), "mic"), 0);
     CHECK(purr_perm_describe(PURR_PERM_MIC) != NULL);

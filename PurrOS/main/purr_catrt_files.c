@@ -2,7 +2,8 @@
  * purr_catrt_files.c - the `files` catcall (purr_catcalls.h): what a file manager may do, and nothing more.
  *
  * The file system itself checks no owners (purr_fs.c), so what an app may reach is decided here: a path under /home/<signed-in user> needs "shared-storage" and
- * may be changed; any other path needs "system-files", which only an administrator can be granted, and is read-only; and purr_fsscope.c keeps some places closed
+ * may be changed; the SD card needs "sd-card" (administrators only); any other path needs "system-files", which only an administrator can be granted, and is
+ * read-only; and purr_fsscope.c keeps some places closed
  * to every app, whatever it was granted. One exception: an app reads and writes its own folder on the SD card (/sd/purr/<app>/) without asking.
  */
 #include "purr_catrt_files.h"
@@ -15,6 +16,8 @@
 
 #include "commands.h"
 #include "login.h"
+#include "purr_audit.h"
+#include "purr_audit_plat.h"
 #include "purr_catcalls.h"
 #include "purr_catrt.h"
 #include "purr_catrt_power.h"
@@ -41,14 +44,21 @@ static int allow(const char *path, int write)
         return PURR_FILES_BAD;
     }
     char app[PURR_RT_NAME_LEN];
-    if (purr_catrt_caller(app, sizeof(app)) >= 0 && purr_fsscope_app_sd(path, app)) {
-        return 0;
+    if (purr_catrt_caller(app, sizeof(app)) >= 0) {
+        if (purr_audit_active()) {              /* every file call of an app, for the Auditor's flood rule */
+            purr_audit_catcall(purr_audit_plat_ms(), app, PURR_AUDIT_CAT_FILES, write ? 2 : 1, purr_audit_plat_flags(app));
+        }
+        if (purr_fsscope_app_sd(path, app)) {
+            return 0;
+        }
     }
     switch (purr_fsscope_need(path, purr_login_current()->name, write)) {
     case PURR_FSSCOPE_HOME:
         return purr_catrt_perm_gate(PURR_PERM_SHARED_STORAGE);
     case PURR_FSSCOPE_SYSTEM:
         return is_admin_now() ? purr_catrt_perm_gate(PURR_PERM_SYSTEM_FILES) : PURR_FILES_DENIED;
+    case PURR_FSSCOPE_CARD:
+        return is_admin_now() ? purr_catrt_perm_gate(PURR_PERM_SD_CARD) : PURR_FILES_DENIED;
     default:
         return PURR_FILES_DENIED;
     }
@@ -213,25 +223,28 @@ static int cc_write(const char *path, const void *data, uint32_t len)
 
 static int cc_rename(const char *from, const char *to)
 {
-    if (purr_sd_is_path(from) || purr_sd_is_path(to)) {
-        return PURR_FILES_BAD;                      /* not on the card: write() and remove() do it */
+    if (purr_sd_is_path(from) != purr_sd_is_path(to)) {
+        return PURR_FILES_BAD;                      /* between the card and the flash it is a copy and a delete */
     }
     int a = allow(from, 1);
     if (a == 0) {
         a = allow(to, 1);
     }
-    return a != 0 ? a : map(purr_fs_rename(purr_login_fs(), from, to));
+    if (a != 0) {
+        return a;
+    }
+    return map(purr_sd_is_path(from) ? purr_sd_rename(from, to) : purr_fs_rename(purr_login_fs(), from, to));
 }
 
 typedef struct {
     uint8_t *buf;
-    size_t len;
+    size_t len, cap;
 } acc_t;
 
 static int acc_cb(void *vctx, const void *data, uint32_t n)
 {
     acc_t *a = vctx;
-    if (a->len + n > COPY_MAX) {
+    if (a->len + n > a->cap) {
         return -1;
     }
     memcpy(a->buf + a->len, data, n);
@@ -239,17 +252,53 @@ static int acc_cb(void *vctx, const void *data, uint32_t n)
     return 0;
 }
 
-static int cc_copy(const char *from, const char *to)
+/* Between the card and the flash: the whole file in memory, up to what one write() may carry. */
+static int copy_across(const char *from, const char *to)
 {
-    if (purr_sd_is_path(from) || purr_sd_is_path(to)) {
+    purr_fs_t *fs = purr_login_fs();
+    int from_card = purr_sd_is_path(from), dir = 0;
+    uint32_t sz = 0, old = 0;
+    if ((from_card ? purr_sd_stat(from, &dir, &sz) : purr_fs_stat(fs, from, &dir, &sz)) != 0 || dir || sz > PURR_FILES_WRITE_MAX) {
         return PURR_FILES_BAD;
     }
+    if ((from_card ? purr_fs_stat(fs, to, &dir, &old) : purr_sd_stat(to, &dir, &old)) == 0) {
+        return PURR_FILES_BAD;                      /* never over an existing file */
+    }
+    acc_t acc = {heap_caps_malloc(sz != 0 ? sz : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT), 0, sz};
+    if (acc.buf == NULL) {
+        return PURR_FILES_BAD;
+    }
+    int rc = 0;
+    if (from_card) {
+        rc = sz == 0 || purr_sd_read_at(from, 0, acc.buf, sz) == (int)sz ? 0 : -1;
+        acc.len = sz;
+        if (rc == 0) {
+            rc = purr_fs_write(fs, to, acc.buf, (uint32_t)acc.len) < 0 ? -1 : 0;
+        }
+    } else {
+        rc = purr_fs_read(fs, from, acc_cb, &acc);
+        if (rc == 0) {
+            rc = purr_sd_write(to, acc.buf, (uint32_t)acc.len);
+        }
+    }
+    free(acc.buf);
+    return map(rc);
+}
+
+static int cc_copy(const char *from, const char *to)
+{
     int a = allow(from, 0);
     if (a == 0) {
         a = allow(to, 1);
     }
     if (a != 0) {
         return a;
+    }
+    if (purr_sd_is_path(from) && purr_sd_is_path(to)) {
+        return map(purr_sd_copy(from, to));
+    }
+    if (purr_sd_is_path(from) || purr_sd_is_path(to)) {
+        return copy_across(from, to);
     }
     purr_fs_t *fs = purr_login_fs();
     int dir = 0;
@@ -264,7 +313,7 @@ static int cc_copy(const char *from, const char *to)
     if (buf == NULL) {
         return PURR_FILES_BAD;
     }
-    acc_t acc = {buf, 0};
+    acc_t acc = {buf, 0, COPY_MAX};
     int rc = purr_fs_read(fs, from, acc_cb, &acc);
     if (rc == 0) {
         rc = purr_fs_write(fs, to, buf, (uint32_t)acc.len) < 0 ? -1 : 0;

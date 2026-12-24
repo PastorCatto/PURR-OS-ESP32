@@ -27,6 +27,7 @@ typedef struct {
 } internal_msg_t;
 
 static QueueHandle_t s_cmd_q;
+static TaskHandle_t s_task;
 static int s_started;
 
 /* ---------------------------------------------------------------- widget construction
@@ -302,7 +303,7 @@ esp_err_t purr_ui_service_start(void)
      * login prompt on its own screen (run_login() now always runs before LVGL), which only
      * a person at the physical keyboard can get past, not an automated serial reset. Not a
      * regression from this number; restored. */
-    if (xTaskCreate(service_task, "ui_service", 12288, NULL, 5, NULL) != pdPASS) {
+    if (xTaskCreate(service_task, "ui_service", 12288, NULL, 5, &s_task) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     s_started = 1;
@@ -314,6 +315,14 @@ esp_err_t purr_ui_service_request(const purr_ui_request_t *req, void **out_obj)
 {
     if (!s_started) {
         return ESP_ERR_INVALID_STATE;
+    }
+    if (xTaskGetCurrentTaskHandle() == s_task) {
+        /* Already on the UI task (a button's handler posting a notice, say): queueing would wait on ourselves for ever. */
+        void *now = process_request(req);
+        if (out_obj != NULL) {
+            *out_obj = now;
+        }
+        return ESP_OK;
     }
     /* A fresh one-slot queue per call, not a shared static reply queue -- this function has
      * to be safe to call from several tasks at once once apps exist (chunk C), and a shared

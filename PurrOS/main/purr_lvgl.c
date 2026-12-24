@@ -32,6 +32,8 @@ static const char *TAG = "lvgl";
 #else
 static inline void purr_rd_host_flush(int x, int y, int w, int h, const uint16_t *px) { (void)x; (void)y; (void)w; (void)h; (void)px; }
 static inline void purr_rd_host_start(void) {}
+static inline int purr_rd_host_key(char *c, uint32_t *lv_key) { (void)c; (void)lv_key; return 0; }
+static inline void purr_rd_note_press(int remote) { (void)remote; }
 static inline void purr_link_start(void) {}
 #endif
 
@@ -302,6 +304,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         data->point.x = x;
         data->point.y = y;
         data->state = LV_INDEV_STATE_PRESSED;
+        purr_rd_note_press(0);
     } else {
         s_touch_swallow = 0;
         s_edge_down = 0;
@@ -316,6 +319,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 static lv_indev_t *s_lv_kbd;
 static uint32_t s_kbd_key;
 static int s_kbd_down;
+static uint8_t s_kbd_remote;          /* the key being delivered was typed on a connected screen */
 
 /* ---------------------------------------------------------------- the trackball
  * Sampled here, in the keypad's read (every 10 ms, see purr_lvgl_init), because the ball's sensors toggle a line per step and a step is a change of level
@@ -425,6 +429,10 @@ static void kbd_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     }
     char c = purr_kernel_key();
     uint32_t tk = c == 0 ? trackball_key(indev) : 0;
+    int remote = 0;
+    if (c == 0 && tk == 0) {
+        remote = purr_rd_host_key(&c, &tk);     /* typed on a connected remote screen (purr_rd_host.c); both stay 0 when there is nothing */
+    }
     if (c == 0 && tk == 0) {
         data->state = LV_INDEV_STATE_RELEASED;
         data->key = s_kbd_key;
@@ -453,10 +461,17 @@ static void kbd_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         data->key = s_kbd_key;
         return;
     }
+    s_kbd_remote = (uint8_t)remote;
+    purr_rd_note_press(remote);
     s_kbd_key = k;
     s_kbd_down = 1;
     data->key = k;
     data->state = LV_INDEV_STATE_PRESSED;
+}
+
+int purr_lvgl_indev_is_remote_key(const struct lv_indev_t *in)
+{
+    return s_kbd_remote && s_lv_kbd != NULL && in == s_lv_kbd;
 }
 
 struct _lv_indev_t *purr_lvgl_keypad(void)

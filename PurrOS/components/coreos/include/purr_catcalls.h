@@ -263,7 +263,9 @@ typedef struct {
  * user decides, then the app gets PURR_APPEV_PERM and calls again.
  *   "shared-storage": read and change files under the user's home folder.
  *   "system-files":   read (never change) files anywhere else; administrators only.
- * The permission file /home/<user>/permissions.conf can be read but never changed through this. A file is copied whole (at most 64 KB). */
+ *   "sd-card":        see and change the files on the SD card (/sd); administrators only. An app's own folder there needs nothing.
+ * The permission file /home/<user>/permissions.conf can be read but never changed through this. A copy is at most 64 KB in the flash, 512 KB
+ * between the card and the flash, any size card to card. */
 #define PURR_FILES_WRITE_MAX (512u * 1024u)
 #define PURR_FILES_OK      0
 #define PURR_FILES_BAD    -1    /* a bad path, a missing file, or the file system refused */
@@ -764,7 +766,7 @@ typedef struct {
 #define PURR_LINK_NONE   -4     /* there is no proximity driver on this device */
 
 #define PURR_CC_LINK_ROLE_SETUP 0x20    /* the device asks to be set up (it has no account yet) */
-#define PURR_CC_LINK_CH_CONTROL  0
+#define PURR_CC_LINK_CH_CONTROL  0      /* the system's own (Wi-Fi handover, keep-alives): send() refuses it to apps */
 #define PURR_CC_LINK_CH_TERMINAL 2      /* the shell frames of the remote shell (Modules/vdisplay/purr_rdterm.h) */
 #define PURR_CC_LINK_CH_SETUP    3      /* the remote setup messages (Modules/proximity/purr_px_setup.h) */
 #define PURR_CC_LINK_OPT_PAIR_WINDOW 3  /* seconds a stranger may be asked to pair (the user opened "pair a new device"); 0 closes it */

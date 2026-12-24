@@ -44,6 +44,9 @@ void purr_epd1in54_remove(void *handle);
 
 /* The next key as a character, or 0 if none is waiting (or there is no keyboard). */
 char purr_kernel_key(void);
+/* While claimed, the board's buttons are not reported as keys: a pairing question is being answered with them (purr_link.c), and a press must not also type into
+ * the shell. */
+void purr_kernel_buttons_claim(int on);
 
 /* 1 and (*x, *y) set (screen pixel coordinates) if the touch panel is currently pressed, 0
  * otherwise -- including boards with no touch driver bound at all. gt911 is a real loadable

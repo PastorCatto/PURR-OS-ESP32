@@ -27,6 +27,11 @@ void purr_apps_setup(purr_cli_t *cli);
  * a prompt: what the Settings app calls. 0 on success; msg says what happened. Worker task only, one at
  * a time (they share the app scratch buffer). */
 int purr_apps_install(const char *file_or_url, char *msg, size_t cap);
+/* An app shared by a paired device (purr_share_rx.c), under the strict rules: never unsigned. check writes nothing and fills `out` (name, version, signer) from the signed header.
+ * Both return 0 when it may be, or was, installed for the signed-in user; `why` says what stopped it. */
+int purr_apps_check_shared(const uint8_t *data, uint32_t len, purr_app_entry_t *out, char *why, size_t cap);
+int purr_apps_install_shared(const uint8_t *data, uint32_t len, char *why, size_t cap);
+int purr_apps_read_package(const char *name, uint8_t *buf, uint32_t cap, uint32_t *len, char *version, size_t vcap, char *why, size_t wcap);
 /* Copies /apps/<name>/package.cat (installed by the release) into the signed-in user's apps when it differs. */
 void purr_system_app_sync(const char *name);
 int purr_apps_remove(const char *name);
@@ -133,6 +138,7 @@ void purr_swap_setup(purr_cli_t *cli);
  * widget, chunk F of memory/[[project_appruntime_fullstack_plan]]). Empty if no filesystem
  * is mounted. */
 void purr_apps_scan_current_user(purr_app_registry_t *out_reg);
+void purr_apps_scan_signed(purr_app_registry_t *out_reg);          /* the same, without a repository's vouching: what another device would accept */
 
 /* The key bag this device checks signatures against (the built-in keys plus the trust block's). */
 const purr_keybag_t *purr_os_keybag(void);

@@ -35,6 +35,20 @@ static void test_paths(void)
     CHECK_EQ(purr_fsscope_path_ok(longp), 0);
 }
 
+/* the SD card: its own class, read and write, and an app's own folder there needs nothing */
+static void test_card(void)
+{
+    CHECK_EQ(purr_fsscope_need("/sd", "al", 0), PURR_FSSCOPE_CARD);
+    CHECK_EQ(purr_fsscope_need("/sd", "al", 1), DENY);                          /* the card itself is never moved or removed */
+    CHECK_EQ(purr_fsscope_need("/sd/purr/doom/doom1.wad", "al", 1), PURR_FSSCOPE_CARD);
+    CHECK_EQ(purr_fsscope_need("/sd/notes.txt", "al", 0), PURR_FSSCOPE_CARD);
+    CHECK_EQ(purr_fsscope_need("/sdcard/x", "al", 1), DENY);                    /* only /sd is the card */
+    CHECK_EQ(purr_fsscope_need("/sd/../etc/shadow", "al", 0), DENY);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/doom/save.dsg", "doom"), 1);
+    CHECK_EQ(purr_fsscope_app_sd("/sd/purr/maps/x", "doom"), 0);
+    CHECK_EQ(purr_fsscope_visible("/", "sd", "al"), 1);
+}
+
 static void test_home(void)
 {
     CHECK_EQ(purr_fsscope_need("/home/al", "al", 0), HOME);
@@ -141,6 +155,7 @@ static void test_app_sd(void)
 int main(void)
 {
     test_paths();
+    test_card();
     test_home();
     test_system();
     test_listing();

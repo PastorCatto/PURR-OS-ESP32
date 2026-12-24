@@ -205,6 +205,13 @@ static int shell_line(mini_shell_io_t *io, const char *line, void (*out)(void *c
     }
 }
 
+static int s_mode = PURR_RD_MODE_MIRROR;
+
+void mini_link_display_mode(int mode)
+{
+    s_mode = mode;
+}
+
 static int session(const host_t *host, int *ran, const shell_req_t *shell)
 {
     int s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -271,11 +278,14 @@ static int session(const host_t *host, int *ran, const shell_req_t *shell)
     strlcpy(hello.board, "cyd_24c", sizeof(hello.board));
     uint8_t hb[PURR_RD_HELLO_LEN];
     purr_rd_hello_put(&hello, hb, sizeof(hb));
-    uint8_t big[PURR_RD_HDR_LEN + PURR_RD_HELLO_LEN];
-    purr_rd_hdr_t hh = {PURR_RD_T_HELLO, 0, s_seq++, PURR_RD_HELLO_LEN};
+    uint8_t big[PURR_RD_HDR_LEN + PURR_RD_HELLO_LEN + 1];
+    int mode = shell != NULL ? PURR_RD_MODE_MIRROR : s_mode;
+    int hlen = PURR_RD_HELLO_LEN + (mode != PURR_RD_MODE_MIRROR ? 1 : 0);      /* the mode byte: a mirror says nothing, as before */
+    purr_rd_hdr_t hh = {PURR_RD_T_HELLO, 0, s_seq++, (uint32_t)hlen};
     purr_rd_hdr_put(&hh, big, sizeof(big));
     memcpy(big + PURR_RD_HDR_LEN, hb, sizeof(hb));
-    if (tx_msg(s, big, sizeof(big)) != 0) {
+    big[PURR_RD_HDR_LEN + PURR_RD_HELLO_LEN] = (uint8_t)mode;
+    if (tx_msg(s, big, PURR_RD_HDR_LEN + hlen) != 0) {
         goto done;
     }
     purr_rd_hdr_t h;
@@ -286,6 +296,11 @@ static int session(const host_t *host, int *ran, const shell_req_t *shell)
     purr_rd_welcome_get(rx, (int)h.len, &wel);
     if (wel.width != MINI_W || wel.height != MINI_H) {
         mini_ui_status("Remote display", "Wrong screen size", "the host draws a different size");
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        goto done;
+    }
+    if (shell == NULL && wel.reserved != mode) {                 /* a host from before the second screen would show its own instead */
+        mini_ui_status("Remote display", "The host cannot do that yet", "update PURR OS on it");
         vTaskDelay(pdMS_TO_TICKS(3000));
         goto done;
     }

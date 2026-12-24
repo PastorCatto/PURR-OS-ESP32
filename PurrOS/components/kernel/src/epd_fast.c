@@ -176,6 +176,7 @@ void purr_epd_set_mode(int mode)
 }
 int purr_epd_mode(void) { return s.mode; }
 int purr_epd_forced_standard(void) { return s.forced; }
+int purr_epd_dead(void) { return s.errors >= MAX_ERRORS; }
 void purr_epd_set_invert(int on) { s.invert = on != 0; }
 void purr_epd_clean(void)
 {

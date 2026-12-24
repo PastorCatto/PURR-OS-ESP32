@@ -491,7 +491,10 @@ int purr_repo_fits(const purr_repo_app_t *a, const purr_repo_device_t *dev, char
     const char *r = NULL;
     char buf[40];
     int has_screen = dev->screen_w > 0 && dev->screen_h > 0;
-    if (a->screen == PURR_REPO_SCREEN_REQUIRED && !has_screen) r = "needs a screen";
+    if (a->min_os[0] != '\0' && dev->os[0] != '\0' && purr_repo_version_cmp(dev->os, a->min_os) < 0) {
+        snprintf(buf, sizeof(buf), "needs PURR OS %s or newer", a->min_os);
+        r = buf;
+    } else if (a->screen == PURR_REPO_SCREEN_REQUIRED && !has_screen) r = "needs a screen";
     else if (a->input_touch && !dev->touch) r = "needs a touch screen";
     else if (a->input_keys && !dev->keys) r = "needs a keyboard";
     else if (a->screen == PURR_REPO_SCREEN_REQUIRED && ((a->min_w && dev->screen_w < a->min_w) || (a->min_h && dev->screen_h < a->min_h))) {

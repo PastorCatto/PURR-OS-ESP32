@@ -17,10 +17,14 @@ extern "C" {
 
 /* Starts the pump task (its stack in PSRAM). Safe to call once, after the display is up. */
 void purr_link_start(void);
+int purr_link_answer(int yes);                      /* the person's answer to the pairing question (a screen or buttons outside the system's own dialog); 1 once taken */
 /* A board with no colour screen (the Heltec node): asks the driver to beacon "set me up" and to accept a pairing (its question is shown on the small screen, PRG answers). Applied as soon as the driver is loaded. */
 void purr_link_setup_mode(int on);
 int purr_link_setup_active(void);                  /* 1 while setup mode is on */
 void purr_node_setup_poll(void);                   /* purr_node_setup.c: the setup channel of a node, polled by the link pump */
+
+/* The saved name ("device.name") changed: the pump hands it to the driver, which shows it to others. */
+void purr_link_rename(void);
 
 /* 1 when the proximity driver is loaded and running. */
 int purr_link_present(void);
@@ -36,6 +40,8 @@ int purr_link_option(int opt, int value);                       /* PURR_LINK_OPT
 int purr_link_connect(const uint8_t id[8]);
 int purr_link_send(const uint8_t id[8], uint8_t channel, const uint8_t *data, size_t len);
 int purr_link_recv(const uint8_t id[8], uint8_t *channel, uint8_t *buf, size_t cap);
+/* Moves the link on (receives, acknowledges, sends what waits) from a task that must wait for room to send: the pump task may be busy just then. */
+void purr_link_pump(void);
 int purr_link_share_wifi(const uint8_t id[8], const char *ssid);
 
 /* Secure streams (a TCP connection that carries sealed records; purr_driver_class.h, purr_link_ops_t version 2). -1 with no driver. */

@@ -66,6 +66,8 @@
 #include "purr_wallpaper.h"
 #include "purr_rd_host.h"
 #include "purr_link.h"
+#include "purr_share_rx.h"
+#include "purr_share_tx.h"
 #include "purr_ui_service.h"
 #include "purr_ui_core.h"
 #include "purr_ui_theme.h"
@@ -96,6 +98,7 @@ typedef enum {
     PAGE_GROUP_DISPLAY,                 /* the Android layout: Sound & display, over Display and Appearance */
     PAGE_GROUP_APPS,                    /* the Android layout: Applications, over Manage applications and Development */
     PAGE_LICENCES,                      /* the 4.4-style shell: About > Licences */
+    PAGE_SEND,                          /* Connectivity > Send an app (to a paired device) */
 } page_t;
 
 typedef struct {
@@ -208,6 +211,8 @@ static lv_obj_t *cm_input(lv_obj_t *parent, const char *placeholder, int secret)
     return purr_ui_input(parent, s_group, placeholder, secret);
 }
 
+static int refused_remote_switch(lv_event_t *e, lv_obj_t *sw, int weakening);      /* see the account page */
+
 /* The page's result line: good news in the accent colour, bad news in amber. */
 static char s_say_text[64];
 static uint32_t s_say_tick;                     /* when say() last spoke: a job started right after takes these words to the status bar */
@@ -223,10 +228,16 @@ static void say(const char *text, int good)
     lv_label_set_text(s_status, text);
     lv_obj_set_style_text_color(s_status, good ? purr_theme_accent_color() : purr_theme_warn_color(), 0);
     lv_obj_t *b = purr_ui_last_button();           /* an error sits right under the button that failed */
-    if (!good && b != NULL && lv_obj_get_parent(b) != NULL && lv_obj_is_valid(s_status)) {
-        lv_obj_t *par = lv_obj_get_parent(b);
-        lv_obj_set_parent(s_status, par);
-        lv_obj_move_to_index(s_status, lv_obj_get_index(b) + 1);
+    if (!good && b != NULL && lv_obj_is_valid(s_status)) {
+        lv_obj_t *at = b, *par = lv_obj_get_parent(b);
+        while (par != NULL && par != s_body && lv_obj_get_style_flex_flow(par, 0) != LV_FLEX_FLOW_COLUMN) {
+            at = par;                                  /* a button inside a row: under the row, not on top of what the row says */
+            par = lv_obj_get_parent(at);
+        }
+        if (par != NULL) {
+            lv_obj_set_parent(s_status, par);
+            lv_obj_move_to_index(s_status, lv_obj_get_index(at) + 1);
+        }
     }
 }
 
@@ -585,8 +596,8 @@ static void interface_block(void)
 static void remote_display_block(void)
 {
     cm_title(s_body, "Remote display");
-    lv_obj_t *rd = cm_switch(s_body, "Show this screen on a PURR OS Mini", purr_rd_host_enabled(), remote_display_cb);
-    cm_dim(s_body, "Once a device is paired (Nearby devices), only paired devices can look, and the stream is encrypted. With none paired, anyone on the same Wi-Fi could look. Administrators only.");
+    lv_obj_t *rd = cm_switch(s_body, "Share this screen", purr_rd_host_enabled(), remote_display_cb);
+    cm_dim(s_body, "Only paired devices can look and touch, over an encrypted stream. Pair one under Nearby devices first. Administrators only.");
     if (!acting_admin()) {
         lv_obj_add_state(rd, LV_STATE_DISABLED);
     }
@@ -972,9 +983,29 @@ static void link_open_cb(lv_event_t *e)
     say("Open for pairing for one minute: start it from the other device.", 1);
 }
 
+#if CONFIG_PURR_PROFILE_FULL
+static void link_receive_cb(lv_event_t *e)
+{
+    (void)e;
+    purr_share_open(PURR_SHARE_OPEN_S);
+    say("Waiting two minutes for an app from a paired device. You are asked before it is installed.", 1);
+}
+
+static void link_send_cb(lv_event_t *e)
+{
+    (void)e;
+    show_page(PAGE_SEND);
+}
+#endif
+
 static void link_any_cb(lv_event_t *e)
 {
-    purr_link_option(PURR_LINK_OPT_AUTO_ANY_NET, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0);
+    lv_obj_t *sw = lv_event_get_target(e);
+    int on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    if (refused_remote_switch(e, sw, on)) {
+        return;
+    }
+    purr_link_option(PURR_LINK_OPT_AUTO_ANY_NET, on);
 }
 
 static void link_refresh_cb(lv_event_t *e)
@@ -1004,6 +1035,10 @@ static void link_section(void)
         lv_obj_add_state(sw, LV_STATE_DISABLED);
     }
     cm_button(s_body, "Pair a new device", link_open_cb, NULL);
+#if CONFIG_PURR_PROFILE_FULL
+    cm_button(s_body, "Receive an app", link_receive_cb, NULL);
+    cm_button(s_body, "Send an app", link_send_cb, NULL);
+#endif
     cm_button(s_body, "Refresh", link_refresh_cb, NULL);
 
     int n = purr_link_nearby(s_lk_near, LINK_ROWS);
@@ -1355,10 +1390,9 @@ static void app_load_done(job_t *j)
     }
     for (int i = 0; i < s_reg.count; i++) {
         const purr_app_entry_t *a = &s_reg.apps[i];
-        char sub[80];
-        snprintf(sub, sizeof(sub), "v%s  %u KB  %s%s", a->version, (unsigned)((a->size + 1023) / 1024),
-                 a->verified ? "signed" : unsigned_ok ? "UNSIGNED (developer mode)" : "NOT VERIFIED - will not run",
-                 is_running(a->name) ? "  running" : "");
+        char sub[80];                               /* "running" is what the Stop button says */
+        snprintf(sub, sizeof(sub), "v%s  %u KB  %s", a->version, (unsigned)((a->size + 1023) / 1024),
+                 a->verified ? "signed" : unsigned_ok ? "UNSIGNED" : "NOT VERIFIED");
         lv_obj_t *row = cm_row(s_app_list, a->name, sub, 0, NULL, NULL);
         lv_obj_set_height(row, 44);
         lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
@@ -1370,6 +1404,14 @@ static void app_load_done(job_t *j)
                                      (void *)(intptr_t)(i * 4 + (is_running(a->name) ? 1 : 0)));
             lv_obj_set_height(go, 26);
             lv_obj_align_to(go, rm, LV_ALIGN_OUT_LEFT_MID, -4, 0);
+        }
+        lv_obj_update_layout(row);                  /* the two lines stop before the buttons, not under them */
+        lv_obj_t *first = lv_obj_get_child(row, -1);
+        int32_t room = lv_obj_get_x(first) - 6;
+        for (int c = 0; c < 2; c++) {
+            lv_obj_t *l = lv_obj_get_child(row, c);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);    /* dots need one fixed line, or it wraps */
+            lv_obj_set_size(l, room - lv_obj_get_x(l), lv_font_get_line_height(lv_obj_get_style_text_font(l, 0)));
         }
     }
 }
@@ -1508,7 +1550,8 @@ static void perm_section(void)
                                                                "Manage devices and updates", "Install and update apps",
                                                                "Read and send messages", "Read and change contacts", "Use the LoRa radio",
                                                                "Play sound and show what is playing", "Find and talk to nearby devices", "Use the microphone",
-                                                               "Use the network", "Know where the device is"};
+                                                               "Use the network", "Know where the device is",
+                                                               "See and change the SD card"};
             lv_obj_t *sw = cm_switch(s_body, label[p], purr_catrt_perm_get(s_perm_apps[i], p) == PURR_PERM_ALWAYS || purr_catrt_perm_get(s_perm_apps[i], p) == PURR_PERM_SESSION,
                                      perm_cb);
             lv_obj_set_user_data(sw, (void *)(intptr_t)(i * PURR_PERM_COUNT + p));
@@ -1537,6 +1580,168 @@ static void page_apps(void)
     apps_load();
 }
 
+#if CONFIG_PURR_PROFILE_FULL
+/* ---------------------------------------------------------------- sending an app to a paired device (purr_share_tx.c) */
+
+static lv_obj_t *s_send_list, *s_send_to, *s_send_line, *s_send_stop;
+static purr_link_peer_t s_send_peer[LINK_ROWS];
+static int s_send_peers;
+static lv_timer_t *s_send_timer;
+
+static void send_tick(lv_timer_t *t)
+{
+    if (s_send_line == NULL) {                          /* the page is gone */
+        lv_timer_delete(t);
+        s_send_timer = NULL;
+        return;
+    }
+    char st[112];
+    int active = purr_share_send_state(st, sizeof(st));
+    if (strcmp(lv_label_get_text(s_send_line), st) != 0) {
+        lv_label_set_text(s_send_line, st);
+    }
+    if (active) {
+        lv_obj_remove_flag(s_send_stop, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_send_stop, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void send_stop_cb(lv_event_t *e)
+{
+    (void)e;
+    purr_share_send_cancel();
+}
+
+static void send_pick_cb(lv_event_t *e)
+{
+    (void)e;                                            /* read when Send is tapped */
+}
+
+/* j->a: the app, j->b: the device's name, j->c: its id, j->flag: the app's size */
+static int send_run(job_t *j)
+{
+    uint8_t *pkg = heap_caps_malloc((size_t)j->flag, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (pkg == NULL) {
+        snprintf(j->msg, sizeof(j->msg), "Out of memory.");
+        return -1;
+    }
+    char ver[PURR_VERSION_LEN] = "", why[96] = "";
+    uint32_t len = 0;
+    if (purr_apps_read_package(j->a, pkg, (uint32_t)j->flag, &len, ver, sizeof(ver), why, sizeof(why)) != 0) {
+        heap_caps_free(pkg);
+    } else if (purr_share_send((const uint8_t *)j->c, j->b, pkg, len, j->a, ver, why, sizeof(why)) == 0) {
+        return 0;
+    }
+    snprintf(j->msg, sizeof(j->msg), "%s was not sent: %s", j->a, why);
+    return -1;
+}
+
+static void send_done(job_t *j)
+{
+    if (j->rc != 0) {
+        say(j->msg, 0);
+    }
+}
+
+static void send_app_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    int to = s_send_to != NULL ? (int)lv_dropdown_get_selected(s_send_to) : 0;
+    char st[112];
+    if (i < 0 || i >= s_reg.count || to < 0 || to >= s_send_peers) {
+        return;
+    }
+    if (purr_share_send_state(st, sizeof(st))) {
+        say("One app is already on its way.", 0);
+        return;
+    }
+    job_t *j = job_new(send_run, send_done);
+    if (j == NULL) {
+        return;
+    }
+    snprintf(j->a, sizeof(j->a), "%s", s_reg.apps[i].name);
+    snprintf(j->b, sizeof(j->b), "%s", s_send_peer[to].name);
+    memcpy(j->c, s_send_peer[to].id, sizeof(s_send_peer[to].id));
+    j->flag = (int)s_reg.apps[i].size;
+    job_start(j);
+}
+
+static int send_list_run(job_t *j)
+{
+    (void)j;
+    memset(&s_reg, 0, sizeof(s_reg));
+    purr_apps_scan_signed(&s_reg);
+    return 0;
+}
+
+static void send_list_done(job_t *j)
+{
+    (void)j;
+    if (s_send_list == NULL) {
+        return;
+    }
+    lv_obj_clean(s_send_list);
+    int shown = 0;
+    for (int i = 0; i < s_reg.count; i++) {
+        const purr_app_entry_t *a = &s_reg.apps[i];
+        if (!a->verified) {                             /* the other device would refuse it */
+            continue;
+        }
+        char sub[48];
+        snprintf(sub, sizeof(sub), "v%s  %u KB", a->version, (unsigned)((a->size + 1023) / 1024));
+        lv_obj_t *row = cm_row(s_send_list, a->name, sub, 0, NULL, NULL);
+        lv_obj_set_height(row, 44);
+        lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
+        lv_obj_t *b = cm_button(row, "Send", send_app_cb, (void *)(intptr_t)i);
+        lv_obj_set_height(b, 26);
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
+        shown++;
+    }
+    if (shown == 0) {
+        cm_dim(s_send_list, "No signed apps installed for this account.");
+    }
+}
+
+static void page_send(void)
+{
+    s_send_peers = purr_link_present() ? purr_link_paired(s_send_peer, LINK_ROWS) : 0;
+    if (s_send_peers > LINK_ROWS) {
+        s_send_peers = LINK_ROWS;
+    }
+    if (s_send_peers <= 0) {
+        cm_dim(s_body, "Pair a device first, under Connectivity, Nearby devices.");
+        return;
+    }
+    static char names[LINK_ROWS * 28];
+    names[0] = '\0';
+    for (int i = 0; i < s_send_peers; i++) {
+        size_t n = strlen(names);
+        snprintf(names + n, sizeof(names) - n, "%s%s%s", i ? "\n" : "", s_send_peer[i].name, s_send_peer[i].online || s_send_peer[i].session ? "" : " (away)");
+    }
+    cm_title(s_body, "Send to");
+    s_send_to = cm_dropdown(s_body, names, 0, 200, send_pick_cb);
+    cm_dim(s_body, "On that device, open Connectivity and tap Receive an app. It checks the signature and asks before it installs.");
+    s_send_line = cm_dim(s_body, "");
+    s_send_stop = cm_button(s_body, "Cancel", send_stop_cb, NULL);
+    lv_obj_add_flag(s_send_stop, LV_OBJ_FLAG_HIDDEN);
+    make_status();
+    cm_title(s_body, "Installed apps");
+    s_send_list = lv_obj_create(s_body);
+    lv_obj_remove_style_all(s_send_list);
+    lv_obj_set_width(s_send_list, LV_PCT(100));
+    lv_obj_set_height(s_send_list, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_send_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_send_list, 2, 0);
+    cm_dim(s_send_list, "Checking signatures...");
+    job_start(job_new(send_list_run, send_list_done));
+    if (s_send_timer == NULL) {
+        s_send_timer = lv_timer_create(send_tick, 500, NULL);
+    }
+    send_tick(s_send_timer);
+}
+#endif
+
 /* ---------------------------------------------------------------- Accounts */
 
 static char s_sel_user[PURR_USER_NAME_LEN];
@@ -1556,6 +1761,21 @@ static int acct_run(job_t *j)
     }
     snprintf(j->msg, sizeof(j->msg), "%s", purr_login_account_error(r));
     return r == PURR_ACCT_OK ? 0 : -1;
+}
+
+/* Weakening security is done on the device itself, never from a connected screen: the switch goes back. */
+static int refused_remote_switch(lv_event_t *e, lv_obj_t *sw, int weakening)
+{
+    if (!weakening || !purr_rd_refused_remote(e)) {
+        return 0;
+    }
+    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) {
+        lv_obj_remove_state(sw, LV_STATE_CHECKED);
+    } else {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
+    say("Only on the device itself.", 0);
+    return 1;
 }
 
 static void acct_done(job_t *j)
@@ -1643,6 +1863,10 @@ static void acct_pw_cb(lv_event_t *e)
     (void)e;
     int mine = strcmp(s_sel_user, purr_login_current()->name) == 0;
     const char *n1 = lv_textarea_get_text(s_acct_new), *n2 = lv_textarea_get_text(s_acct_new2);
+    if (!mine && purr_rd_refused_remote(e)) {       /* no password of theirs is asked for: only at the device */
+        say("Only on the device itself.", 0);
+        return;
+    }
     if (n1[0] == '\0' || strcmp(n1, n2) != 0) {
         say("The new passwords are empty or do not match.", 0);
         return;
@@ -1653,7 +1877,11 @@ static void acct_pw_cb(lv_event_t *e)
 
 static void acct_admin_cb(lv_event_t *e)
 {
-    int on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    lv_obj_t *sw = lv_event_get_target(e);
+    int on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    if (refused_remote_switch(e, sw, 1)) {          /* who is an administrator is decided at the device */
+        return;
+    }
     acct_start(3, s_sel_user, "", on ? "1" : "0", "Changing the role...");
 }
 
@@ -1671,6 +1899,10 @@ static void acct_auto_cb(lv_event_t *e)
 
 static void acct_remove_cb(lv_event_t *e)
 {
+    if (purr_rd_refused_remote(e)) {
+        say("Only on the device itself.", 0);
+        return;
+    }
     if (confirm_tap(lv_event_get_target(e), "Tap again to remove it")) {
         acct_start(2, s_sel_user, "", "", "Removing...");
     }
@@ -1716,7 +1948,10 @@ static void page_acct_user(void)
 
 static void acct_create_cb(lv_event_t *e)
 {
-    (void)e;
+    if (purr_rd_refused_remote(e)) {
+        say("Only on the device itself.", 0);
+        return;
+    }
     const char *name = lv_textarea_get_text(s_acct_name);
     const char *p1 = lv_textarea_get_text(s_acct_new), *p2 = lv_textarea_get_text(s_acct_new2);
     if (!purr_user_name_valid(name)) {
@@ -2003,6 +2238,9 @@ static void sec_enforce_cb(lv_event_t *e)
 {
     lv_obj_t *sw = lv_event_get_target(e);
     int on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    if (refused_remote_switch(e, sw, !on)) {
+        return;
+    }
     sec_change(0, on, sw, on ? "Checking the boot slots first..." : "Saving...");
 }
 
@@ -2010,6 +2248,10 @@ static void sec_dev_cb(lv_event_t *e)
 {
     lv_obj_t *btn = lv_event_get_target(e);
     int turning_on = !s_secst.dev_now;
+    if (turning_on && purr_rd_refused_remote(e)) {
+        say("Only on the device itself.", 0);
+        return;
+    }
     if (!confirm_tap(btn, turning_on ? "Tap again: unsigned images will boot with a warning"
                                       : "Tap again to turn developer mode off")) {
         return;
@@ -2021,6 +2263,9 @@ static void sec_unsigned_cb(lv_event_t *e)
 {
     lv_obj_t *sw = lv_event_get_target(e);
     int on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    if (refused_remote_switch(e, sw, on)) {
+        return;
+    }
     sec_change(2, on, sw, "Saving...");
 }
 
@@ -2694,12 +2939,16 @@ static const char *page_title(page_t p)
     case PAGE_DEVELOPER: return "Developer options";
     case PAGE_ABOUT:     return "About";
     case PAGE_PURR:      return "PURR tweaks";
+    case PAGE_SEND:      return "Send an app";
     default:             return "Settings";
     }
 }
 
 static page_t page_parent(page_t p)
 {
+    if (p == PAGE_SEND) {
+        return purr_theme_holo() ? PAGE_CONNECT : PAGE_NETWORK;
+    }
     if (p == PAGE_LICENCES || (p == PAGE_DEVELOPER && s_dev_from_about)) {
         return PAGE_ABOUT;
     }
@@ -2725,6 +2974,9 @@ static void show_page(page_t page)
     s_status = NULL;
     s_net_state = s_net_list = s_net_form = s_net_ssid = s_net_pass = NULL;
     s_app_list = s_app_src = NULL;
+#if CONFIG_PURR_PROFILE_FULL
+    s_send_list = s_send_to = s_send_line = s_send_stop = NULL;
+#endif
     s_kbl_btn = NULL;
     s_storage_line = NULL;
     if (page != PAGE_DEVELOPER) {
@@ -2769,6 +3021,9 @@ static void show_page(page_t page)
     case PAGE_UPDATES:   page_updates(); break;
     case PAGE_CONNECT:   page_connect(); break;
     case PAGE_LICENCES:  page_licences(); break;
+#if CONFIG_PURR_PROFILE_FULL
+    case PAGE_SEND:      page_send(); break;
+#endif
     case PAGE_GROUP_DISPLAY:
     case PAGE_GROUP_APPS: page_group(page); break;
     default:             page_main(); break;

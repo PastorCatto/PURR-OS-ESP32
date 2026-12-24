@@ -381,11 +381,17 @@ static void ticker_show(const char *text, int bad)
             lv_obj_add_flag(s_nicon[i], LV_OBJ_FLAG_HIDDEN);        /* the text covers the notification icons while it is up */
         }
     }
+    if (s_dev != NULL) {
+        lv_obj_set_style_opa(s_dev, LV_OPA_TRANSP, 0);               /* and the developer badge, for those few seconds: it would draw through the words */
+    }
 }
 
 static void ticker_hide(void)
 {
     lv_obj_add_flag(s_ticker, LV_OBJ_FLAG_HIDDEN);
+    if (s_dev != NULL) {
+        lv_obj_set_style_opa(s_dev, LV_OPA_COVER, 0);
+    }
     hl_status_notes(hl_shade_count());
 }
 

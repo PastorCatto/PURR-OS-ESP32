@@ -68,6 +68,11 @@ void purr_login_kitten(void);
 purr_login_result_t purr_login_elevate(const char *name, const char *password, uint32_t *wait_s);
 int purr_login_elevated(void);         /* the session was elevated since it started */
 
+/* Sign-ins from other devices (the network shell and the link's): one count for both. After a wrong password the next try must wait 1, 2, 4 ... 60 s, however often the
+ * other device reconnects. It is not the accounts' own count: a paired device guessing does not make the person at the screen wait. */
+uint32_t purr_login_remote_wait(void);                  /* seconds still to wait; 0: may try */
+void purr_login_remote_result(int ok);                  /* only for a password that was really checked */
+
 /* Account changes without a prompt, for a UI (Settings) and anything else that cannot sit in a text
  * prompt. The rules are the shell commands' rules, enforced here and not left to the caller: only an
  * administrator (or an admin who has su'd) adds or removes accounts, changes anyone else's password or

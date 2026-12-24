@@ -18,7 +18,7 @@ DECL_VERSION = 1
 DECL_SIZE = 16
 # The permission names, in the kernel's order (purr_perm.c's table): bit i of the declaration is permission i. tests/test_appmeta.py keeps the two in step.
 PERMISSIONS = ("keep-awake", "wake-alarm", "shared-storage", "system-files", "manage-devices", "install-apps", "messaging", "contacts", "radio", "audio", "link",
-               "mic", "network", "location")
+               "mic", "network", "location", "sd-card")
 MAGIC = 0x54454D50                     # "PMET"
 VERSION = 1
 SIZE = 64

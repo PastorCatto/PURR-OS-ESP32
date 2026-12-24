@@ -620,13 +620,13 @@ int mini_ui_vgpu(const char *host)
     static const char *name[3] = {"Mirror", "Extend", "Secondary GPU"};
     char sub0[48];
     snprintf(sub0, sizeof(sub0), "the screen of %.20s, here", host != NULL ? host : "a host");
-    const char *sub[3] = {sub0, "a second display of the host (coming soon)", "this Mini draws, the host computes (coming soon)"};
+    const char *sub[3] = {sub0, "a second screen: clock and notifications", "this Mini draws, the host computes (coming soon)"};
     mini_fill(0, 0, MINI_W, MINI_H, MINI_WHITE);
     bar("VirtualGPU");
     for (int i = 0; i < 3; i++) {
         int y = BAR_H + i * 40;
         mini_fill(0, y + 39, MINI_W, 1, MINI_HAIR);
-        mini_draw_text_in(12, y + 4, MINI_W - 40, 0, &mini_font_row, name[i], i == 0 ? MINI_INK : MINI_DIM, MINI_WHITE);
+        mini_draw_text_in(12, y + 4, MINI_W - 40, 0, &mini_font_row, name[i], i < 2 ? MINI_INK : MINI_DIM, MINI_WHITE);
         mini_draw_text_in(12, y + 22, MINI_W - 40, 0, &mini_font_small, sub[i], MINI_DIM, MINI_WHITE);
         mini_draw_text_in(MINI_W - 24, y + 10, 16, 0, &mini_font_row, ">", MINI_DIM, MINI_WHITE);
     }

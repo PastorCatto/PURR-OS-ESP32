@@ -21,6 +21,7 @@ extern "C" {
 void purr_epd_set_mode(int mode);             /* takes effect at the next picture, with a full refresh to a clean reference */
 int purr_epd_mode(void);                      /* the mode in use now (STANDARD while a start was forced or after a driver error) */
 int purr_epd_forced_standard(void);           /* 1 if the boot key forced STANDARD this start, 2 if the driver gave up on its own after errors, else 0 */
+int purr_epd_dead(void);                      /* 1 once the panel has failed so often that nothing more is sent to it: what is on the glass can no longer be trusted */
 /* Draws shade v as 3 - v from now on (the console's white on black becomes black on white); 1 for the console, 0 for a UI drawn black on white. */
 void purr_epd_set_invert(int on);
 /* Asks for a clean full refresh of the screen (removes any ghosting); the next picture goes out as one. */

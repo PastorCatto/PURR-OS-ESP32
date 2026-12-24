@@ -33,6 +33,9 @@ typedef enum {
     PURR_AUDIT_APP_STOP             /* arg = a PURR_AUDIT_STOP_* reason */
 } purr_audit_kind_t;
 
+/* The catcalls an app's calls are counted under: the high half of a CATCALL event's arg. The low half is the operation. */
+#define PURR_AUDIT_CAT_FILES 1          /* operation 1 = read, 2 = write */
+
 #define PURR_AUDIT_STOP_NORMAL 0
 #define PURR_AUDIT_STOP_CRASH  1
 #define PURR_AUDIT_STOP_KILLED 2        /* ended by the system (memory, the Task Manager) */
@@ -42,14 +45,20 @@ typedef enum {
 #define PURR_AUDIT_F_SCREEN_OFF 0x02
 #define PURR_AUDIT_F_HARDENED   0x04    /* a DEV_LOCKED device */
 
+/* A permission decision or a catcall that repeats within this long is kept as one entry with a count, so that an app asking hundreds of times a second
+ * cannot push the microphone and grant records out of the log. */
+#define PURR_AUDIT_REPEAT_MS 10000
+
 typedef struct {
-    uint32_t ms;                        /* a monotonic time in milliseconds */
+    uint32_t ms;                        /* a monotonic time in milliseconds: when the entry began */
     uint8_t kind;
     uint8_t perm;                       /* a PURR_PERM_* number, for PERM, GRANT and MIC */
     int8_t result;
     uint8_t flags;
     int32_t arg;
     char app[PURR_AUDIT_APP_LEN];
+    uint16_t count;                     /* how many identical events the entry stands for (0 is read as 1) */
+    uint32_t last_ms;                   /* when the latest of them happened */
 } purr_audit_event_t;
 
 /* The installed auditor. */
@@ -82,7 +91,8 @@ void purr_audit_ring_init(purr_audit_ring_t *r, purr_audit_event_t *buf, int cap
 void purr_audit_ring_push(purr_audit_ring_t *r, const purr_audit_event_t *e);
 int purr_audit_ring_get(const purr_audit_ring_t *r, int i, purr_audit_event_t *out);          /* 0 = the oldest kept event; 0 or -1 */
 int purr_audit_ring_clear(purr_audit_ring_t *r);                                              /* -1 when sealed */
-void purr_audit_ring_event(void *ctx, const purr_audit_event_t *e);                           /* an event callback for purr_audit_ops_t: ctx is the ring */
+/* An event callback for purr_audit_ops_t (ctx is the ring): a repeated permission decision or catcall is added to its entry, anything else is pushed. */
+void purr_audit_ring_event(void *ctx, const purr_audit_event_t *e);
 
 typedef enum {
     PURR_AUDIT_R_MIC_BACKGROUND = 1,    /* the microphone opened while the app was not in front, or the screen was off */

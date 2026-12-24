@@ -44,6 +44,7 @@ app's own storage folder, `system` (read-only battery, time, memory), audio outp
 | `wifi` | Scanning and connecting |
 | `bluetooth` | Bluetooth |
 | `radio` | LoRa and similar radios. A messaging service asks for the radio lease with it (`../Messaging/SPEC.md`). |
+| `link` | Nearby devices over the proximity link: finding them, starting a pairing (the six-digit question stays the system's), forgetting one, opening a session and exchanging messages on channels 1 to 7. Never the control channel (Wi-Fi handover), which is the system's. A device reached over the network also needs `network`. |
 | `messaging` | Reading and sending messages through the shared message layer, and listing the messaging services (`../Messaging/SPEC.md`). Added 2026-11-05, draft. |
 | `contacts` | Reading and changing the address book (`../Messaging/SPEC.md`). Added 2026-11-05, draft. |
 | `gps` | Location, as parsed fixes |

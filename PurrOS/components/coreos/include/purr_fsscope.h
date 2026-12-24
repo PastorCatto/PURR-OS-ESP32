@@ -16,6 +16,9 @@ extern "C" {
 #define PURR_FSSCOPE_HOME   1       /* the signed-in user's own folder: needs "shared-storage" */
 #define PURR_FSSCOPE_SYSTEM 2       /* everything else: needs "system-files", which only an administrator can give, and is read-only */
 
+#define PURR_FSSCOPE_CARD   3       /* the SD card (/sd): needs "sd-card", which only an administrator can give; read and write. An app's own folder there
+                                     * needs nothing (purr_fsscope_app_sd) */
+
 #define PURR_FSSCOPE_PATH_MAX 127
 
 /* A clean absolute path: begins with "/", no empty, "." or ".." part, no backslash or control character, no trailing slash (except "/" itself), at most

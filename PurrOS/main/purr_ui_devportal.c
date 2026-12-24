@@ -26,6 +26,7 @@
 #include "purr_appmgr.h"
 #include "purr_catrt.h"
 #include "purr_lvgl.h"
+#include "purr_rd_host.h"
 #include "purr_repo_dev.h"
 #include "purr_ui_service.h"
 #include "purr_ui_core.h"
@@ -523,7 +524,10 @@ static int connect_run(job_t *j)
 
 static void trust_yes_cb(lv_event_t *e)
 {
-    (void)e;
+    if (purr_rd_refused_remote(e)) {                /* a trusted server's apps run here: that is decided at the device */
+        say("Only on the device itself.", 0);
+        return;
+    }
     use_server(&s_pending);
 }
 

@@ -12,6 +12,7 @@
 #include "purr_driver.h"
 #include "purr_driver_class.h"
 #include "purr_sd.h"
+#include "services/accounts.h"
 #include "esp_timer.h"
 
 static int no_driver(purr_cli_t *cli, const char *what, const char *compat)
@@ -289,6 +290,22 @@ int purr_sd_cmd(purr_cli_t *cli, int argc, char **argv)
     if (strcmp(sub, "unmount") == 0 || strcmp(sub, "eject") == 0) {
         purr_sd_unmount();
         purr_cli_printf(cli, "unmounted; it is safe to take the card out\n");
+        return 0;
+    }
+    if (strcmp(sub, "format") == 0) {
+        if (!require_admin(cli)) {
+            return 1;
+        }
+        if (argc < 3 || strcmp(argv[2], "erase") != 0) {
+            purr_cli_puts(cli, "sd format erases everything on the card. To do it: sd format erase\n");
+            return 1;
+        }
+        purr_cli_puts(cli, "formatting the card; this takes a while\n");
+        if (purr_sd_format(why, sizeof(why)) != 0) {
+            purr_cli_printf(cli, "sd: %s\n", why);
+            return 1;
+        }
+        purr_cli_puts(cli, "formatted and mounted at /sd\n");
         return 0;
     }
     if (strcmp(sub, "ls") == 0) {

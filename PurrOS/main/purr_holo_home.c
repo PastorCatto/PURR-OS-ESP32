@@ -39,6 +39,7 @@
 #include "commands.h"
 #include "login.h"
 #include "purr_holo_priv.h"
+#include "purr_store.h"
 #include "purr_appmgr.h"
 #include "purr_catrt.h"
 #include "purr_fs.h"
@@ -96,6 +97,21 @@ static int rows(void) { int r = (pages_h() - purr_ui_dp(10)) / cell_h(); return 
 /* ---------------------------------------------------------------- the app list */
 
 /* The shell's Settings, then the installed apps that verify (an unsigned app is never listed, so it can never be started from here either). */
+/* A just-installed app whose approval could not be checked yet stays hidden, and purr_store asks to be asked again: the list is read
+ * again a little later, a few times, and an open drawer is redrawn (the TP and WH home screens do the same). */
+static void drawer_open(void);
+static int s_vouch_tries;
+
+static void vouch_retry_cb(lv_timer_t *t)
+{
+    (void)t;                                                            /* one shot: LVGL deletes it */
+    int drawer = s_drawer != NULL;
+    hl_home_reload();
+    if (drawer) {
+        drawer_open();
+    }
+}
+
 static void load_apps(void)
 {
     static EXT_RAM_BSS_ATTR purr_app_registry_t reg;                     /* ~1.6 KB: not for the UI task's stack */
@@ -109,10 +125,19 @@ static void load_apps(void)
     if (purr_login_current()->name[0] != '\0') {
         purr_apps_scan_current_user(&reg);
     }
+    if (purr_store_vouch_retry_pending()) {
+        if (s_vouch_tries++ < 6) {
+            lv_timer_t *rt = lv_timer_create(vouch_retry_cb, 3000, NULL);
+            lv_timer_set_repeat_count(rt, 1);
+        }
+    } else {
+        s_vouch_tries = 0;
+    }
     for (int i = 0; i < reg.count && s_napps < MAX_APPS; i++) {
         const purr_app_entry_t *a = &reg.apps[i];
-        if (!a->chip_ok || !(a->verified || purr_security_unsigned_apps_allowed()) || strcmp(a->name, "Settings") == 0) {
-            continue;
+        if (!a->chip_ok || !(a->verified || purr_security_unsigned_apps_allowed()) || strcmp(a->name, "Settings") == 0 ||
+            strcmp(a->name, "storesvc") == 0) {
+            continue;                                   /* storesvc is the Store's background companion, not something to open */
         }
         d = &s_apps[s_napps++];
         memset(d, 0, sizeof(*d));

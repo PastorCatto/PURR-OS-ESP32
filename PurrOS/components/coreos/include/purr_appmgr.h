@@ -133,6 +133,9 @@ purr_app_result_t purr_appmgr_add_ex(const purr_appmgr_fs_t *fs, const char *roo
  * incomplete, the same as a cut install). */
 int purr_appmgr_remove(const purr_appmgr_fs_t *fs, const char *root, const char *name);
 
+/* An installed app's package file, as it was installed (for handing to a paired device). 0 and *len, or -1: no such app, or it does not fit. Nothing is verified here. */
+int purr_appmgr_read(const purr_appmgr_fs_t *fs, const char *root, const char *name, uint8_t *buf, uint32_t cap, uint32_t *len);
+
 /* An update keeps the version it replaced as "<name>.prev" (one only). Rollback swaps the two: the kept version becomes the app and the version that was current is kept in its
  * place, so a rollback can be undone the same way. The kept package is verified again by the rules of an install (a key revoked since refuses it). `scratch` is read into to verify.
  * PURR_APP_IO_ERROR when nothing is kept. Who may ask (an administrator) and the user's confirmation are the caller's. */
@@ -140,6 +143,11 @@ purr_app_result_t purr_appmgr_rollback(const purr_appmgr_fs_t *fs, const char *r
                                        uint8_t *scratch, uint32_t scratch_cap);
 
 const purr_app_entry_t *purr_appmgr_find(const purr_app_registry_t *reg, const char *name);
+
+/* Everything purr_appmgr_add checks, with nothing written: what would be installed, and whether it may be. `out` is filled whenever the package header could be read,
+ * also on a refusal. Unsigned is refused unless cfg->secure_mode is off. */
+purr_app_result_t purr_appmgr_inspect(const purr_appmgr_env_t *env, const purr_cfg_t *cfg, const purr_app_registry_t *reg, const uint8_t *data, uint32_t len,
+                                      purr_app_entry_t *out);
 
 #ifdef __cplusplus
 }

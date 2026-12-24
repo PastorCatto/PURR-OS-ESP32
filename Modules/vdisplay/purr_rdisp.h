@@ -62,6 +62,17 @@ extern "C" {
 #define PURR_RD_IN_KEY_DOWN   3
 #define PURR_RD_IN_KEY_UP     4
 
+/* A key (kinds 3 and 4) travels in x: printable ASCII and backspace 8, tab 9, enter 13, escape 27, delete 127 as themselves, and these for the keys ASCII has no number for. */
+#define PURR_RD_KEY_UP    0x101
+#define PURR_RD_KEY_DOWN  0x102
+#define PURR_RD_KEY_LEFT  0x103
+#define PURR_RD_KEY_RIGHT 0x104
+#define PURR_RD_KEY_HOME  0x105
+
+/* Display modes: the byte a client may add after its HELLO (none means mirror), answered in WELCOME.reserved by a host that knows it (an older host answers 0). */
+#define PURR_RD_MODE_MIRROR 0           /* the device's own screen */
+#define PURR_RD_MODE_EXTEND 1           /* a second screen of the client's size, drawn by the device for this client alone */
+
 /* ---------------------------------------------------------------- messages */
 
 typedef struct {

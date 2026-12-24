@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "esp_attr.h"
+#include "purr_link.h"
 #include "purr_io.h"
 #include "purr_brand.h"
 #include "esp_cache.h"
@@ -805,6 +806,90 @@ int purr_apps_install(const char *file_or_url, char *msg, size_t cap)
     }
     snprintf(msg, cap, "installed");
     return 0;
+}
+
+/* ---------------------------------------------------------------- an app shared by a paired device (purr_share_rx.c) */
+
+/* Always the strict rules, whatever this device's settings allow: an unsigned package is never taken from another device (developer mode's "unsigned apps" does not apply). */
+static void shared_env(purr_appmgr_env_t *env, purr_cfg_t *cfg, purr_app_registry_t *reg, char *root, size_t root_cap)
+{
+    user_apps_root(root, root_cap, purr_login_current()->name);
+    *env = apps_env(cfg);
+    if (cfg->secure_mode == PURR_SECURE_OFF) {
+        cfg->secure_mode = PURR_SECURE_WARN;
+    }
+    apps_scan(root, env, reg);
+}
+
+int purr_apps_check_shared(const uint8_t *data, uint32_t len, purr_app_entry_t *out, char *why, size_t cap)
+{
+    memset(out, 0, sizeof(*out));
+    if (!purr_fs_mounted(&s_fs) || purr_login_current()->name[0] == '\0') {
+        snprintf(why, cap, "no user is signed in");
+        return -1;
+    }
+    SCRATCH_GUARD(s_install_lock);
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;
+    purr_appmgr_env_t env;
+    purr_cfg_t cfg;
+    char root[64];
+    shared_env(&env, &cfg, &reg, root, sizeof(root));
+    purr_app_result_t r = purr_appmgr_inspect(&env, &cfg, &reg, data, len, out);
+    if (r != PURR_APP_OK) {
+        snprintf(why, cap, "%s", r == PURR_APP_BAD_VERIFY ? "not signed by a key this device trusts" : purr_app_result_name(r));
+        return -1;
+    }
+    return 0;
+}
+
+int purr_apps_install_shared(const uint8_t *data, uint32_t len, char *why, size_t cap)
+{
+    if (!purr_fs_mounted(&s_fs) || purr_login_current()->name[0] == '\0') {
+        snprintf(why, cap, "no user is signed in");
+        return -1;
+    }
+    ensure_user_home(purr_login_current()->name);
+    SCRATCH_GUARD(s_install_lock);
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;
+    purr_appmgr_env_t env;
+    purr_cfg_t cfg;
+    char root[64];
+    shared_env(&env, &cfg, &reg, root, sizeof(root));
+    purr_app_result_t r = purr_appmgr_add(&s_appmgr_fs, root, &env, &cfg, &reg, data, len);
+    if (r != PURR_APP_OK) {
+        snprintf(why, cap, "%s", purr_app_result_name(r));
+        return -1;
+    }
+    return 0;
+}
+
+/* The signed-in user's installed app as it was installed, for handing to a paired device (purr_share_tx.c). Only one this device verifies: the other one checks it again. */
+int purr_apps_read_package(const char *name, uint8_t *buf, uint32_t cap, uint32_t *len, char *version, size_t vcap, char *why, size_t wcap)
+{
+    if (!purr_fs_mounted(&s_fs) || purr_login_current()->name[0] == '\0') {
+        snprintf(why, wcap, "no user is signed in");
+        return -1;
+    }
+    SCRATCH_GUARD(s_install_lock);
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;
+    purr_appmgr_env_t env;
+    purr_cfg_t cfg;
+    char root[64];
+    user_apps_root(root, sizeof(root), purr_login_current()->name);
+    env = apps_env(&cfg);
+    apps_scan(root, &env, &reg);
+    const purr_app_entry_t *e = purr_appmgr_find(&reg, name);
+    if (e == NULL) {
+        snprintf(why, wcap, "it is not installed");
+    } else if (!e->verified) {
+        snprintf(why, wcap, "it is not signed by a trusted key, so the other device would refuse it");
+    } else if (purr_appmgr_read(&s_appmgr_fs, root, e->name, buf, cap, len) != 0) {
+        snprintf(why, wcap, e->size > cap ? "it is too big to send (512 KB at most)" : "it could not be read");
+    } else {
+        snprintf(version, vcap, "%s", e->version);
+        return 0;
+    }
+    return -1;
 }
 
 /* ---------------------------------------------------------------- the developer folder */
@@ -2804,10 +2889,46 @@ static int cmd_node_wifi(purr_cli_t *cli, int argc, char **argv)
 }
 #endif
 
+#if !CONFIG_PURR_BOARD_COLOR_LCD && CONFIG_PURR_PROFILE_FULL
+/* pair [seconds | off]: opens the time a new device may ask to pair with a board that has no Settings screen (the screen boards have "Pair a new device"). Not an admin
+ * command, as there: it grants nothing by itself, the question still has to be answered on this board's button once the digits match. */
+static int cmd_pair(purr_cli_t *cli, int argc, char **argv)
+{
+    int seconds = -1000;                                        /* no argument: only say whether it is open */
+    if (argc > 1) {
+        seconds = strcmp(argv[1], "off") == 0 ? 0 : atoi(argv[1]);
+        if (argc > 2 || (seconds <= 0 && strcmp(argv[1], "off") != 0)) {
+            purr_cli_puts(cli, "usage: pair [seconds (up to 300) | off]\n");
+            return 1;
+        }
+    }
+    int left = purr_link_option(PURR_LINK_OPT_PAIR_WINDOW, seconds);
+    if (left >= 0 && seconds != -1000) {
+        left = purr_link_option(PURR_LINK_OPT_PAIR_WINDOW, -1000);
+    }
+    if (left < 0) {
+        purr_cli_puts(cli, "pairing is not running on this device\n");
+        return 1;
+    }
+    if (left > 0) {
+        char name[17] = "";
+        uint8_t id[8];
+        (void)purr_link_self(id, name);
+        purr_cli_printf(cli, "a new device may ask for %d s. On it, pair with %s; then answer the question on this board's button.\n", left, name);
+    } else {
+        purr_cli_puts(cli, "closed: only devices close by may ask\n");
+    }
+    return 0;
+}
+#endif
+
 static const purr_cmd_t s_cmds[] = {
 #if !CONFIG_PURR_BOARD_COLOR_LCD
     {"node", "this node: name, uptime, memory, setup, meshtastic", cmd_node},
     {"wifi", "wifi status | scan | list | join <ssid> [password] | forget <ssid>", cmd_node_wifi},
+#if CONFIG_PURR_PROFILE_FULL
+    {"pair", "pair [seconds|off]: let a new device ask to pair", cmd_pair},
+#endif
 #endif
     {"help",    "list the commands",             purr_cli_cmd_help},
 #if CONFIG_PURR_DEV_COMMANDS
@@ -2833,7 +2954,7 @@ static const purr_cmd_t s_cmds[] = {
 #if CONFIG_PURR_PROFILE_FULL
     {"hwscan", "hwscan [power <gpio>]: look for attached hardware (I2C), reading only", purr_hwscan_cmd},
     {"store", "store [repos | list | add <url> | confirm | refresh | check | install <name> <repo-id> | remove <name> <repo-id> | bootstrap]: repositories and the Store", purr_store_cmd},
-    {"sd", "sd [status | mount | unmount | ls [path] | test]: the SD card at /sd", purr_sd_cmd},
+    {"sd", "sd [status | mount | unmount | ls [path] | test | format erase]: the SD card at /sd", purr_sd_cmd},
     {"gps", "gps [fix | watch | power on|off | rate <hz>]: the GPS receiver", purr_gps_cmd},
     {"radio", "radio config <MHz> [...] | tx <text> | rx [seconds] | sleep | status: the LoRa radio", purr_radio_cmd},
     {"battery", "the battery gauge: the raw reading and what the OS makes of it", purr_battery_cmd},
@@ -2924,6 +3045,20 @@ static void core_table_apps_scan(purr_app_registry_t *out_reg)
 void purr_apps_scan_current_user(purr_app_registry_t *out_reg)
 {
     core_table_apps_scan(out_reg);
+}
+
+/* Only what carries a trusted signature of its own: what can be handed to another device. A repository's vouching stays on this one. */
+void purr_apps_scan_signed(purr_app_registry_t *out_reg)
+{
+    if (!purr_fs_mounted(&s_fs)) {
+        memset(out_reg, 0, sizeof(*out_reg));
+        return;
+    }
+    char root[64];
+    user_apps_root(root, sizeof(root), purr_login_current()->name);
+    purr_cfg_t cfg;
+    purr_appmgr_env_t env = apps_env(&cfg);
+    apps_scan(root, &env, out_reg);
 }
 
 /* Words a person reads, not an ESP-IDF error name -- moved here from the old inline
@@ -4541,8 +4676,8 @@ static void load_drivers_from(purr_cli_t *cli, const char *dir)
         if (main_dir && s_drv_mode != 0 && core_driver_file(l.names[i]) != (s_drv_mode == 1)) {
             continue;                                   /* the other phase's */
         }
-        if (main_dir && purr_vm_info()->present && (strcmp(l.names[i], "proximity.cat") == 0 || strcmp(l.names[i], "lora-sx126x.cat") == 0)) {
-            continue;                                   /* a virtual device has no ESP-NOW and no LoRa radio, and the emulator does not model the big-number unit the link's key exchange uses: not loaded there */
+        if (main_dir && purr_vm_info()->present && strcmp(l.names[i], "lora-sx126x.cat") == 0) {
+            continue;                                   /* a virtual device has no LoRa radio (the proximity link does run there, over its wired network: a VM is a peer) */
         }
 #if !CONFIG_PURR_BOARD_COLOR_LCD
         if (main_dir && s_boot_display_done && strcmp(l.names[i], "ssd1306.cat") == 0) {

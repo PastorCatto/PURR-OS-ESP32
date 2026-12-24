@@ -10,6 +10,7 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
@@ -19,7 +20,11 @@
 #include "purr_display.h"
 #include "purr_kernel.h"
 #include "purr_link.h"
+#include "purr_lvgl.h"
+#include "purr_shell.h"
 #include "purr_net.h"
+#include "purr_power_plat.h"
+#include "purr_rd_extend.h"
 #include "purr_rdisp.h"
 #include "purr_rdterm.h"
 #include "purr_rdview.h"
@@ -44,13 +49,44 @@ static volatile int s_active;            /* a client is connected: the flush hoo
 static uint16_t *s_fb;                   /* the shadow of the screen (PSRAM), s_w * s_h */
 static int s_w, s_h;
 static purr_rd_damage_t s_dmg;
-static volatile int s_need_full;         /* a rectangle could not be copied in time: the next frame is the whole screen */
+static volatile int s_need_full;         /* a rectangle could not be copied in time: the screen is drawn again */
+static volatile int s_extend;            /* this session shows a second screen (purr_rd_extend.c), not the device's own */
+static QueueHandle_t s_keys;             /* typed on a remote screen, waiting for the keypad to take them */
+#define EXT_MIN_W 160
+#define EXT_MIN_H 120
+#define EXT_MAX_W 800
+#define EXT_MAX_H 480
 
 static struct {
     volatile uint8_t down;
+    volatile uint8_t presses;           /* counts presses: one whose release arrived before the screen looked (a quick tap, or a network that delivered them together) still counts */
     volatile uint16_t x, y;
 } s_touch;
 static lv_indev_t *s_indev;
+
+/* Who is connected, for what the screen says: watching this screen or using its command line is never silent. */
+static char s_viewer[20], s_told[20];
+static uint32_t s_left_ms;
+
+static void viewer_name(const uint8_t id[8])
+{
+    static purr_link_peer_t pr[8];                             /* only the host's task comes here */
+    int n = id != NULL ? purr_link_paired(pr, 8) : 0;
+    snprintf(s_viewer, sizeof(s_viewer), "%s", id != NULL ? "A paired device" : "A display");
+    for (int i = 0; i < n && i < 8; i++) {
+        if (memcmp(pr[i].id, id, 8) == 0 && pr[i].name[0] != '\0') {
+            snprintf(s_viewer, sizeof(s_viewer), "%s", pr[i].name);
+        }
+    }
+}
+
+static void tell(const char *title, const char *what)
+{
+    char t[72];
+    snprintf(t, sizeof(t), "%s %s", s_viewer, what);
+    purr_shell_notify(title, t);
+}
+
 
 /* ---------------------------------------------------------------- the settings key */
 
@@ -85,13 +121,15 @@ static int rd_set(const char *v, char *e, size_t c)
     return -1;
 }
 
-static const purr_setting_t s_setting = {"remote.display", "serve this screen to a PURR OS Mini on the network (a paired device gets an encrypted stream; with none paired, the plain one)", "on|off", 1, rd_get, rd_set};
+static const purr_setting_t s_setting = {"remote.display", "serve this screen to paired devices on the network (PURR OS Mini, purrlink), over an encrypted stream", "on|off", 1, rd_get, rd_set};
 
 /* The remote shell for a paired Mini (RemoteDisplay/SPEC.md section 4a): off until an administrator turns it on, and never in a virtual machine's default. */
 static int shell_enabled(void)
 {
     return purr_settings_kv_int("remote.shell", 0);
 }
+
+int purr_rd_shell_enabled(void) { return shell_enabled(); }
 
 static int sh_get(char *o, size_t c)
 {
@@ -111,11 +149,12 @@ static int sh_set(const char *v, char *e, size_t c)
     return -1;
 }
 
-static const purr_setting_t s_shell_setting = {"remote.shell", "let a paired PURR OS Mini open a shell on this device (it signs in with the password of the account that is signed in here; never while the screen is locked)", "on|off", 1, sh_get, sh_set};
+static const purr_setting_t s_shell_setting = {"remote.shell", "let a paired device open a shell on this device, over the network or the proximity link (it signs in with the password of the account that is signed in here; never while the screen is locked)", "on|off", 1, sh_get, sh_set};
 
 /* ---------------------------------------------------------------- the flush hook */
 
-void purr_rd_host_flush(int x, int y, int w, int h, const uint16_t *px)
+/* One drawn rectangle into the shadow of whichever screen this session shows. */
+static void push_rect(int x, int y, int w, int h, const uint16_t *px)
 {
     if (!s_active || s_mu == NULL) {
         return;
@@ -133,18 +172,83 @@ void purr_rd_host_flush(int x, int y, int w, int h, const uint16_t *px)
     xSemaphoreGive(s_mu);
 }
 
+void purr_rd_host_flush(int x, int y, int w, int h, const uint16_t *px)
+{
+    if (!s_extend) {
+        push_rect(x, y, w, h, px);
+    }
+}
+
+/* ---------------------------------------------------------------- the client's keys */
+
+static void key_in(uint16_t k)
+{
+    if (s_keys == NULL || w10m_is_locked()) {                    /* a locked screen is display only */
+        return;
+    }
+    if (!((k >= 32 && k <= 127) || k == 8 || k == 9 || k == 13 || k == 27 || (k >= PURR_RD_KEY_UP && k <= PURR_RD_KEY_HOME))) {
+        return;
+    }
+    (void)xQueueSend(s_keys, &k, 0);                             /* typed faster than it is read: dropped, never blocked on */
+}
+
+int purr_rd_host_key(char *c, uint32_t *lv_key)
+{
+    uint16_t k;
+    if (s_keys == NULL || xQueueReceive(s_keys, &k, 0) != pdTRUE || w10m_is_locked()) {
+        return 0;
+    }
+    switch (k) {
+    case PURR_RD_KEY_UP:    *lv_key = LV_KEY_UP; break;
+    case PURR_RD_KEY_DOWN:  *lv_key = LV_KEY_DOWN; break;
+    case PURR_RD_KEY_LEFT:  *lv_key = LV_KEY_LEFT; break;
+    case PURR_RD_KEY_RIGHT: *lv_key = LV_KEY_RIGHT; break;
+    case PURR_RD_KEY_HOME:  *lv_key = LV_KEY_HOME; break;
+    default:                *c = (char)k; break;
+    }
+    return 1;
+}
+
 /* ---------------------------------------------------------------- the client's touch */
 
 static void remote_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
-    if (s_active && s_touch.down && !w10m_is_locked()) {         /* a locked screen is display only (RemoteDisplay/SPEC.md section 4) */
+    static uint8_t seen;
+    uint8_t presses = s_touch.presses;
+    int pressed = s_touch.down || presses != seen;
+    seen = presses;
+    if (s_active && !s_extend && pressed && !w10m_is_locked()) {      /* a locked screen is display only (RemoteDisplay/SPEC.md section 4) */
         data->point.x = s_touch.x;
         data->point.y = s_touch.y;
         data->state = LV_INDEV_STATE_PRESSED;
+        purr_rd_note_press(1);
     } else {
         data->state = LV_INDEV_STATE_RELEASED;
     }
+}
+
+static volatile uint8_t s_press_remote;
+
+void purr_rd_note_press(int remote)
+{
+    s_press_remote = (uint8_t)(remote != 0);
+}
+
+int purr_rd_latest_press_was_remote(void)
+{
+    return s_press_remote;
+}
+
+int purr_rd_refused_remote(lv_event_t *e)
+{
+    /* A click carries the input that made it. A switch's change does not, and LVGL's "active input" is right while it handles one. */
+    lv_indev_t *in = lv_event_get_code(e) == LV_EVENT_CLICKED ? lv_event_get_indev(e) : lv_indev_active();
+    if (in == NULL || (in != s_indev && !purr_lvgl_indev_is_remote_key(in))) {
+        return 0;
+    }
+    purr_shell_notify("On this device only", "A connected screen cannot approve that. Do it on the device itself.");
+    return 1;
 }
 
 static void *make_indev(void *arg)
@@ -396,15 +500,22 @@ static void shell_session(int cs)
                 why = "the shell is off on this device";
             } else if (w10m_is_locked()) {
                 why = "this device is locked";
-            } else if (purr_login_current() == NULL || strcmp(purr_login_current()->name, user) != 0 ||
-                       !purr_shadow_check(purr_login_shadow(), user, pass)) {
-                why = "wrong account or password";
+            } else if (purr_login_remote_wait() > 0) {
+                why = "too many tries: wait a moment";
+            } else {
+                int ok = purr_login_current() != NULL && strcmp(purr_login_current()->name, user) == 0 && purr_shadow_check(purr_login_shadow(), user, pass);
+                purr_login_remote_result(ok);
+                if (!ok) {
+                    why = "wrong account or password";
+                }
             }
             memset(pass, 0, sizeof(pass));
+            memset(body, 0, sizeof(body));                              /* the sign-in carried the password */
             int n = purr_rdt_result_put(why == NULL, why == NULL ? "signed in" : why, out, sizeof(out));
             if (why == NULL) {
                 logged = 1;
                 ESP_LOGW(TAG, "remote shell: %s signed in from a paired Mini", user);
+                tell("Command line", "signed in to this device's command line");
             } else {
                 logged = 0;
                 ESP_LOGW(TAG, "remote shell refused: %s", why);
@@ -463,7 +574,8 @@ static void session_inner(int cs)
     setsockopt(cs, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
     s_seq = 0;
 
-    /* A paired device opens with "PRS1" and the link's hello and gets a secure stream; once any device is paired, nothing else is let in. Until then the plain stream still works. */
+    /* A paired device opens with "PRS1" and the link's hello and gets a secure stream. A real device serves nothing else (SPEC.md section 4: a client the host does not know gets no screen data).
+     * The plain stream is only for the test client in a virtual machine, and only while no device is paired. */
     uint8_t first[4];
     if (recv(cs, first, sizeof(first), MSG_PEEK) != (int)sizeof(first)) {
         return;
@@ -485,13 +597,26 @@ static void session_inner(int cs)
             return;
         }
         ESP_LOGI(TAG, "a paired display connected (secure stream)");
-    } else if (purr_link_has_peers() > 0) {
-        ESP_LOGW(TAG, "refused a plain display: a device is paired with this one, so only paired devices may look");
+        viewer_name(who);
+    } else if (!purr_vm_info()->present || purr_link_has_peers() > 0) {
+        ESP_LOGW(TAG, "refused a display that is not paired: only paired devices may look");
         return;
+    } else {
+        viewer_name(NULL);
     }
     purr_rd_hello_t hello;
     if (rx_msg(cs, &h, body, sizeof(body)) != 0 || h.type != PURR_RD_T_HELLO || h.len < PURR_RD_HELLO_LEN || purr_rd_hello_get(body, (int)h.len, &hello) < 0) {
         return;
+    }
+    int mode = h.len > PURR_RD_HELLO_LEN && !(hello.caps & PURR_RD_CAP_SHELLONLY) ? body[PURR_RD_HELLO_LEN] : PURR_RD_MODE_MIRROR;
+    if (mode != PURR_RD_MODE_MIRROR && mode != PURR_RD_MODE_EXTEND) {
+        const uint8_t err[] = {4, 'm', 'o', 'd', 'e'};
+        send_msg(cs, PURR_RD_T_ERROR, err, sizeof(err));
+        return;
+    }
+    if (mode == PURR_RD_MODE_EXTEND && hello.width >= EXT_MIN_W && hello.width <= EXT_MAX_W && hello.height >= EXT_MIN_H && hello.height <= EXT_MAX_H) {
+        s_w = hello.width;                                       /* a second screen takes the viewer's size */
+        s_h = hello.height;
     }
     if (hello.major != PURR_RD_MAJOR || hello.width != s_w || hello.height != s_h || !(hello.formats & (1 << PURR_RD_FMT_RGB565))) {
         const uint8_t err[] = {1, 's', 'i', 'z', 'e'};
@@ -521,9 +646,9 @@ static void session_inner(int cs)
     }
     unsigned codecs = (hello.codecs & 7u) | PURR_RD_CODEC_BIT(PURR_RD_CODEC_RAW);
     int max_px = hello.max_px < MAX_PX ? hello.max_px : MAX_PX;
-    ESP_LOGI(TAG, "display '%.15s' %dx%d, codecs %u, up to %d pixels a piece", hello.board, hello.width, hello.height, codecs, max_px);
+    ESP_LOGI(TAG, "display '%.15s' %dx%d%s, codecs %u, up to %d pixels a piece", hello.board, hello.width, hello.height, mode == PURR_RD_MODE_EXTEND ? " (second screen)" : "", codecs, max_px);
 
-    purr_rd_welcome_t wel = {PURR_RD_MAJOR, PURR_RD_MINOR, PURR_RD_FMT_RGB565, (uint8_t)codecs, (uint16_t)s_w, (uint16_t)s_h, (uint16_t)max_px, WINDOW, 0, esp_random()};
+    purr_rd_welcome_t wel = {PURR_RD_MAJOR, PURR_RD_MINOR, PURR_RD_FMT_RGB565, (uint8_t)codecs, (uint16_t)s_w, (uint16_t)s_h, (uint16_t)max_px, WINDOW, (uint8_t)mode, esp_random()};
     uint8_t wb[PURR_RD_WELCOME_LEN];
     purr_rd_welcome_put(&wel, wb, sizeof(wb));
     if (send_msg(cs, PURR_RD_T_WELCOME, wb, sizeof(wb)) != 0) {
@@ -543,13 +668,25 @@ static void session_inner(int cs)
     memset(fb, 0xFF, (size_t)s_w * s_h * 2);
     s_fb = fb;
     s_need_full = 0;
+    s_extend = mode == PURR_RD_MODE_EXTEND;                      /* before s_active: the device's own screen must never be copied into a second screen's picture */
     s_active = 1;
     xSemaphoreGive(s_mu);
-    purr_ui_service_run(make_indev, NULL, NULL);
-    purr_ui_service_repaint();                                   /* the whole screen is drawn again: every rectangle of it goes through the flush hook into the shadow */
+    if (strcmp(s_viewer, s_told) != 0 || (uint32_t)(esp_timer_get_time() / 1000) - s_left_ms > 60000u) {     /* a connection that drops and returns is not told twice */
+        tell("Screen shared", s_extend ? "is using a second screen" : "is viewing and can touch this screen");
+        snprintf(s_told, sizeof(s_told), "%s", s_viewer);
+    }
+    if (s_extend) {
+        if (purr_rd_extend_start(s_w, s_h, push_rect) != 0) {
+            ESP_LOGW(TAG, "no memory for a second screen");
+            goto done;
+        }
+    } else {
+        purr_ui_service_run(make_indev, NULL, NULL);
+        purr_ui_service_repaint();                               /* the whole screen is drawn again: every rectangle of it goes through the flush hook into the shadow */
+    }
 
     ps_set = esp_wifi_get_ps(&old_ps) == ESP_OK && esp_wifi_set_ps(WIFI_PS_NONE) == ESP_OK;      /* no modem sleep while a display is connected: it wakes in bursts and shows up as lag */
-    int inflight = 0;
+    int inflight = 0, swallow = 0;
     uint32_t frame = 0, st_frames = 0, st_bytes = 0, st_stalls = 0;
     int64_t last_frame = 0, st_t0 = esp_timer_get_time();
     for (;;) {
@@ -572,12 +709,28 @@ static void session_inner(int cs)
             } else if (h.type == PURR_RD_T_INPUT) {
                 purr_rd_input_t in;
                 if (purr_rd_input_get(body, (int)h.len, &in) >= 0) {
-                    if (in.kind == PURR_RD_IN_TOUCH_DOWN || in.kind == PURR_RD_IN_TOUCH_MOVE) {
-                        s_touch.x = in.x < s_w ? in.x : s_w - 1;
-                        s_touch.y = in.y < s_h ? in.y : s_h - 1;
-                        s_touch.down = 1;
+                    int x = in.x < s_w ? in.x : s_w - 1, y = in.y < s_h ? in.y : s_h - 1;
+                    if (s_extend) {                                  /* the second screen: its own finger, and nothing to type into */
+                        if (in.kind <= PURR_RD_IN_TOUCH_UP) {
+                            purr_rd_extend_touch(in.kind != PURR_RD_IN_TOUCH_UP, x, y);
+                        }
+                    } else if (in.kind == PURR_RD_IN_TOUCH_DOWN) {
+                        /* Using a device from afar is using it: it stays awake. A touch that woke a sleeping screen does only that, as a finger on the glass would. */
+                        swallow = purr_power_sys_activity();
+                        s_touch.x = x;
+                        s_touch.y = y;
+                        s_touch.down = !swallow;
+                        if (!swallow) {
+                            s_touch.presses++;
+                        }
+                    } else if (in.kind == PURR_RD_IN_TOUCH_MOVE) {
+                        s_touch.x = x;
+                        s_touch.y = y;
+                        s_touch.down = !swallow;
                     } else if (in.kind == PURR_RD_IN_TOUCH_UP) {
                         s_touch.down = 0;
+                    } else if (in.kind == PURR_RD_IN_KEY_DOWN && !purr_power_sys_activity()) {
+                        key_in(in.x);
                     }
                 }
             } else if (h.type == PURR_RD_T_PING && h.len >= 4) {
@@ -602,11 +755,15 @@ static void session_inner(int cs)
         }
         purr_rd_rect_t rects[PURR_RD_DAMAGE_MAX];
         int n;
-        xSemaphoreTake(s_mu, portMAX_DELAY);
-        if (s_need_full) {
+        if (s_need_full) {                                       /* one rectangle never reached the shadow: draw everything again (resending the shadow would not have it) */
             s_need_full = 0;
-            purr_rd_damage_add(&s_dmg, 0, 0, s_w, s_h);
+            if (s_extend) {
+                purr_rd_extend_redraw();
+            } else {
+                purr_ui_service_repaint();
+            }
         }
+        xSemaphoreTake(s_mu, portMAX_DELAY);
         n = purr_rd_damage_take(&s_dmg, rects, PURR_RD_DAMAGE_MAX);
         xSemaphoreGive(s_mu);
         if (n == 0) {
@@ -677,6 +834,11 @@ done:
     }
     s_active = 0;
     s_touch.down = 0;
+    if (s_extend) {
+        purr_rd_extend_stop();
+        s_extend = 0;
+    }
+    xQueueReset(s_keys);
     xSemaphoreTake(s_mu, portMAX_DELAY);
     s_fb = NULL;
     xSemaphoreGive(s_mu);
@@ -691,7 +853,11 @@ static void session(int cs)
 {
     s_stream = 0;
     s_txb = s_rxb = s_ptb = NULL;
+    s_viewer[0] = '\0';
     session_inner(cs);
+    if (s_viewer[0] != '\0' && strcmp(s_viewer, s_told) == 0) {
+        s_left_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    }
     if (s_stream > 0) {
         purr_link_stream_close(s_stream);
     }
@@ -785,6 +951,7 @@ void purr_rd_host_start(void)
         return;
     }
     s_mu = xSemaphoreCreateMutex();
+    s_keys = xQueueCreate(32, sizeof(uint16_t));
     purr_settings_register(&s_setting);
     purr_settings_register(&s_shell_setting);
     if (xTaskCreateWithCaps(host_task, "rd-host", 8192, NULL, 3, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {

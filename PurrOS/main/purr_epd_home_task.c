@@ -21,6 +21,7 @@
 #include "purr_board.h"
 #include "purr_epd.h"
 #include "purr_epd_home.h"
+#include "purr_link.h"
 #include "purr_kernel.h"
 #include "purr_net.h"
 #include "purr_settings.h"
@@ -45,6 +46,8 @@ void mini_lcd_write(int x, int y, int w, int h, const uint16_t *px)
     }
 }
 
+static volatile int s_signed_in;       /* told by main.c, which runs the sign-in */
+
 static void status_cb(epd_home_status_t *o)
 {
     int pct = -1, mv = 0;
@@ -58,6 +61,13 @@ static void status_cb(epd_home_status_t *o)
     purr_net_status_t ns;
     purr_net_status(&ns);
     snprintf(o->wifi, sizeof(o->wifi), "%s", ns.connected ? ns.ip : "off");
+    snprintf(o->ssid, sizeof(o->ssid), "%s", ns.connected ? ns.ssid : "");
+    o->link = purr_link_present();
+    o->signed_in = s_signed_in;
+    uint8_t id[8];
+    if (purr_link_self(id, o->name) != 0) {
+        o->name[0] = '\0';
+    }
     /* The version of the system that is installed on this device (the signed kernel slot's header, as Settings > About shows it), not the build
      * string of the image: that is the tool's (studio's) own version and says nothing about this device. */
     char kv[16] = "", ov[16];
@@ -86,7 +96,38 @@ static int first_run_cb(void)
 }
 static void first_done_cb(void) { purr_settings_kv_set("display.epd_asked", "1"); }
 
-static const epd_home_ops_t s_ops = {status_cb, get_mode_cb, set_mode_cb, clean_cb, forced_cb, first_run_cb, first_done_cb};
+/* A pairing question from the link's task, taken up by the home's own task (only it draws and reads the buttons). */
+static portMUX_TYPE s_ask_mux = portMUX_INITIALIZER_UNLOCKED;
+static struct {
+    int code;                       /* -1: no question */
+    char name[20];
+} s_prompt = {.code = -1};
+
+void purr_epd_home_signed_in(int yes) { s_signed_in = yes != 0; }
+
+void purr_epd_home_prompt(const char *name, int code)
+{
+    portENTER_CRITICAL(&s_ask_mux);
+    s_prompt.code = name != NULL ? code : -1;
+    if (name != NULL) {
+        strncpy(s_prompt.name, name, sizeof(s_prompt.name) - 1);
+    }
+    portEXIT_CRITICAL(&s_ask_mux);
+}
+
+static int answer_cb(int yes) { return purr_link_answer(yes); }
+
+/* When the question went up and when the BOOT press now being handled began: a "yes" from a press that started before the digits could be on the glass is not one,
+ * and on a panel that has stopped working there are no digits to agree to. */
+static int64_t s_asked_at, s_press_at;
+static int may_approve_cb(void) { return !purr_epd_dead() && s_press_at - s_asked_at >= (int64_t)EPD_ASK_ARM_MS * 1000; }
+static int pair_window_cb(int seconds)
+{
+    int left = purr_link_option(PURR_LINK_OPT_PAIR_WINDOW, seconds);
+    return left > 0 ? left : 0;
+}
+
+static const epd_home_ops_t s_ops = {status_cb, get_mode_cb, set_mode_cb, clean_cb, forced_cb, first_run_cb, first_done_cb, answer_cb, may_approve_cb, pair_window_cb};
 
 typedef struct {
     int pin;
@@ -122,6 +163,7 @@ static void home_task(void *arg)
     btn_t pwr = {.pin = b->btn_pwr_pin}, boot = {.pin = b->btn_boot_pin};
     int hold_ms = b->btn_hold_ms > 0 ? b->btn_hold_ms : 500;
     int64_t last_live = 0;
+    int drawn_signed_in = -1;
     purr_epd_set_invert(0);                       /* the home is drawn black on white */
     char saved[12];
     if (purr_settings_kv_get("display.epd_mode", saved, sizeof(saved)) == 0) {
@@ -146,6 +188,24 @@ static void home_task(void *arg)
         } else if (k == 2) {
             ev = EPD_EV_PREV;
         }
+        char name[20];
+        int code;
+        portENTER_CRITICAL(&s_ask_mux);
+        code = s_prompt.code;
+        memcpy(name, s_prompt.name, sizeof(name));
+        portEXIT_CRITICAL(&s_ask_mux);
+        if (epd_home_ask(code >= 0 ? name : NULL, code)) {
+            s_asked_at = now;
+            epd_home_draw();
+            last_live = now;
+        }
+        if (ev == EPD_EV_SELECT) {
+            s_press_at = boot.down;
+        }
+        if (drawn_signed_in != s_signed_in) {                  /* the hint goes (or comes back) with the sign-in */
+            drawn_signed_in = s_signed_in;
+            epd_home_draw();
+        }
         if (ev != 0 && epd_home_event(ev)) {
             epd_home_draw();
             last_live = now;
@@ -159,7 +219,7 @@ static void home_task(void *arg)
 
 void purr_epd_home_start(void)
 {
-    if (xTaskCreate(home_task, "epd_home", 4096, NULL, 4, NULL) != pdPASS) {
+    if (xTaskCreate(home_task, "epd_home", 6144, NULL, 4, NULL) != pdPASS) {      /* draws, and answers a pairing question (a send over the link) */
         ESP_LOGE(TAG, "no task for the home screen");
     }
 }

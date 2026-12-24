@@ -148,7 +148,7 @@ static int cc_send(const uint8_t id[8], int channel, const uint8_t *data, size_t
     if (g != 0) {
         return g;
     }
-    if (data == NULL || len == 0 || len > 1024 || channel < 0 || channel > 7) {
+    if (data == NULL || len == 0 || len > 1024 || channel <= PURR_CC_LINK_CH_CONTROL || channel > 7) {    /* channel 0 is the system's: a Wi-Fi network offered there is saved and trusted over there */
         return PURR_LINK_BAD;
     }
     return purr_link_send(id, (uint8_t)channel, data, len) < 0 ? PURR_LINK_BAD : 0;

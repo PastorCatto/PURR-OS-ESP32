@@ -27,6 +27,7 @@ typedef struct {
 /* Mounts the card at /sd now. 0 on success; otherwise -1 and `why` says what is missing (no driver, no card, no FAT file system). */
 int purr_sd_mount(char *why, size_t cap);
 void purr_sd_unmount(void);
+int purr_sd_format(char *why, size_t cap);            /* erases the card: ask the person first */
 
 /* 1 if /sd is usable: mounted, or mountable now (retried at most every 3 seconds). A card that stopped answering is let go. Cheap when it is mounted. */
 int purr_sd_present(void);
@@ -37,6 +38,8 @@ int purr_sd_read(const char *path, purr_fs_read_fn cb, void *ctx);
 int purr_sd_read_at(const char *path, uint32_t offset, void *buf, uint32_t len);   /* bytes read from `offset`, or -1 */
 int purr_sd_write(const char *path, const void *data, uint32_t len);
 int purr_sd_mkdir(const char *path);
+int purr_sd_rename(const char *from, const char *to);       /* both on the card */
+int purr_sd_copy(const char *from, const char *to);         /* both on the card */
 int purr_sd_remove(const char *path);                  /* a file or an empty folder */
 int purr_sd_stat(const char *path, int *is_dir, uint32_t *size);
 int purr_sd_list(const char *path, purr_fs_list_fn cb, void *ctx);

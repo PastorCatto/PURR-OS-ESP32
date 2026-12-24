@@ -270,27 +270,18 @@ void purr_appmgr_scan(const purr_appmgr_fs_t *fs, const char *root, const purr_a
 
 /* ---------------------------------------------------------------- add and remove */
 
-purr_app_result_t purr_appmgr_add(const purr_appmgr_fs_t *fs, const char *root, const purr_appmgr_env_t *env,
-                                  const purr_cfg_t *cfg, const purr_app_registry_t *reg,
-                                  const uint8_t *data, uint32_t len)
+/* Everything an install checks before it writes anything; `hdr` is filled whenever there was a whole header to read. */
+static purr_app_result_t check_package(const purr_appmgr_env_t *env, const purr_cfg_t *cfg, const purr_app_registry_t *reg, const uint8_t *data, uint32_t len,
+                                       purr_image_header_t *hdr_out, purr_verify_result_t *vr_out)
 {
-    return purr_appmgr_add_ex(fs, root, env, cfg, reg, data, len, NULL, NULL, 0);
-}
-
-purr_app_result_t purr_appmgr_add_ex(const purr_appmgr_fs_t *fs, const char *root, const purr_appmgr_env_t *env,
-                                     const purr_cfg_t *cfg, const purr_app_registry_t *reg,
-                                     const uint8_t *data, uint32_t len,
-                                     const char *extra_name, const uint8_t *extra, uint32_t extra_len)
-{
-    if (extra_name != NULL && (extra == NULL || extra_len == 0 || strlen(extra_name) >= 16 || strchr(extra_name, '/') != NULL || strcmp(extra_name, PACKAGE_FILE) == 0)) {
-        return PURR_APP_IO_ERROR;
-    }
     if (len < sizeof(purr_image_header_t)) {
         return PURR_APP_BAD_MAGIC;
     }
     purr_mem_read_ctx_t mrc = {data, len};
     purr_image_header_t hdr;
     purr_verify_result_t vr = check_app_header(env, purr_mem_read, &mrc, len, &hdr);
+    *hdr_out = hdr;
+    *vr_out = vr;
 
     if (hdr.magic != PURR_IMAGE_MAGIC) {
         return PURR_APP_BAD_MAGIC;
@@ -333,6 +324,53 @@ purr_app_result_t purr_appmgr_add_ex(const purr_appmgr_fs_t *fs, const char *roo
     } else if (reg->count >= PURR_APP_MAX) {
         return PURR_APP_REGISTRY_FULL;
     }
+    return PURR_APP_OK;
+}
+
+purr_app_result_t purr_appmgr_inspect(const purr_appmgr_env_t *env, const purr_cfg_t *cfg, const purr_app_registry_t *reg, const uint8_t *data, uint32_t len,
+                                      purr_app_entry_t *out)
+{
+    purr_image_header_t hdr;
+    purr_verify_result_t vr = PURR_V_BAD_MAGIC;
+    memset(&hdr, 0, sizeof(hdr));
+    purr_app_result_t r = check_package(env, cfg, reg, data, len, &hdr, &vr);
+    memset(out, 0, sizeof(*out));
+    if (hdr.magic == PURR_IMAGE_MAGIC) {
+        snprintf(out->name, sizeof(out->name), "%.*s", (int)strnlen(hdr.name, sizeof(hdr.name)), hdr.name);
+        snprintf(out->version, sizeof(out->version), "%.*s", (int)strnlen(hdr.version, sizeof(hdr.version)), hdr.version);
+        out->size = len;
+        out->chip_ok = hdr.chip_id == env->chip_id || hdr.chip_id == PURR_CHIP_ANY;
+        out->verified = vr == PURR_V_OK;
+        if (vr == PURR_V_OK) {
+            const purr_key_t *k = purr_keybag_find(env->bag, hdr.key_id);
+            out->signer_role = k != NULL ? k->role : PURR_ROLE_NONE;
+        }
+    }
+    return r;
+}
+
+purr_app_result_t purr_appmgr_add(const purr_appmgr_fs_t *fs, const char *root, const purr_appmgr_env_t *env,
+                                  const purr_cfg_t *cfg, const purr_app_registry_t *reg,
+                                  const uint8_t *data, uint32_t len)
+{
+    return purr_appmgr_add_ex(fs, root, env, cfg, reg, data, len, NULL, NULL, 0);
+}
+
+purr_app_result_t purr_appmgr_add_ex(const purr_appmgr_fs_t *fs, const char *root, const purr_appmgr_env_t *env,
+                                     const purr_cfg_t *cfg, const purr_app_registry_t *reg,
+                                     const uint8_t *data, uint32_t len,
+                                     const char *extra_name, const uint8_t *extra, uint32_t extra_len)
+{
+    if (extra_name != NULL && (extra == NULL || extra_len == 0 || strlen(extra_name) >= 16 || strchr(extra_name, '/') != NULL || strcmp(extra_name, PACKAGE_FILE) == 0)) {
+        return PURR_APP_IO_ERROR;
+    }
+    purr_image_header_t hdr;
+    purr_verify_result_t vr;
+    purr_app_result_t why = check_package(env, cfg, reg, data, len, &hdr, &vr);
+    if (why != PURR_APP_OK) {
+        return why;
+    }
+    const purr_app_entry_t *existing = purr_appmgr_find(reg, hdr.name);     /* the version this one replaces */
 
     char tmp_name[PURR_APP_NAME_LEN + 8];
     snprintf(tmp_name, sizeof(tmp_name), "%s%s", hdr.name, TMP_SUFFIX);
@@ -410,6 +448,28 @@ purr_app_result_t purr_appmgr_add_ex(const purr_appmgr_fs_t *fs, const char *roo
         return PURR_APP_IO_ERROR;
     }
     return PURR_APP_OK;
+}
+
+int purr_appmgr_read(const purr_appmgr_fs_t *fs, const char *root, const char *name, uint8_t *buf, uint32_t cap, uint32_t *len)
+{
+    if (name[0] == '\0' || name[0] == '.' || strchr(name, '/') != NULL || strlen(name) >= PURR_APP_NAME_LEN) {
+        return -1;                              /* a name, never a path */
+    }
+    char dir[PURR_APPMGR_ROOT_MAX + PURR_APP_NAME_LEN + 1];
+    join(dir, sizeof(dir), root, name);
+    char file[sizeof(dir) + 16];
+    snprintf(file, sizeof(file), "%s/%s", dir, PACKAGE_FILE);
+    int is_dir = 0;
+    uint32_t size = 0;
+    if (fs->stat(file, &is_dir, &size) != 0 || is_dir || size == 0 || size > cap) {
+        return -1;
+    }
+    accum_t a = {buf, cap, 0};
+    if (fs->read(file, accumulate, &a) != 0 || a.len != size) {
+        return -1;
+    }
+    *len = a.len;
+    return 0;
 }
 
 int purr_appmgr_remove(const purr_appmgr_fs_t *fs, const char *root, const char *name)

@@ -44,8 +44,8 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
     # profile: KittenOS's slot is 1.5 MB and the recovery build had no room for it.
     if(NOT CONFIG_PURR_PROFILE_RECOVERY)
         # shared by every official shell: Settings, Developer Portal, task manager, permission prompt, the ui catcall windows
-        list(APPEND main_srcs "purr_shell.c" "purr_shell_abi.c" "purr_ui_settings.c" "purr_repo_dev.c" "purr_rd_host.c" "purr_rdview_host.c" "../../Modules/vdisplay/purr_rdview.c" "purr_link.c" "../../Modules/vdisplay/purr_rdisp.c" "../../Modules/vdisplay/purr_rdterm.c"
-                              "purr_ui_devportal.c" "purr_ui_icons.c" "purr_catrt_ui.c" "purr_ui_perm.c" "purr_ui_tasks.c" "purr_systasks.c" "purr_catrt_game.c")
+        list(APPEND main_srcs "purr_shell.c" "purr_shell_abi.c" "purr_ui_settings.c" "purr_repo_dev.c" "purr_rd_host.c" "purr_rd_extend.c" "purr_rdview_host.c" "../../Modules/vdisplay/purr_rdview.c" "purr_link.c" "../../Modules/vdisplay/purr_rdisp.c" "../../Modules/vdisplay/purr_rdterm.c"
+                              "purr_ui_devportal.c" "purr_ui_icons.c" "purr_catrt_ui.c" "purr_ui_perm.c" "purr_ui_tasks.c" "purr_systasks.c" "purr_catrt_game.c" "purr_node_term.c" "purr_share_rx.c" "purr_share_tx.c")
         # The Android style shell is built into every image: it is the one that always works. Any other shell (the Windows 10 Mobile one, purr_w10m.c) is a loadable
         # module built by `purrstrap shells build` from its own source and installed under /ui/shells/ (plan7.md); it is not part of the kernel.
         if(CONFIG_PURR_SHELL_HOLO)
@@ -113,12 +113,22 @@ foreach(carried proximity lora-sx126x meshtastic)
     string(TOUPPER "${carried}" carried_up)
     string(REPLACE "-" "_" carried_up "${carried_up}")
     set(carried_file "${CMAKE_CURRENT_LIST_DIR}/../../out/link/${carried}.cat")
-    # a board with no colour screen (the Heltec node) carries the small-buffer build of the proximity driver, made with PURR_MODULE_CFLAGS (plan9.md "Heltec on the bench"): copied under the usual name
-    if(carried STREQUAL "proximity" AND NOT CONFIG_PURR_BOARD_COLOR_LCD AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-node.cat")
-        configure_file("${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-node.cat" "${CMAKE_CURRENT_BINARY_DIR}/node/proximity.cat" COPYONLY)
-        set(carried_file "${CMAKE_CURRENT_BINARY_DIR}/node/proximity.cat")
+    # A board without PSRAM (the Heltec node) carries the small-buffer build of the proximity driver, made with PURR_MODULE_CFLAGS (plan9.md "Heltec on the bench") and copied
+    # under the usual name. Only that one: the full driver's buffers do not fit in internal RAM, so without it nothing is carried and the build says so.
+    if(carried STREQUAL "proximity" AND CONFIG_PURR_EPD_FAST AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-epd.cat")
+        # the e-paper board's build says what it is (tools/hw/build_board_image.sh); copied under the usual name, which the code embeds it by
+        configure_file("${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-epd.cat" "${CMAKE_CURRENT_BINARY_DIR}/epd/proximity.cat" COPYONLY)
+        set(carried_file "${CMAKE_CURRENT_BINARY_DIR}/epd/proximity.cat")
+    elseif(carried STREQUAL "proximity" AND NOT CONFIG_SPIRAM)
+        set(carried_file "")
+        if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-node.cat")
+            configure_file("${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-node.cat" "${CMAKE_CURRENT_BINARY_DIR}/node/proximity.cat" COPYONLY)
+            set(carried_file "${CMAKE_CURRENT_BINARY_DIR}/node/proximity.cat")
+        elseif(NOT CONFIG_PURR_PROFILE_RECOVERY)
+            message(WARNING "no out/link/proximity-node.cat: this image carries no pairing driver (tools/hw/build_board_image.sh makes it)")
+        endif()
     endif()
-    if(EXISTS "${carried_file}" AND NOT CONFIG_PURR_PROFILE_RECOVERY)
+    if(NOT "${carried_file}" STREQUAL "" AND EXISTS "${carried_file}" AND NOT CONFIG_PURR_PROFILE_RECOVERY)
         target_add_binary_data(${COMPONENT_LIB} "${carried_file}" BINARY)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE PURR_EMBED_${carried_up}=1)
     endif()
@@ -129,7 +139,7 @@ if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/commands.c" "${CMAKE_CURRENT_LIST_DIR}/purr_ipod.c" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
     # the 4.4-style shell and the shared screens it brings in are compiled for size too (the kernel slot had about 2% to spare; the iPod shell was in this list for the same reason); 2026-12-19: the Store, OOBE, catcalls and the other large UI-side files joined it, to give the next feature some room
     foreach(holo_f purr_holo.c purr_holo_home.c purr_holo_shade.c purr_holo_lock.c purr_ui_settings.c purr_ui_theme.c purr_catrt_ui.c purr_ui_appscreen.c purr_ui_tasks.c purr_ui_perm.c purr_ui_devportal.c purr_ui_widgets.c
-            purr_store.c purr_oobe.c purr_catrt.c purr_hwsetup.c purr_rd_host.c purr_builtin_apps.c purr_catrt_msg.c purr_shell_abi.c purr_drvcmds.c purr_ui_config.c purr_ui_assets.c purr_catrt_files.c purr_catrt_net.c purr_catrt_location.c purr_catrt_devices.c purr_catrt_audio.c purr_catrt_media.c purr_catrt_link.c purr_catrt_radio.c)
+            purr_store.c purr_oobe.c purr_catrt.c purr_hwsetup.c purr_rd_host.c purr_rd_extend.c purr_builtin_apps.c purr_catrt_msg.c purr_shell_abi.c purr_drvcmds.c purr_ui_config.c purr_ui_assets.c purr_catrt_files.c purr_catrt_net.c purr_catrt_location.c purr_catrt_devices.c purr_catrt_audio.c purr_catrt_media.c purr_catrt_link.c purr_catrt_radio.c)
         if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/${holo_f}")
             set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/${holo_f}" PROPERTIES COMPILE_OPTIONS "-Os;-Wno-format-truncation")
         endif()

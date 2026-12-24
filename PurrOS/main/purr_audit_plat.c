@@ -111,9 +111,16 @@ size_t purr_audit_plat_log(char *out, size_t cap, int last_n)
         if (purr_audit_ring_get(&s_ring, i, &e) != 0) {
             continue;
         }
-        n += snprintf(out + n, cap - n, "%lu.%03lu %-7s %-14s %s r=%d%s%s\n",
-                      (unsigned long)(e.ms / 1000), (unsigned long)(e.ms % 1000), kind_name(e.kind), e.app,
-                      e.perm < PURR_PERM_COUNT ? purr_perm_name(e.perm) : "-", e.result,
+        const char *what = e.perm < PURR_PERM_COUNT ? purr_perm_name(e.perm) : "-";
+        if (e.kind == PURR_AUDIT_CATCALL) {
+            what = (e.arg >> 16) == PURR_AUDIT_CAT_FILES ? ((e.arg & 0xFFFF) == 2 ? "file-write" : "file-read") : "-";
+        }
+        char times[12] = "";
+        if (e.count > 1) {
+            snprintf(times, sizeof(times), " x%u", (unsigned)e.count);
+        }
+        n += snprintf(out + n, cap - n, "%lu.%03lu %-7s %-14s %s r=%d%s%s%s\n",
+                      (unsigned long)(e.ms / 1000), (unsigned long)(e.ms % 1000), kind_name(e.kind), e.app, what, e.result, times,
                       (e.flags & PURR_AUDIT_F_FOREGROUND) ? "" : " bg", (e.flags & PURR_AUDIT_F_SCREEN_OFF) ? " screen-off" : "");
     }
     n += snprintf(out + n, cap - n, "%d events, %lu dropped%s\n", s_ring.count, (unsigned long)s_ring.dropped,

@@ -316,6 +316,28 @@ int purr_login_has_accounts(void)
     return s_users.count > 0;
 }
 
+static uint32_t s_remote_fails;
+static int64_t s_remote_until_us;
+
+uint32_t purr_login_remote_wait(void)
+{
+    int64_t left = s_remote_until_us - esp_timer_get_time();
+    return left > 0 ? (uint32_t)((left + 999999) / 1000000) : 0;
+}
+
+void purr_login_remote_result(int ok)
+{
+    if (ok) {
+        s_remote_fails = 0;
+        s_remote_until_us = 0;
+        return;
+    }
+    if (s_remote_fails < 1000) {
+        s_remote_fails++;
+    }
+    s_remote_until_us = esp_timer_get_time() + (int64_t)purr_login_delay_seconds(s_remote_fails) * 1000000;
+}
+
 purr_login_result_t purr_login_try(const char *name, const char *password, uint32_t *wait_s)
 {
     ensure_loaded();

@@ -214,6 +214,50 @@ int main(void)
     CHECK_EQ(times, 0);
     CHECK_EQ(purr_audit_last_mic_ms(&ring, "rec", 10000, 60000, NULL), 9000);
 
+    /* repeats are counted into one entry, so a busy app cannot push the grant and microphone records out */
+    purr_audit_event_t two[8];
+    purr_audit_ring_init(&ring, two, 8, 0);
+    purr_audit_grant(10, "files", PURR_PERM_SHARED_STORAGE, 0);
+    for (int i = 0; i < 1000; i++) {
+        purr_audit_catcall(20 + (uint32_t)i, "files", PURR_AUDIT_CAT_FILES, 1, PURR_AUDIT_F_FOREGROUND);
+        purr_audit_perm(20 + (uint32_t)i, "files", PURR_PERM_SHARED_STORAGE, PURR_PERM_YES, PURR_AUDIT_F_FOREGROUND);
+    }
+    CHECK(ring.count == 3 && ring.dropped == 0);
+    purr_audit_ring_get(&ring, 1, &e);
+    CHECK(e.kind == PURR_AUDIT_CATCALL && e.count == 1000 && e.ms == 20 && e.last_ms == 1019);
+    purr_audit_ring_get(&ring, 2, &e);
+    CHECK(e.kind == PURR_AUDIT_PERM && e.count == 1000);
+    n = purr_audit_scan(&ring, 2000, rules, f, 16);                                                             /* the rules see every call, not every entry */
+    CHECK(find(f, n, PURR_AUDIT_R_CATCALL_FLOOD, "files") != NULL && find(f, n, PURR_AUDIT_R_CATCALL_FLOOD, "files")->count == 1000);
+    CHECK(find(f, n, PURR_AUDIT_R_GRANT_THEN_USE, "files") != NULL);
+
+    purr_audit_ring_init(&ring, two, 8, 0);
+    purr_audit_perm(100, "a", PURR_PERM_NETWORK, PURR_PERM_YES, 0);
+    purr_audit_perm(200, "a", PURR_PERM_NETWORK, PURR_PERM_YES, PURR_AUDIT_F_SCREEN_OFF);                        /* the screen went off: not the same thing */
+    purr_audit_perm(300, "a", PURR_PERM_NETWORK, PURR_PERM_NO, 0);                                               /* nor is a refusal */
+    CHECK_EQ(ring.count, 3);
+    purr_audit_perm(400, "a", PURR_PERM_NETWORK, PURR_PERM_YES, 0);                                              /* back to the first: counted into it */
+    CHECK_EQ(ring.count, 3);
+    purr_audit_grant(500, "a", PURR_PERM_NETWORK, 0);
+    purr_audit_perm(600, "a", PURR_PERM_NETWORK, PURR_PERM_YES, 0);                                              /* after a grant: its own entry */
+    CHECK_EQ(ring.count, 5);
+    purr_audit_perm(700, "b", PURR_PERM_NETWORK, PURR_PERM_YES, 0);
+    purr_audit_perm(800, "a", PURR_PERM_NETWORK, PURR_PERM_YES, 0);                                              /* another app in between does not matter */
+    CHECK_EQ(ring.count, 6);
+    purr_audit_perm(800 + PURR_AUDIT_REPEAT_MS, "a", PURR_PERM_NETWORK, PURR_PERM_YES, 0);                       /* long after: a new entry */
+    CHECK_EQ(ring.count, 7);
+    purr_audit_mic(900, "a", PURR_PERM_MIC, 1, 0);
+    purr_audit_mic(901, "a", PURR_PERM_MIC, 1, 0);                                                               /* the microphone is never merged */
+    CHECK_EQ(ring.count, 8);
+
+    purr_audit_ring_init(&ring, two, 8, 1);                                                                      /* a sealed log still counts repeats */
+    purr_audit_perm(100, "nag", PURR_PERM_CONTACTS, PURR_PERM_NO, 0);
+    purr_audit_perm(200, "nag", PURR_PERM_CONTACTS, PURR_PERM_NO, 0);
+    purr_audit_perm(300, "nag", PURR_PERM_CONTACTS, PURR_PERM_NO, 0);
+    CHECK_EQ(ring.count, 1);
+    n = purr_audit_scan(&ring, 1000, rules, f, 16);
+    CHECK(n == 1 && f[0].rule == PURR_AUDIT_R_DENIED_REPEATEDLY && f[0].count == 3 && f[0].last_ms == 300);
+
     purr_audit_set(NULL);
     TK_DONE("test_audit");
 }

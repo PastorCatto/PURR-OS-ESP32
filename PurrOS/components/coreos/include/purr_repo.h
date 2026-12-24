@@ -97,6 +97,7 @@ typedef struct {
     int touch, keys;
     int ram_kb, psram_kb;               /* what an app can count on */
     int has_sd;
+    char os[16];                        /* the installed system's version, "" when not known (then min_os is not checked) */
 } purr_repo_device_t;
 
 /* 1 if the app fits the device; 0 with a short reason ("needs a screen", "needs 320x240", "needs 2048 KB of PSRAM", ...). */

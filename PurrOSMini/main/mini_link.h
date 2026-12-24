@@ -14,6 +14,8 @@ bool mini_link_have_last(void);          /* a host this Mini has used before */
 int mini_link_reconnect(int timeout_ms);
 /* The searching screen with a Cancel button: looks until a host answers (then runs the session) or the user cancels. */
 int mini_link_search(void);
+/* What the next searches and reconnects ask the host for: its own screen (PURR_RD_MODE_MIRROR, the start) or a second one (PURR_RD_MODE_EXTEND). */
+void mini_link_display_mode(int mode);
 
 /* The pairing question, for whatever screen is waiting: if a pairing has reached the six digits (the other device started it, or ours did), shows the code screen until it is answered or gone.
  * 1 if it took over the screen. Hand it to mini_ui_set_interrupt. */

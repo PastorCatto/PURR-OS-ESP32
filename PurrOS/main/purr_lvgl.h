@@ -74,6 +74,8 @@ int purr_lvgl_set_rotation(int degrees);
  * keys. NULL before purr_lvgl_init() has run. */
 struct _lv_indev_t;
 struct _lv_indev_t *purr_lvgl_keypad(void);
+struct lv_indev_t;
+int purr_lvgl_indev_is_remote_key(const struct lv_indev_t *in);   /* 1: `in` is the keyboard and the key it is delivering was typed on a connected screen */
 
 /* The default key hook of a board with a gamepad (purr_tp_nav.c): set by purr_lvgl_init() on Playtime; a shell replaces it with its own. */
 int purr_dpad_key(uint32_t key);

@@ -978,6 +978,10 @@ static char poll_buttons(const purr_board_t *b)
     return result;
 }
 
+static volatile int s_buttons_claimed;
+
+void purr_kernel_buttons_claim(int on) { s_buttons_claimed = on; }
+
 char purr_kernel_key(void)
 {
     uint8_t c = 0;
@@ -986,7 +990,8 @@ char purr_kernel_key(void)
     }
     const purr_board_t *b = purr_board();
     if (b->btn_boot_pin != PURR_PIN_NONE) {
-        return poll_buttons(b);
+        char k = poll_buttons(b);                /* read even while claimed, so a press held through the question is not seen as new afterwards */
+        return s_buttons_claimed ? 0 : k;
     }
     return 0;
 }

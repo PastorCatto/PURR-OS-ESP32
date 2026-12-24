@@ -367,9 +367,9 @@ static void test_requirements(void)
     CHECK_EQ(d->psram_kb, 2048);
     CHECK_EQ(d->input_keys, 1);
     CHECK_EQ(m->screen, PURR_REPO_SCREEN_OPTIONAL);
-    purr_repo_device_t tdeck = {320, 240, 1, 1, 100, 8192, 1};
-    purr_repo_device_t node = {0, 0, 0, 0, 100, 0, 0};
-    purr_repo_device_t mini = {320, 240, 1, 0, 40, 0, 0};
+    purr_repo_device_t tdeck = {320, 240, 1, 1, 100, 8192, 1, ""};
+    purr_repo_device_t node = {0, 0, 0, 0, 100, 0, 0, ""};
+    purr_repo_device_t mini = {320, 240, 1, 0, 40, 0, 0, ""};
     CHECK_EQ(purr_repo_fits(d, &tdeck, why, sizeof(why)), 1);
     CHECK_EQ(purr_repo_fits(d, &node, why, sizeof(why)), 0);
     CHECK(strcmp(why, "needs a screen") == 0);
@@ -377,6 +377,17 @@ static void test_requirements(void)
     CHECK(strcmp(why, "needs a keyboard") == 0);
     CHECK_EQ(purr_repo_fits(m, &node, why, sizeof(why)), 1);   /* a daemon with a description runs headless */
     CHECK_EQ(purr_repo_fits(m, &mini, why, sizeof(why)), 1);
+
+    /* the oldest OS an item works on; a device that does not know its version is not refused */
+    purr_repo_app_t newer = *m;
+    snprintf(newer.min_os, sizeof(newer.min_os), "1.4");
+    purr_repo_device_t now = tdeck;
+    snprintf(now.os, sizeof(now.os), "1.3.0");
+    CHECK_EQ(purr_repo_fits(&newer, &now, why, sizeof(why)), 0);
+    CHECK(strcmp(why, "needs PURR OS 1.4 or newer") == 0);
+    snprintf(now.os, sizeof(now.os), "1.4.0");
+    CHECK_EQ(purr_repo_fits(&newer, &now, why, sizeof(why)), 1);
+    CHECK_EQ(purr_repo_fits(&newer, &tdeck, why, sizeof(why)), 1);
 }
 
 /* "removed": 1 (Repositories/SPEC.md 3.2): a withdrawn version is never offered, and the index remembers it so that installed copies can be flagged. */

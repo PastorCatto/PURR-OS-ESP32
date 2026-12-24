@@ -428,6 +428,9 @@ void app_main(void)
     /* A board with no colour screen (the Heltec V3 mesh node) has no shell to sign in to: with automatic sign-in set (developer mode only, as everywhere) the session starts
      * here, which loads the drivers and starts the carried apps (the Meshtastic app answers its administrator), and the text shell on the serial port stays available. */
     if (purr_login_autologin()) {
+#if CONFIG_PURR_EPD_FAST
+        purr_epd_home_signed_in(1);
+#endif
         purr_node_logo(100, strcmp(purr_login_current()->name, "setup") == 0 ? "SETUP MODE" : "READY");
         purr_heap_step("before session start");
         purr_session_started();
@@ -445,6 +448,15 @@ void app_main(void)
     for (;;) {
         purr_kernel_table()->console_clear();
         run_login();
+#if CONFIG_PURR_PROFILE_FULL && !CONFIG_PURR_BOARD_COLOR_LCD
+#if CONFIG_PURR_EPD_FAST
+        purr_epd_home_signed_in(1);
+#endif
+        purr_link_start();                      /* a typed sign-in starts the proximity link too (pairing is for a signed-in device, however it was signed in) */
+#endif
         run_shell();
+#if CONFIG_PURR_EPD_FAST && CONFIG_PURR_PROFILE_FULL && !CONFIG_PURR_BOARD_COLOR_LCD
+        purr_epd_home_signed_in(0);             /* logged out */
+#endif
     }
 }

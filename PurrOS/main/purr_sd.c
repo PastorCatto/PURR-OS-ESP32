@@ -18,11 +18,13 @@ int purr_sd_is_path(const char *path)
 #include <unistd.h>
 
 #include "diskio_impl.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "ff.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "purr_driver.h"
 #include "purr_driver_class.h"
 
@@ -129,11 +131,9 @@ static void unmount_locked(void)
     s_handle = NULL;
 }
 
-static int mount_locked(char *why, size_t cap)
+/* The card driver and its card: sets s_ops, s_handle and s_info. */
+static int find_card_locked(char *why, size_t cap)
 {
-    if (s_mounted) {
-        return 0;
-    }
     purr_class_entry_t e[4];
     int n = purr_class_find(PURR_DRV_CLASS_BLOCK, e, 4);
     int pick = -1;
@@ -160,6 +160,17 @@ static int mount_locked(char *why, size_t cap)
     s_ops = ops;
     s_handle = h;
     s_info = info;
+    return 0;
+}
+
+static int mount_locked(char *why, size_t cap)
+{
+    if (s_mounted) {
+        return 0;
+    }
+    if (find_card_locked(why, cap) != 0) {
+        return -1;
+    }
     BYTE pdrv;
     if (ff_diskio_get_drive(&pdrv) != ESP_OK) {
         s_ops = NULL;
@@ -189,6 +200,57 @@ static int mount_locked(char *why, size_t cap)
     s_mounted = 1;
     s_last_check_us = esp_timer_get_time();
     return 0;
+}
+
+/* A new, empty FAT file system over the whole card, then mounted again. Everything on it is lost. Seconds to minutes on a big card: the writes
+ * busy-wait, so the task drops to the idle priority meanwhile (the idle task keeps feeding the watchdog). The callers ask the person first. */
+static int mkfs_locked(char *why, size_t cap)
+{
+    if (find_card_locked(why, cap) != 0) {
+        return -1;
+    }
+    BYTE pdrv;
+    if (ff_diskio_get_drive(&pdrv) != ESP_OK) {
+        s_ops = NULL;
+        say(why, cap, "No drive number is free for the card.");
+        return -1;
+    }
+    const size_t work_len = 16 * 1024;
+    void *work = heap_caps_malloc(work_len, MALLOC_CAP_SPIRAM);
+    if (work == NULL) {
+        s_ops = NULL;
+        say(why, cap, "Not enough memory to format the card.");
+        return -1;
+    }
+    ff_diskio_register(pdrv, &s_dio);
+    char drv[3] = {(char)('0' + pdrv), ':', '\0'};
+    const MKFS_PARM opt = {.fmt = FM_ANY};                     /* FAT16 or FAT32 by the card's size; no exFAT in this build */
+    UBaseType_t prio = uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL, tskIDLE_PRIORITY);
+    FRESULT fr = f_mkfs(drv, &opt, work, work_len);
+    vTaskPrioritySet(NULL, prio);
+    ff_diskio_unregister(pdrv);
+    heap_caps_free(work);
+    s_ops = NULL;
+    s_handle = NULL;
+    if (fr != FR_OK) {
+        say(why, cap, fr == FR_WRITE_PROTECTED ? "The card is write protected." : "The card could not be formatted.");
+        return -1;
+    }
+    return 0;
+}
+
+int purr_sd_format(char *why, size_t cap)
+{
+    lock();
+    unmount_locked();
+    int rc = mkfs_locked(why, cap);
+    if (rc == 0) {
+        rc = mount_locked(why, cap);
+    }
+    s_last_try_us = esp_timer_get_time();
+    unlock();
+    return rc;
 }
 
 int purr_sd_mount(char *why, size_t cap)
@@ -314,6 +376,45 @@ int purr_sd_write(const char *path, const void *data, uint32_t len)
     return rc;
 }
 
+/* Both on the card, and never over an existing file or folder. */
+int purr_sd_rename(const char *from, const char *to)
+{
+    struct stat st;
+    if (!purr_sd_is_path(from) || !purr_sd_is_path(to) || !purr_sd_present() || stat(to, &st) == 0) {
+        return -1;
+    }
+    return rename(from, to) == 0 ? 0 : -1;
+}
+
+/* A file of any size, card to card, a piece at a time. Never over an existing file; a failed copy leaves nothing behind. */
+int purr_sd_copy(const char *from, const char *to)
+{
+    struct stat st;
+    if (!purr_sd_is_path(from) || !purr_sd_is_path(to) || !purr_sd_present() || stat(to, &st) == 0 || stat(from, &st) != 0 || S_ISDIR(st.st_mode)) {
+        return -1;
+    }
+    enum { PIECE = 4096 };
+    uint8_t *buf = heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM);
+    FILE *in = buf != NULL ? fopen(from, "rb") : NULL;
+    FILE *out = in != NULL ? fopen(to, "wb") : NULL;
+    int rc = out != NULL ? 0 : -1;
+    for (size_t n; rc == 0 && (n = fread(buf, 1, PIECE, in)) > 0;) {
+        rc = fwrite(buf, 1, n, out) == n ? 0 : -1;
+    }
+    if (in != NULL) {
+        rc = ferror(in) ? -1 : rc;
+        fclose(in);
+    }
+    if (out != NULL) {
+        rc = fclose(out) != 0 ? -1 : rc;
+        if (rc != 0) {
+            remove(to);
+        }
+    }
+    free(buf);
+    return rc;
+}
+
 int purr_sd_mkdir(const char *path)
 {
     if (!purr_sd_is_path(path) || !purr_sd_present()) {
@@ -389,6 +490,13 @@ int purr_sd_mount(char *why, size_t cap)
     return -1;
 }
 void purr_sd_unmount(void) {}
+int purr_sd_format(char *why, size_t cap)
+{
+    if (why != NULL && cap > 0) {
+        snprintf(why, cap, "%s", "This build has no SD card support.");
+    }
+    return -1;
+}
 int purr_sd_present(void) { return 0; }
 void purr_sd_status(purr_sd_status_t *out)
 {
@@ -398,6 +506,8 @@ void purr_sd_status(purr_sd_status_t *out)
 int purr_sd_read(const char *path, purr_fs_read_fn cb, void *ctx) { (void)path; (void)cb; (void)ctx; return -1; }
 int purr_sd_read_at(const char *path, uint32_t offset, void *buf, uint32_t len) { (void)path; (void)offset; (void)buf; (void)len; return -1; }
 int purr_sd_write(const char *path, const void *data, uint32_t len) { (void)path; (void)data; (void)len; return -1; }
+int purr_sd_rename(const char *from, const char *to) { (void)from; (void)to; return -1; }
+int purr_sd_copy(const char *from, const char *to) { (void)from; (void)to; return -1; }
 int purr_sd_mkdir(const char *path) { (void)path; return -1; }
 int purr_sd_remove(const char *path) { (void)path; return -1; }
 int purr_sd_stat(const char *path, int *is_dir, uint32_t *size) { (void)path; (void)is_dir; (void)size; return -1; }

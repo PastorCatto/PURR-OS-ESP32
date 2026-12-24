@@ -230,11 +230,12 @@ static lv_obj_t *s_last_button;
 static void last_button_cb(lv_event_t *e)
 {
     lv_obj_t *b = lv_event_get_target(e);
-    if (lv_event_get_code(e) == LV_EVENT_DELETE) {
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_DELETE) {
         if (s_last_button == b) {
             s_last_button = NULL;
         }
-    } else {
+    } else if (code == LV_EVENT_PRESSED || code == LV_EVENT_CLICKED) {      /* used, not merely drawn or laid out */
         s_last_button = b;
     }
 }
@@ -311,7 +312,10 @@ lv_obj_t *purr_ui_row(lv_obj_t *parent, const char *title, const char *sub, int 
     if (sub != NULL) {
         lv_obj_t *d = lv_label_create(row);
         lv_label_set_text(d, sub);
-        lv_obj_set_style_text_font(d, wheel ? IPOD_F_VAL : &lv_font_montserrat_12, 0);
+        const lv_font_t *sub_font = wheel ? IPOD_F_VAL : &lv_font_montserrat_12;
+        lv_obj_set_style_text_font(d, sub_font, 0);
+        lv_label_set_long_mode(d, LV_LABEL_LONG_DOT);       /* one line, cut with dots: the row has one height, and a second line would run over the title */
+        lv_obj_set_size(d, LV_PCT(90), lv_font_get_line_height(sub_font));
         purr_theme_apply(d, PURR_TH_DIM);
         lv_obj_align(d, LV_ALIGN_LEFT_MID, wheel ? 10 : (type ? 6 : 2), wheel ? 10 : (type ? 10 : 9));
     }

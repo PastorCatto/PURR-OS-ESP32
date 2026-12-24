@@ -33,7 +33,8 @@ extern "C" {
 #define PURR_PERM_MIC       11      /* "mic": record sound with the microphone. Never implied by "audio" (playback): its own permission, its own prompt, and on a hardened device it is asked on every use and never saved (plan9.md, plan1.md D22) */
 #define PURR_PERM_NETWORK   12      /* "network": use the network (Wi-Fi and the internet): downloads, repositories, developer servers, nearby devices over Wi-Fi (plan1.md D18, GrapheneOS's Network permission) */
 #define PURR_PERM_LOCATION  13      /* "location": know where the device is (GPS) */
-#define PURR_PERM_COUNT      14
+#define PURR_PERM_SD_CARD 14        /* "sd-card": see and change the files on the SD card, outside an app's own folder there (administrators only) */
+#define PURR_PERM_COUNT      15
 
 /* What the user has said about one permission of one app. */
 #define PURR_PERM_ASK    0          /* not decided: ask at first use */
