@@ -481,7 +481,9 @@ static void handle_data(purr_mt_t *m, uint32_t now_ms, const purr_mt_hdr_t *h, i
         if (for_me || bcast) {
             e.kind = PURR_MT_EV_TEXT;
             size_t n = d->payload_len < PURR_MT_TEXT_MAX ? d->payload_len : PURR_MT_TEXT_MAX;
-            memcpy(e.text, d->payload, n);
+            if (n > 0) {                                                /* an empty message has no payload at all */
+                memcpy(e.text, d->payload, n);
+            }
             e.text[n] = '\0';
             ev_push(m, &e);
         }

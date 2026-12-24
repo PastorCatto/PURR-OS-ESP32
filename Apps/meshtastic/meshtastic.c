@@ -56,7 +56,7 @@ typedef struct {
 } config_t;
 
 static config_t s_cfg;
-static uint8_t s_tx_on;                                      /* 0 = listen only: nothing goes on the air. The default, and kept in its own file */
+static uint8_t s_tx_on;                                      /* 1 = send and receive (the default), 0 = listen only: nothing goes on the air. Kept in its own file */
 static purr_mt_t s_node;
 static int s_service = -1;
 static int s_timer = -1;
@@ -222,7 +222,7 @@ static void defaults(void)
 static void load_tx(void)
 {
     uint8_t v = 0;
-    s_tx_on = 0;
+    s_tx_on = 1;                                                /* nothing chosen yet: send and receive */
     int h = stg->open("tx.bin", PURR_CC_O_READ);
     if (h >= 0) {
         s_tx_on = stg->read(h, &v, 1) == 1 && v == 1;
@@ -977,17 +977,17 @@ static void show_nodes(void)
             cat_num(sub, sizeof(sub), nd->hops_away);
             cat(sub, sizeof(sub), nd->hops_away == 1 ? " hop" : " hops");
         }
-        cat(sub, sizeof(sub), " · ");
+        cat(sub, sizeof(sub), ", ");
         char a[24];
         ago(a, sizeof(a), now - nd->last_heard_ms);
         cat(sub, sizeof(sub), a);
         if (nd->has_pos && own_fix()) {
             char d[32];
             fmt_away(d, sizeof(d), nd->lat_e7, nd->lon_e7);
-            cat(sub, sizeof(sub), " · ");
+            cat(sub, sizeof(sub), ", ");
             cat(sub, sizeof(sub), d);
         } else if (nd->has_pos) {
-            cat(sub, sizeof(sub), " · position known");
+            cat(sub, sizeof(sub), ", position known");
         }
         s_h_row[i] = ui->row(title, sub);
         s_row_node[i] = nd->num;
@@ -1021,7 +1021,7 @@ static void show_node(uint32_t num)
     if (nd != NULL) {
         ui->label(nd->long_name[0] != '\0' ? nd->long_name : id, PURR_UI_ROLE_TITLE);
         copy(line, sizeof(line), id);
-        cat(line, sizeof(line), nd->hops_away == 0 ? " · heard directly" : " · through other nodes");
+        cat(line, sizeof(line), nd->hops_away == 0 ? ", heard directly" : ", through other nodes");
         ui->label(line, PURR_UI_ROLE_DIM);
         char a[24];
         ago(a, sizeof(a), now_ms() - nd->last_heard_ms);
@@ -1051,11 +1051,11 @@ static void show_node(uint32_t num)
                     cat_num(line, sizeof(line), nd->battery);
                     cat(line, sizeof(line), "%");
                 }
-                cat(line, sizeof(line), " · ");
+                cat(line, sizeof(line), ", ");
             }
             cat(line, sizeof(line), "air busy ");
             cat_num(line, sizeof(line), nd->chan_util_x10 / 10u);
-            cat(line, sizeof(line), "% · up ");
+            cat(line, sizeof(line), "%, up ");
             cat_num(line, sizeof(line), nd->uptime_s / 3600u);
             cat(line, sizeof(line), " h");
             ui->label(line, PURR_UI_ROLE_DIM);
@@ -1067,7 +1067,7 @@ static void show_node(uint32_t num)
             cat_num(line, sizeof(line), (uint32_t)(t10 / 10));
             cat(line, sizeof(line), ".");
             cat_num(line, sizeof(line), (uint32_t)(t10 % 10));
-            cat(line, sizeof(line), " °C · humidity ");
+            cat(line, sizeof(line), " °C, humidity ");
             cat_num(line, sizeof(line), nd->humidity);
             cat(line, sizeof(line), "%");
             ui->label(line, PURR_UI_ROLE_DIM);
@@ -1101,7 +1101,7 @@ static void show_channels(void)
         }
         char sub[48];
         copy(sub, sizeof(sub), s_cfg.ch[i].role == 1 ? "primary" : "secondary");
-        cat(sub, sizeof(sub), s_cfg.ch[i].keylen == 0 ? " · not encrypted" : " · encrypted");
+        cat(sub, sizeof(sub), s_cfg.ch[i].keylen == 0 ? ", not encrypted" : ", encrypted");
         s_h_row[i] = ui->row(s_cfg.ch[i].name, sub);
     }
     s_rows = PURR_MT_MAX_CHANNELS;

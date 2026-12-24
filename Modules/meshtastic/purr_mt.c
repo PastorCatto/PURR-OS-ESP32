@@ -415,7 +415,9 @@ static size_t slen(const char *s)
 static void copy_str(char *dst, size_t cap, const uint8_t *src, size_t n)
 {
     size_t k = n < cap - 1 ? n : cap - 1;
-    memcpy(dst, src, k);
+    if (k > 0) {                                       /* an empty field may come with no bytes at all */
+        memcpy(dst, src, k);
+    }
     dst[k] = '\0';
 }
 

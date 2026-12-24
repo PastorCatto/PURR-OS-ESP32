@@ -329,8 +329,21 @@ int main(void)
     CHECK(strcmp(in_peer[0], "#LongFast") == 0 && strcmp(in_name[0], "LongFast") == 0);
     CHECK(strncmp(in_text[0], "!0000beef: hello from afar", 26) == 0);          /* the sender is not known by name yet: its number */
 
-    /* a new node only listens: a text typed now fails and nothing goes on the air, not even the node's own announcements */
-    CHECK_EQ(s_tx_on, 0);
+    /* a new node sends and receives; with Listen only chosen (kept in tx.bin) a text typed now fails and nothing goes on the air */
+    CHECK_EQ(s_tx_on, 1);
+    s_tx_on = 0;
+    save_tx();
+    CHECK(file_len[5] == 1 && file_data[5][0] == 0);
+    load_tx();
+    CHECK_EQ(s_tx_on, 0);                   /* the choice stays */
+    file_data[5][0] = 7;
+    load_tx();
+    CHECK_EQ(s_tx_on, 0);                   /* a file that does not say "send" keeps the radio quiet */
+    file_len[5] = 0;
+    load_tx();
+    CHECK_EQ(s_tx_on, 1);                   /* no file: the default */
+    s_tx_on = 0;
+    air_sent_n = 0;
     out_w = 1;
     outq[0].id = 500;
     strcpy(outq[0].peer, "#LongFast");
@@ -341,7 +354,7 @@ int main(void)
     CHECK(deliv_id[0] == 500 && deliv_state[0] == PURR_MSGCC_FAILED);
     CHECK_EQ(timer_repeats, 0);             /* one tick at a time: a repeating timer's ticks crowd the button presses out of the app's queue */
     CHECK_EQ(timer_live, 1);
-    s_tx_on = 1;                                                                /* the owner turns Listen only off (kept in tx.bin) */
+    s_tx_on = 1;                                                                /* and back to sending */
     save_tx();
     CHECK(file_len[5] == 1 && file_data[5][0] == 1);
     deliv_n = 0;

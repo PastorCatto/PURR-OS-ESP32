@@ -19,7 +19,7 @@ static void car25519(gf o)
         o[i] += (1LL << 16);
         c = o[i] >> 16;
         o[(i + 1) * (i < 15)] += c - 1 + 37 * (c - 1) * (i == 15);
-        o[i] -= c << 16;
+        o[i] -= c * 65536;                  /* c may be negative: a shift of it would be undefined */
     }
 }
 

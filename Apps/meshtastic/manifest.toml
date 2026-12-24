@@ -1,6 +1,6 @@
 name = "meshtastic"
 version = "0.2.9"
-description = "Meshtastic: text messages over the LoRa mesh (US 915 LongFast to start). Shows up in Messages."
+description = "Meshtastic: send and receive texts over the LoRa mesh (US 915 LongFast to start)."
 class = "unprivileged"
 kind = "ui"
 sdk_version = "0.1.0"
