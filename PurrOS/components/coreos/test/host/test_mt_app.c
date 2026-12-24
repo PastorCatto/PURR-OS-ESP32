@@ -25,8 +25,9 @@ static void f_print(const char *s) { strncat(console_log, s, sizeof(console_log)
 static uint32_t f_uptime(void) { return clock_ms; }
 static void f_sleep(uint32_t ms) { clock_ms += ms; }
 static int timer_id = 7;
-static int f_timer_start(uint32_t ms, int repeat) { (void)ms; (void)repeat; return timer_id; }
-static void f_timer_cancel(int id) { (void)id; }
+static int timer_repeats, timer_live;          /* timers asked for as repeating; one-shots started and not cancelled */
+static int f_timer_start(uint32_t ms, int repeat) { (void)ms; timer_repeats += repeat != 0; timer_live++; return timer_id; }
+static void f_timer_cancel(int id) { if (id == timer_id && timer_live > 0) timer_live--; }
 
 static int f_open(const char *p, int flags)
 {
@@ -338,6 +339,8 @@ int main(void)
     CHECK_EQ(air_sent_n, 0);
     CHECK_EQ(deliv_n, 1);
     CHECK(deliv_id[0] == 500 && deliv_state[0] == PURR_MSGCC_FAILED);
+    CHECK_EQ(timer_repeats, 0);             /* one tick at a time: a repeating timer's ticks crowd the button presses out of the app's queue */
+    CHECK_EQ(timer_live, 1);
     s_tx_on = 1;                                                                /* the owner turns Listen only off (kept in tx.bin) */
     save_tx();
     CHECK(file_len[5] == 1 && file_data[5][0] == 1);

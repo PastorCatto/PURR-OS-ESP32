@@ -62,7 +62,7 @@ the board lacks, gets NULL):
 |---|---|
 | `console` | `write`, `print`, `read_line` (foreground only) |
 | `app` | `info`, `close_self`, `request_focus`, `post(name, data)`, `subscribe(prefix)`, `unsubscribe` |
-| `sched` | `uptime_ms`, `sleep_ms`, `timer_start(ms, repeat)`, `timer_cancel` (timers arrive as events) |
+| `sched` | `uptime_ms`, `sleep_ms`, `timer_start(ms, repeat)`, `timer_cancel` (timers arrive as events; four per app; at most one tick of a timer waits in the queue, so a slow app cannot crowd out its own button presses; a fired one-shot's place can be taken again) |
 | `storage` | open, read, write, seek, close, mkdir, remove, list, stat, rooted at the app's own folder |
 | `system` | uptime, free heap, largest free block, battery, time |
 | `event` | `emit`, `subscribe` (the bus behind the text event stream) |

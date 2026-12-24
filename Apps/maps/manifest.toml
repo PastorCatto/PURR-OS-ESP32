@@ -1,5 +1,5 @@
 name = "maps"
-version = "0.1.0"
+version = "0.1.1"
 description = "Street maps drawn in low-poly 3D from OpenStreetMap data, kept on the SD card or downloaded over Wi-Fi from your own map server."
 class = "unprivileged"
 kind = "game"

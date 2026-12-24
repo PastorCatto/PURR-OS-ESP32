@@ -1,5 +1,5 @@
 name = "doom"
-version = "0.1.0"
+version = "0.1.1"
 description = "Doom. Put the game file (doom1.wad) on the SD card in /sd/purr/doom/."
 class = "unprivileged"
 kind = "game"

@@ -55,6 +55,8 @@ static int use_ext_stacks(void)
 #define EXT_STACK_OF(d) ((d)->t2.kind == PURR_APP_KIND_GAME ? APP_STACK_GAME_BYTES : APP_STACK_EXT_BYTES)
 #define APP_INTERNAL_EXT    1024           /* what such an app still holds in fast RAM: its task record, and slack */
 #define MAX_TIMERS        4
+/* A timer's number is its place (0 .. MAX_TIMERS-1) plus 1, plus MAX_TIMERS for each time a timer has been made before it. */
+#define TIMER_PLACE(id)    (((id) - 1) % MAX_TIMERS)
 #define EVENT_RING        16
 #define REPLY_LEN         1536
 #define CONF_PATH         "/etc/apps.conf"
@@ -91,6 +93,10 @@ typedef struct {
     char name[PURR_RT_NAME_LEN];
     volatile int result;
     TimerHandle_t timer[MAX_TIMERS];
+    volatile int timer_id[MAX_TIMERS];     /* the number timer_start gave the timer in each place; a number is not given twice, so an old one cancels nothing */
+    volatile int tick_queued[MAX_TIMERS];  /* the timer whose tick is waiting in the queue: a slow app is sent one, never a backlog */
+    volatile int timer_done[MAX_TIMERS];   /* a one-shot that has fired: its place may be taken again */
+    unsigned timer_seq;
     char line[96];
     int linelen;
     purr_up_set_t up;             /* the memory the app owns: image (two views) and task stack, for purr_catrt_ptr_ok */
@@ -685,6 +691,9 @@ static void app_task(void *arg)
             }
             continue;
         }
+        if (m.has_aev && m.aev.type == PURR_APPEV_TIMER && m.aev.arg > 0 && d->tick_queued[TIMER_PLACE(m.aev.arg)] == m.aev.arg) {
+            d->tick_queued[TIMER_PLACE(m.aev.arg)] = 0;     /* taken: the next one may be queued while this one is handled */
+        }
         if (m.has_aev) {
             m.aev.name = m.has_name ? m.name : NULL;
             m.aev.data = m.has_data ? m.data : NULL;
@@ -909,14 +918,29 @@ static void cc_sleep_ms(uint32_t ms)
 static void timer_cb(TimerHandle_t t)
 {
     uintptr_t code = (uintptr_t)pvTimerGetTimerID(t);
-    rtdev_t *d = &s_dev[code >> 8];
+    rtdev_t *d = &s_dev[code >> 24];
+    int id = (int)(code & 0xffffff), at = TIMER_PLACE(id);
+    if (d->timer_id[at] != id) {
+        return;                                 /* cancelled and replaced while it was firing */
+    }
+    if (uxTimerGetReloadMode(t) == pdFALSE) {
+        d->timer_done[at] = 1;
+    }
+    /* One tick of a timer waits at a time: a handler slower than its timer would otherwise fill the queue, and a full queue drops the
+     * user's presses, so that the app cannot be left. */
+    if (d->tick_queued[at] == id) {
+        return;
+    }
     app_msg_t m;
     memset(&m, 0, sizeof(m));
     m.has_aev = 1;
     m.aev.type = PURR_APPEV_TIMER;
-    m.aev.arg = (int32_t)(code & 0xff) + 1;
+    m.aev.arg = id;
     m.ev.type = PURR_RT_EV_APP;
-    q_post(d, &m);                              /* a full queue drops the tick, as it should */
+    d->tick_queued[at] = id;
+    if (q_post(d, &m) != 0) {                   /* a full queue drops the tick, as it should */
+        d->tick_queued[at] = 0;
+    }
 }
 
 static int cc_timer_start(uint32_t ms, int repeat)
@@ -925,31 +949,44 @@ static int cc_timer_start(uint32_t ms, int repeat)
     if (d == NULL) {
         return -1;
     }
-    for (int i = 0; i < MAX_TIMERS; i++) {
-        if (d->timer[i] == NULL) {
-            uintptr_t code = ((uintptr_t)(d - s_dev) << 8) | (uintptr_t)i;
-            TimerHandle_t t = xTimerCreate("apptmr", pdMS_TO_TICKS(ms ? ms : 1),
-                                           repeat ? pdTRUE : pdFALSE, (void *)code, timer_cb);
-            if (t == NULL) {
-                return -1;
-            }
-            d->timer[i] = t;
-            xTimerStart(t, 0);
-            return i + 1;
-        }
+    int at = 0;
+    while (at < MAX_TIMERS && d->timer[at] != NULL) {
+        at++;
     }
-    return -1;
+    if (at == MAX_TIMERS) {                     /* all taken: a one-shot that has fired is finished with (it need not have been cancelled) */
+        for (at = 0; at < MAX_TIMERS && !d->timer_done[at]; at++) {
+        }
+        if (at == MAX_TIMERS) {
+            return -1;
+        }
+        xTimerDelete(d->timer[at], 0);
+        d->timer[at] = NULL;
+    }
+    int id = at + 1 + MAX_TIMERS * (int)(d->timer_seq++ % 1000000u);
+    uintptr_t code = ((uintptr_t)(d - s_dev) << 24) | (uintptr_t)id;
+    TimerHandle_t t = xTimerCreate("apptmr", pdMS_TO_TICKS(ms ? ms : 1), repeat ? pdTRUE : pdFALSE, (void *)code, timer_cb);
+    if (t == NULL) {
+        return -1;
+    }
+    d->timer_done[at] = 0;
+    d->timer_id[at] = id;
+    d->timer[at] = t;
+    xTimerStart(t, 0);
+    return id;
 }
 
 static void cc_timer_cancel(int id)
 {
     rtdev_t *d = cur_dev();
-    if (d == NULL || id < 1 || id > MAX_TIMERS || d->timer[id - 1] == NULL) {
+    if (d == NULL || id < 1 || d->timer[TIMER_PLACE(id)] == NULL || d->timer_id[TIMER_PLACE(id)] != id) {
         return;
     }
-    xTimerStop(d->timer[id - 1], 0);
-    xTimerDelete(d->timer[id - 1], 0);
-    d->timer[id - 1] = NULL;
+    int at = TIMER_PLACE(id);
+    d->timer_id[at] = 0;
+    d->timer_done[at] = 0;
+    xTimerStop(d->timer[at], 0);
+    xTimerDelete(d->timer[at], 0);
+    d->timer[at] = NULL;
 }
 
 static const purr_cc_sched_t s_cc_sched = {

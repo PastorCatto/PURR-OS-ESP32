@@ -1908,6 +1908,14 @@ static void pump(void)
     }
 }
 
+/* One tick at a time. A repeating timer kept queueing ticks while a receive or a send was still waiting on the radio; the app's queue filled,
+ * a full queue drops the button presses, and the app could not be left. */
+static void tick_next(void)
+{
+    sc->timer_cancel(s_timer);                                          /* a fired one-shot still holds its place */
+    s_timer = sc->timer_start(TICK_MS, 0);
+}
+
 static int on_create(const purr_app_env_t *env, const void *state, uint32_t len)
 {
     (void)state;
@@ -1965,7 +1973,7 @@ static int on_create(const purr_app_env_t *env, const void *state, uint32_t len)
         publish_peers();
     }
     try_lease();
-    s_timer = sc->timer_start(TICK_MS, 1);
+    tick_next();
     if (ui != NULL) {
         show_home();
     }
@@ -1976,6 +1984,7 @@ static void on_event(const purr_app_event_t *ev)
 {
     if (ev->type == PURR_APPEV_TIMER && (int)ev->arg == s_timer) {
         pump();
+        tick_next();
     } else if (ev->type == PURR_APPEV_UI && ev->name != NULL && ui != NULL) {
         if (streq(ev->name, "click")) {
             click((int)ev->arg);

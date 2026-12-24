@@ -550,7 +550,7 @@ static void on_event(const purr_app_event_t *ev)
         return;
     }
     if (ev->type == PURR_APPEV_TIMER && s_front && s_fb != NULL) {
-        s_timer = -1;
+        stop_timer();                             /* a fired one-shot still holds one of the app's few timers */
         step();
     }
 }
