@@ -149,3 +149,29 @@ class ShellBuildTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class OffsetUseTests(unittest.TestCase):
+    """A shell may use an OS name only at its own address: the loader writes that address and nothing else."""
+
+    RELOCS = ("\n"
+              "Relocation section '.rela.literal.check' at offset 0x100 contains 3 entries:\n"
+              " Offset     Info    Type                Sym. Value  Symbol's Name + Addend\n"
+              "00000000  00000b02 R_XTENSA_32            00000000   _ctype_ + 1\n"
+              "00000004  00000c02 R_XTENSA_32            00000000   lv_label_class + 0\n"
+              "00000008  00000102 R_XTENSA_32            00000000   .rodata.str1.1 + 2c\n"
+              "Relocation section '.rela.debug_info' at offset 0x200 contains 1 entry:\n"
+              " Offset     Info    Type                Sym. Value  Symbol's Name + Addend\n"
+              "00000000  00000b02 R_XTENSA_32            00000000   lv_label_class + 10\n")
+
+    def shells(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("shells_under_test", os.path.join(os.path.dirname(__file__), "..", "scripts", "shells.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_an_offset_into_an_exported_name_is_reported(self):
+        self.assertEqual(self.shells().offset_refs(self.RELOCS, {"_ctype_", "lv_label_class"}), ["_ctype_ + 1"])
+
+    def test_the_modules_own_data_may_be_used_with_offsets(self):
+        self.assertEqual(self.shells().offset_refs(self.RELOCS, {"lv_label_class"}), [])

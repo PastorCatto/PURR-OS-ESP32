@@ -17,12 +17,10 @@
 #include <string.h>
 #include <time.h>
 
-#include "esp_heap_caps.h"
 #include "lvgl.h"
 
 #include "commands.h"
 #include "purr_brand.h"
-#include "purr_catrt.h"
 #include "purr_holo_priv.h"
 #include "purr_lvgl.h"
 #include "purr_net.h"
@@ -37,11 +35,10 @@
 static lv_obj_t *s_shade;               /* the dimmed area, between the bars */
 static lv_obj_t *s_panel;               /* the panel that slides down */
 static lv_obj_t *s_time, *s_date;
-static lv_obj_t *s_task_sub;
 static lv_obj_t *s_dev_row;
 static lv_obj_t *s_notes;               /* the notification rows, newest first */
 static lv_obj_t *s_empty;
-static lv_obj_t *s_list;                /* ongoing rows, notifications, "No notifications" */
+static lv_obj_t *s_list;                /* ongoing rows, notifications, "No notifications": the part that scrolls */
 static lv_obj_t *s_qs;                  /* the tiles */
 static lv_obj_t *s_tile_sub[N_TILES];   /* the second line of a tile: its state */
 static lv_obj_t *s_bat_sub;
@@ -158,11 +155,6 @@ static void qs_refresh(void);
 
 static void refresh_ongoing(void)
 {
-    static purr_catrt_task_t tasks[16];
-    int n = purr_catrt_tasks(tasks, 16);
-    char line[64];
-    snprintf(line, sizeof(line), "%d running, %u KB fast RAM free", n, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
-    lv_label_set_text(s_task_sub, line);
     if (purr_security_dev_active()) {
         lv_obj_remove_flag(s_dev_row, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -199,6 +191,8 @@ void hl_shade_toggle(void)
     refresh_ongoing();
     lv_obj_remove_flag(s_shade, LV_OBJ_FLAG_HIDDEN);
     lv_obj_update_layout(s_panel);
+    lv_obj_scroll_to(s_list, 0, 0, LV_ANIM_OFF);                        /* newest notifications first */
+    lv_obj_scroll_to(s_qs, 0, 0, LV_ANIM_OFF);
     lv_obj_set_y(s_panel, -lv_obj_get_height(s_panel));
     slide(1);
 }
@@ -297,13 +291,6 @@ static void clear_clicked(lv_event_t *e)
     (void)e;
     lv_obj_clean(s_notes);
     note_changed();
-}
-
-static void tasks_clicked(lv_event_t *e)
-{
-    (void)e;
-    hl_shade_close();
-    w10m_tasks_open_full();
 }
 
 static void dev_clicked(lv_event_t *e)
@@ -419,7 +406,8 @@ static void qs_build(lv_obj_t *parent)
     s_qs = lv_obj_create(parent);
     lv_obj_remove_style_all(s_qs);
     lv_obj_set_width(s_qs, LV_PCT(100));
-    lv_obj_set_height(s_qs, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(s_qs, 1);                                    /* as the list: the handle stays at the bottom */
+    lv_obj_set_scroll_dir(s_qs, LV_DIR_VER);
     lv_obj_set_flex_flow(s_qs, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_all(s_qs, purr_ui_dp(4), 0);
     lv_obj_set_style_pad_gap(s_qs, purr_ui_dp(4), 0);                    /* the 4 dp between tiles (quick_settings_tile spacing) */
@@ -482,7 +470,6 @@ void hl_shade_build(void)
     s_panel = lv_obj_create(s_shade);
     lv_obj_remove_style_all(s_panel);
     lv_obj_set_width(s_panel, cw());
-    lv_obj_set_height(s_panel, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(s_panel, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
     lv_obj_set_flex_flow(s_panel, LV_FLEX_FLOW_COLUMN);
@@ -506,10 +493,10 @@ void hl_shade_build(void)
     s_list = lv_obj_create(s_panel);
     lv_obj_remove_style_all(s_list);
     lv_obj_set_width(s_list, LV_PCT(100));
-    lv_obj_set_height(s_list, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(s_list, 1);                                    /* all the room between the header and the handle */
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_clear_flag(s_list, LV_OBJ_FLAG_SCROLLABLE);
-    make_row(s_list, "Task manager", "", tasks_clicked, NULL, &s_task_sub);
+    lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_AUTO);
     s_dev_row = make_row(s_list, "Developer mode", "Open the Developer Portal", dev_clicked, NULL, NULL);
 
     s_notes = lv_obj_create(s_list);
@@ -517,8 +504,7 @@ void hl_shade_build(void)
     lv_obj_set_width(s_notes, LV_PCT(100));
     lv_obj_set_height(s_notes, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_notes, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scroll_dir(s_notes, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(s_notes, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_clear_flag(s_notes, LV_OBJ_FLAG_SCROLLABLE);
 
     s_empty = lv_obj_create(s_list);
     lv_obj_remove_style_all(s_empty);
@@ -556,7 +542,12 @@ void hl_shade_layout(void)
     lv_obj_set_style_bg_opa(s_shade, hl_transparent() ? LV_OPA_60 : LV_OPA_COVER, 0);
     lv_obj_set_pos(s_shade, 0, HL_STATUS_H);
     lv_obj_set_width(s_panel, cw());
-    lv_obj_set_style_max_height(s_notes, area_h() - purr_ui_dp(56 + 64 + 22 + 64 + 6), 0);
+    lv_obj_set_height(s_panel, area_h());                             /* down to the nav bar, whatever it holds */
+    int th = (area_h() - purr_ui_dp(56 + 22) - 3 * purr_ui_dp(4)) / 2;   /* two rows of tiles between the header and the handle */
+    th = th > purr_ui_dp(86) ? purr_ui_dp(86) : th < purr_ui_dp(72) ? purr_ui_dp(72) : th;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(s_qs); i++) {
+        lv_obj_set_height(lv_obj_get_child(s_qs, i), th);
+    }
     if (!s_open) {
         lv_obj_add_flag(s_shade, LV_OBJ_FLAG_HIDDEN);
     }

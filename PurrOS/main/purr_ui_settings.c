@@ -557,13 +557,26 @@ static void timeout_cb(lv_event_t *e)
 
 static void remote_display_cb(lv_event_t *e);
 
+/* what "builtin" is in this image: it is the shell compiled into the kernel, not the look of whichever theme is running now */
+#if CONFIG_PURR_SHELL_HOLO
+#define BUILTIN_SHELL_NAME "Holo (built in)"
+#elif CONFIG_PURR_SHELL_IPOD
+#define BUILTIN_SHELL_NAME "iPod (built in)"
+#elif CONFIG_PURR_SHELL_WHEEL
+#define BUILTIN_SHELL_NAME "Click Wheel (built in)"
+#elif CONFIG_PURR_SHELL_TYPE
+#define BUILTIN_SHELL_NAME "Type (built in)"
+#else
+#define BUILTIN_SHELL_NAME "Android 2.2 (built in)"
+#endif
+
 /* The Interface choice: the built-in shell, every installed shell, Navigation. On the 4.4-style shell it is its own page (Personalization > Shells and themes). */
 static void interface_block(void)
 {
     cm_title(s_body, "Interface");
     s_shell_n = purr_shell_list(s_shells, SHELL_MAX);
     char names[SHELL_MAX * 64 + 80];
-    snprintf(names, sizeof(names), "%s", purr_theme_holo() ? "Holo (built in)" : "Android 2.2 (built in)");
+    snprintf(names, sizeof(names), "%s", BUILTIN_SHELL_NAME);
     for (int i = 0; i < s_shell_n; i++) {
         size_t n = strlen(names);
         snprintf(names + n, sizeof(names) - n, "\n%s%s", s_shells[i].name,

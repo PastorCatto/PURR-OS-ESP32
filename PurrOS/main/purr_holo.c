@@ -1217,6 +1217,13 @@ static void *build_cb(void *arg)
     return NULL;
 }
 
+/* the listener is given the view too; the painter only wants the app */
+static void view_changed(const char *app, const char *view)
+{
+    (void)view;
+    purr_appscreen_view_changed(app);
+}
+
 esp_err_t purr_holo_start(void)
 {
     purr_theme_set_skin(PURR_SKIN_ANDROID);              /* the Android layout of the shared screens (Back is a key, lists) in the 4.4 look */
@@ -1228,7 +1235,7 @@ esp_err_t purr_holo_start(void)
     purr_lvgl_set_trackball_hold(home_hold, HOLD_HOME_MS);           /* holding the trackball's button is Home */
     purr_wallpaper_set_listener(wallpaper_changed);
     purr_wallpaper_register();
-    purr_catrt_set_view_listener(purr_appscreen_view_changed);
+    purr_catrt_set_view_listener(view_changed);
     purr_catrt_ui_init();
     purr_catrt_game_init();
     purr_power_sys_set_repaint(purr_ui_service_repaint);              /* the panel sleeps with the screen; wake draws the current picture first */

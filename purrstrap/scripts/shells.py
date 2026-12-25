@@ -126,6 +126,21 @@ def pack_source(path):
             "purr_shell_pack_end:\n" % path.replace("\\", "/"))
 
 
+def offset_refs(relocs, names):
+    """Uses of an OS name with an offset added (`&table[1]`, newlib's ctype macros), from `readelf -rW` of one object: "name + offset" for each. The loader
+    can only write a name's own address, so such a use would be left pointing nowhere, or at the next name if the offset were 4."""
+    bad, section = set(), ""
+    for line in relocs.splitlines():
+        m = re.match(r"Relocation section '([^']+)'", line)
+        if m:
+            section = m.group(1)
+            continue
+        f = line.split()
+        if ".debug" not in section and len(f) >= 7 and f[2].startswith("R_") and f[-3] in names and f[-2] in ("+", "-") and int(f[-1], 16) != 0:
+            bad.add("%s %s %d" % (f[-3], f[-2], int(f[-1], 16)))
+    return sorted(bad)
+
+
 def _missing(stderr):
     return sorted(set(re.findall(r"undefined reference to [`']([^'`]+)'", stderr)))
 
@@ -148,6 +163,14 @@ def build_one(ctx, tools, flags, sources, out_dir, tag, base, entries, pack=""):
         code = ctx.run([gcc] + flags + ["-c", source, "-o", obj])
         if code != 0:
             ctx.error(f"compile failed ({tag}): {source}")
+            return None
+        relocs = subprocess.run([readelf, "-rW", obj], capture_output=True, text=True)
+        if relocs.returncode != 0:
+            ctx.error(f"readelf failed: {obj}")
+            return None
+        bad = offset_refs(relocs.stdout, {n for _k, n, _t in entries})
+        if bad:
+            ctx.error("%s uses an OS name with an offset, which the loader cannot patch: %s" % (source, ", ".join(bad)))
             return None
         objs.append(obj)
     ld = os.path.join(out_dir, f"shell_{tag}.ld")
@@ -213,7 +236,7 @@ def build(ctx, board, source, kernel_build, name, version, out, exports="", buil
     try:
         with open(def_path, encoding="utf-8") as fh:
             entries = shellabi.parse_def(fh.read())
-        flags = module_flags(kernel_flags(cc)) + ["-I", os.path.join(ctx.repo_root, "PurrOS", "main")]      # the shell's own headers (the kernel finds them next to its sources)
+        flags = module_flags(kernel_flags(cc)) + ["-I", os.path.join(ctx.repo_root, "PurrOS", "main"), "-include", "purr_shell_ctype.h"]      # the shell's own headers (the kernel finds them next to its sources)
     except (shellabi.ShellAbiError, OSError) as e:
         ctx.error(str(e))
         return 1

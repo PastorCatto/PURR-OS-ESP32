@@ -40,6 +40,8 @@
 #include "purr_appmgr.h"
 #include "purr_catrt.h"
 #include "purr_fs.h"
+#include "purr_store.h"
+#include "purr_ui_appscreen.h"
 #include "purr_ui_service.h"
 #include "purr_ui_theme.h"
 #include "purr_wallpaper.h"
@@ -85,6 +87,20 @@ static int rows(void) { int r = (pages_h() - 14) / CELL_H; return r < 1 ? 1 : r;
 /* ---------------------------------------------------------------- the app list */
 
 /* The shell's Settings, then the installed apps that verify (an unsigned app is never listed, so it can never be started from here either). */
+static void drawer_open(void);
+
+static int s_vouch_tries;                   /* the Store may vouch for an installed app a moment after the home screen is up */
+
+static void vouch_retry_cb(lv_timer_t *t)
+{
+    (void)t;                                /* one shot: LVGL deletes it */
+    int drawer = s_drawer != NULL;
+    and_home_reload();
+    if (drawer) {
+        drawer_open();
+    }
+}
+
 static void load_apps(void)
 {
     static purr_app_registry_t reg;                     /* ~1.6 KB: not for the UI task's stack */
@@ -98,9 +114,18 @@ static void load_apps(void)
     if (purr_login_current()->name[0] != '\0') {
         purr_apps_scan_current_user(&reg);
     }
+    if (purr_store_vouch_retry_pending()) {
+        if (s_vouch_tries++ < 6) {
+            lv_timer_t *rt = lv_timer_create(vouch_retry_cb, 3000, NULL);
+            lv_timer_set_repeat_count(rt, 1);
+        }
+    } else {
+        s_vouch_tries = 0;
+    }
     for (int i = 0; i < reg.count && s_napps < MAX_APPS; i++) {
         const purr_app_entry_t *a = &reg.apps[i];
-        if (!a->chip_ok || !(a->verified || purr_security_unsigned_apps_allowed()) || strcmp(a->name, "Settings") == 0) {
+        if (!a->chip_ok || !(a->verified || purr_security_unsigned_apps_allowed()) || strcmp(a->name, "Settings") == 0 ||
+            strcmp(a->name, "storesvc") == 0) {       /* the Store's background companion: not an app to open */
             continue;
         }
         d = &s_apps[s_napps++];
@@ -316,6 +341,12 @@ typedef struct {
     char name[PURR_APP_NAME_LEN];
 } open_job_t;
 
+static void *appscreen_open_cb(void *arg)
+{
+    purr_appscreen_open((const char *)arg);
+    return NULL;
+}
+
 static void open_task(void *arg)
 {
     open_job_t *j = arg;
@@ -327,6 +358,15 @@ static void open_task(void *arg)
         char msg[200];
         snprintf(msg, sizeof(msg), "%s", out[0] ? out : "could not start");
         purr_android_notify(j->name, msg);
+    } else {
+        for (int i = 0; i < 20 && !purr_catrt_serves_views(j->name); i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));             /* a v3 app is up a moment after the open */
+        }
+        if (purr_catrt_serves_views(j->name)) {         /* it draws nothing (Messages): the shell paints its description, with the app in front */
+            snprintf(line, sizeof(line), "focus %s", j->name);
+            purr_catrt_dispatch(line, out, sizeof(out));
+            purr_ui_service_run(appscreen_open_cb, j->name, NULL);
+        }
     }
     free(j);
     vTaskDelete(NULL);

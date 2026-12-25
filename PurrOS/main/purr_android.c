@@ -51,6 +51,7 @@
 #include "purr_power_plat.h"
 #include "purr_settings.h"
 #include "purr_statusicons.h"
+#include "purr_ui_appscreen.h"        /* apps that describe their screens (purr_app_abi.h, serve_views) */
 #include "purr_ui_assets.h"
 #include "purr_ui_config.h"
 #include "purr_ui_service.h"
@@ -506,7 +507,7 @@ static void build_keys(void)
 static int home_is_showing(void)
 {
     return !w10m_settings_is_open() && !w10m_devportal_is_open() && !w10m_tasks_is_open() && !and_shade_is_open() &&
-           !and_drawer_is_open();
+           !and_drawer_is_open() && !purr_catrt_ui_is_open() && !purr_appscreen_is_open();
 }
 
 void and_go_home(void)
@@ -522,6 +523,7 @@ void and_go_home(void)
     for (int i = 0; i < 4 && w10m_devportal_is_open(); i++) {
         w10m_devportal_back();
     }
+    purr_appscreen_close();                             /* the screens of a view-serving app (Messages) */
     purr_catrt_home();                                  /* the app in front steps back; it is not closed */
     and_home_reset();
 }
@@ -545,6 +547,8 @@ void and_back(void)
         w10m_settings_back();
     } else if (w10m_devportal_is_open()) {
         w10m_devportal_back();
+    } else if (purr_appscreen_is_open()) {
+        purr_appscreen_back();
     } else {
         purr_catrt_ui_back();                           /* an app's window goes back or closes; on the home screen there is nothing to do */
     }
@@ -638,6 +642,7 @@ static void relayout(void)
     w10m_settings_layout();
     w10m_devportal_layout();
     purr_catrt_ui_layout();
+    purr_appscreen_layout();
     and_lock_layout();
     and_signin_layout();
     status_layout();
@@ -849,8 +854,16 @@ static void *build_cb(void *arg)
     return NULL;
 }
 
+/* the listener is given the view too; the painter only wants the app */
+static void view_changed(const char *app, const char *view)
+{
+    (void)view;
+    purr_appscreen_view_changed(app);
+}
+
 esp_err_t purr_android_start(void)
 {
+    purr_catrt_set_view_listener(view_changed);
     purr_lvgl_set_scroll_handler(purr_catrt_ui_scroll);              /* the trackball scrolls the app window on screen */
     purr_lvgl_set_key_hook(key_hook);                                /* Esc is Back */
     purr_lvgl_set_trackball_hold(home_hold, HOLD_HOME_MS);           /* holding the trackball's button is Home */

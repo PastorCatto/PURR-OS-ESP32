@@ -383,7 +383,7 @@ static int activate(void)
         osk_open(o);
         return 1;
     }
-    struct _lv_indev_t *kb = purr_lvgl_keypad();
+    struct lv_indev_t *kb = purr_lvgl_keypad();
     /* What a finger does, in the order it does it: a switch flips on the release, a button's handler hears the click. A handler may close the page it is on, which
      * deletes the control: lv_obj_send_event says so, and nothing more is sent. */
     if (lv_obj_send_event(o, LV_EVENT_PRESSED, kb) != LV_RESULT_OK) {

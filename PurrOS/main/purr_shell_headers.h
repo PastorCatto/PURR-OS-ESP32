@@ -48,6 +48,21 @@
 #include "purr_net.h"
 #include "purr_vm.h"
 #include "purr_px_pair.h"
+#include <ctype.h>
+#include <strings.h>
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "purr_form.h"
+#include "purr_fs.h"
+#include "purr_radio_bars.h"
+#include "purr_rdterm.h"
+#include "purr_rdview.h"
+#include "purr_statusicons.h"
+#include "purr_store.h"
+#include "purr_ui_appscreen.h"
+#include "purr_ui_keys.h"
+#include "purr_ui_widgets.h"
+#include "purr_uidesc.h"
 #include "purr_rdclient.h"
 
 #endif /* PURR_SHELL_HEADERS_H */

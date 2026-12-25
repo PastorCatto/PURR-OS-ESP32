@@ -474,7 +474,7 @@ int purr_lvgl_indev_is_remote_key(const struct lv_indev_t *in)
     return s_kbd_remote && s_lv_kbd != NULL && in == s_lv_kbd;
 }
 
-struct _lv_indev_t *purr_lvgl_keypad(void)
+struct lv_indev_t *purr_lvgl_keypad(void)
 {
     return s_lv_kbd;
 }

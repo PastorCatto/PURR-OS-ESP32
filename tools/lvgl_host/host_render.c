@@ -342,6 +342,93 @@ static void mock_compose(lv_obj_t *s_body)
     purr_ui_button(bar, "Send", NULL, NULL);
 }
 
+/* ---- proposals: the remote administrator (plan9.md) and the second screen (RemoteDisplay/SPEC.md). Pictures only, nothing behind them yet. ---- */
+static lv_obj_t *mock_note(lv_obj_t *body, const char *text)
+{
+    lv_obj_t *l = purr_ui_dim(body, text);
+    lv_obj_set_width(l, W - 24);
+    return l;
+}
+
+static void mock_gap_button(lv_obj_t *body, const char *text)
+{
+    purr_ui_space(body, 8);
+    purr_ui_button(body, text, NULL, NULL);
+}
+
+static void mock_remote(void)
+{
+    lv_obj_t *b;
+    b = mock_screen("Remote administrator", NULL);
+    purr_ui_title(b, "Signing you out in 0:24");
+    purr_ui_space(b, 6);
+    lv_obj_t *t = purr_ui_text(b, "An administrator is signing in over Wi-Fi.\nSave your work.");
+    lv_obj_set_width(t, W - 24);
+    lv_obj_t *bar = lv_bar_create(b);
+    lv_obj_set_size(bar, W - 24, 6);
+    lv_bar_set_value(bar, 80, LV_ANIM_OFF);
+    purr_ui_space(b, 8);
+    mock_note(b, "Only an administrator of this device can cancel.");
+    mock_gap_button(b, "Cancel (administrator)");
+    run(400);
+    snap("mock-admin-1-warning");
+
+    b = mock_screen("Cancel the sign-in", "0:19");
+    mock_row(b, "Administrator", "alex", 0);
+    purr_ui_space(b, 6);
+    purr_ui_input(b, NULL, "Password", 1);
+    mock_gap_button(b, "Cancel the sign-in");
+    mock_gap_button(b, "Back");
+    run(400);
+    snap("mock-admin-2-cancel");
+
+    b = mock_screen("Remote administrator", "Wi-Fi");
+    purr_ui_title(b, "In use from elsewhere");
+    purr_ui_space(b, 6);
+    t = purr_ui_text(b, "You were signed out. The sign-in screen comes back when the administrator is done.");
+    lv_obj_set_width(t, W - 24);
+    purr_ui_space(b, 8);
+    mock_note(b, "Since 10:42. Nothing of the session shows on this screen.");
+    mock_gap_button(b, "End it (administrator)");
+    run(400);
+    snap("mock-admin-3-device");
+
+    b = mock_screen("Administrator", "Wi-Fi");
+    mock_row(b, "Terminal", "This device's command line", 0);
+    mock_row(b, "Files", "Storage and the SD card", 0);
+    mock_row(b, "Meshtastic admin", "Nodes you manage", 0);
+    mock_gap_button(b, "End session");
+    run(400);
+    snap("mock-admin-4-desktop");
+
+    b = mock_screen("Security", NULL);
+    mock_hdr(b, "REMOTE ADMINISTRATOR");
+    mock_switch_row(b, "Allow remote sign-in", "Chosen at setup: on", 1);
+    mock_note(b, "A paired administrator can sign you out after a 30 second warning and use this device from elsewhere. "
+                 "You can turn this off here. Turning it on again takes setup.");
+    run(400);
+    snap("mock-admin-5-setting");
+
+    b = mock_screen("Second screens", NULL);
+    mock_row(b, "Study PC", "480 x 320, connected", 0);
+    mock_hdr(b, "SHOWS");
+    mock_row(b, "Companion", "Clock and notifications", 1);
+    mock_row(b, "An app", "Move one there from Recents", 0);
+    mock_hdr(b, "SITS");
+    purr_ui_dropdown(b, "Right of this screen\nLeft of this screen\nAbove this screen\nBelow this screen", 0, W - 24, NULL);
+    run(400);
+    snap("mock-second-1-settings");
+
+    b = mock_screen("Maps", NULL);
+    mock_row(b, "Show on Study PC", "It stays open there; this screen goes home", 0);
+    mock_row(b, "App info", "Permissions and storage", 0);
+    mock_row(b, "Close", "", 0);
+    purr_ui_space(b, 8);
+    mock_note(b, "Opens from a long press on the app in Recents. The same menu on the second screen says Bring back.");
+    run(400);
+    snap("mock-second-2-move");
+}
+
 static void mock_apps(void)
 {
     lv_obj_t *b;
@@ -452,6 +539,7 @@ int main(int argc, char **argv)
     return 0;
 #endif
 #ifdef CONFIG_PURR_SHELL_HOLO
+    mock_remote();
     mock_apps();                                   /* the Settings and Messages proposals first: no wizard has been started yet, so no wizard timer is running */
 #endif
 

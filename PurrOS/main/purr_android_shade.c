@@ -20,13 +20,11 @@
 #include <string.h>
 #include <time.h>
 
-#include "esp_heap_caps.h"
 #include "lvgl.h"
 
 #include "commands.h"
 #include "purr_android_priv.h"
 #include "purr_brand.h"
-#include "purr_catrt.h"
 #include "purr_ui_theme.h"
 
 #define MAX_NOTES 8
@@ -38,7 +36,8 @@
 static lv_obj_t *s_shade;               /* the dimmed area, between the two strips */
 static lv_obj_t *s_panel;               /* the grey panel that slides down */
 static lv_obj_t *s_date;
-static lv_obj_t *s_task_sub;
+static lv_obj_t *s_list;                /* the ongoing row and the notifications: the part that scrolls */
+static lv_obj_t *s_ongoing;             /* the "Ongoing" heading */
 static lv_obj_t *s_dev_row;
 static lv_obj_t *s_notes;               /* the notification rows, newest first */
 static lv_obj_t *s_empty;
@@ -141,14 +140,11 @@ static void slide(int open)
 
 static void refresh_ongoing(void)
 {
-    static purr_catrt_task_t tasks[16];
-    int n = purr_catrt_tasks(tasks, 16);
-    char line[64];
-    snprintf(line, sizeof(line), "%d running, %u KB fast RAM free", n, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
-    lv_label_set_text(s_task_sub, line);
-    if (purr_security_dev_active()) {
+    if (purr_security_dev_active()) {                                   /* the only ongoing row: with it off there is no "Ongoing" heading either */
+        lv_obj_remove_flag(s_ongoing, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(s_dev_row, LV_OBJ_FLAG_HIDDEN);
     } else {
+        lv_obj_add_flag(s_ongoing, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_dev_row, LV_OBJ_FLAG_HIDDEN);
     }
     time_t now = time(NULL);
@@ -174,6 +170,7 @@ void and_shade_toggle(void)
     refresh_ongoing();
     lv_obj_remove_flag(s_shade, LV_OBJ_FLAG_HIDDEN);
     lv_obj_update_layout(s_panel);
+    lv_obj_scroll_to(s_list, 0, 0, LV_ANIM_OFF);                        /* newest notifications first */
     lv_obj_set_y(s_panel, -lv_obj_get_height(s_panel));
     slide(1);
 }
@@ -276,13 +273,6 @@ static void clear_clicked(lv_event_t *e)
     note_changed();
 }
 
-static void tasks_clicked(lv_event_t *e)
-{
-    (void)e;
-    and_shade_close();
-    w10m_tasks_open();
-}
-
 static void dev_clicked(lv_event_t *e)
 {
     (void)e;
@@ -319,7 +309,6 @@ void and_shade_build(void)
     s_panel = lv_obj_create(s_shade);
     lv_obj_remove_style_all(s_panel);
     lv_obj_set_width(s_panel, LV_PCT(100));
-    lv_obj_set_height(s_panel, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(s_panel, lv_color_hex(0x2C2C2C), 0);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
     lv_obj_set_flex_flow(s_panel, LV_FLEX_FLOW_COLUMN);
@@ -329,12 +318,19 @@ void and_shade_build(void)
     bar_label(head, PURR_BRAND_PRODUCT, 0xC8C8C8, LV_ALIGN_LEFT_MID, 6);
     s_date = bar_label(head, "", 0xC8C8C8, LV_ALIGN_RIGHT_MID, -6);
 
-    lv_obj_t *ongoing = bar(s_panel, LABEL_H, 0x5A5A5A, 0x3F3F3F);
-    bar_label(ongoing, "Ongoing", 0xE8E8E8, LV_ALIGN_LEFT_MID, 6);
-    make_row(s_panel, "Task manager", "", tasks_clicked, NULL, &s_task_sub);
-    s_dev_row = make_row(s_panel, "Developer mode", "Open the Developer Portal", dev_clicked, NULL, NULL);
+    s_list = lv_obj_create(s_panel);                                    /* everything between the header and the handle: it scrolls as one list */
+    lv_obj_remove_style_all(s_list);
+    lv_obj_set_width(s_list, LV_PCT(100));
+    lv_obj_set_flex_grow(s_list, 1);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_AUTO);
 
-    lv_obj_t *notif = bar(s_panel, LABEL_H, 0x5A5A5A, 0x3F3F3F);
+    s_ongoing = bar(s_list, LABEL_H, 0x5A5A5A, 0x3F3F3F);
+    bar_label(s_ongoing, "Ongoing", 0xE8E8E8, LV_ALIGN_LEFT_MID, 6);
+    s_dev_row = make_row(s_list, "Developer mode", "Open the Developer Portal", dev_clicked, NULL, NULL);
+
+    lv_obj_t *notif = bar(s_list, LABEL_H, 0x5A5A5A, 0x3F3F3F);
     bar_label(notif, "Notifications", 0xE8E8E8, LV_ALIGN_LEFT_MID, 6);
     s_clear = lv_obj_create(notif);                                     /* the Clear notifications button */
     lv_obj_remove_style_all(s_clear);
@@ -350,15 +346,14 @@ void and_shade_build(void)
     lv_obj_set_style_text_color(cl, purr_theme_button_text_color(), 0);
     lv_obj_center(cl);
 
-    s_notes = lv_obj_create(s_panel);
+    s_notes = lv_obj_create(s_list);
     lv_obj_remove_style_all(s_notes);
     lv_obj_set_width(s_notes, LV_PCT(100));
     lv_obj_set_height(s_notes, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_notes, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scroll_dir(s_notes, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(s_notes, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_clear_flag(s_notes, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_empty = bar(s_panel, ROW_H, 0xE9E9E9, 0xCFCFCF);
+    s_empty = bar(s_list, ROW_H, 0xE9E9E9, 0xCFCFCF);
     lv_obj_t *el = bar_label(s_empty, "No notifications", 0x444444, LV_ALIGN_CENTER, 0);
     (void)el;
 
@@ -386,7 +381,7 @@ void and_shade_layout(void)
     int w = w10m_disp_w();
     lv_obj_set_size(s_shade, w, area_h());
     lv_obj_set_pos(s_shade, 0, AND_STATUS_H);
-    lv_obj_set_style_max_height(s_notes, area_h() - (HEAD_H + 2 * LABEL_H + 2 * ROW_H + GRIP_H + ROW_H), 0);
+    lv_obj_set_height(s_panel, area_h());                             /* down to the nav bar, whatever it holds */
     if (!s_open) {
         lv_obj_add_flag(s_shade, LV_OBJ_FLAG_HIDDEN);
     }

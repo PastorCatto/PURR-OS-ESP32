@@ -988,6 +988,7 @@ void ipod_banner(const char *msg, int bad)
     if (s_toast == NULL) {
         return;
     }
+    lv_obj_set_style_max_width(s_toast, disp_w() - 8, 0);                /* a long message wraps: it used to run off both edges */
     lv_label_set_text(s_toast, msg != NULL ? msg : "");
     lv_obj_set_style_bg_color(s_toast, bad ? lv_color_hex(0xB05021) : lv_color_hex(0x2B2F36), 0);
     lv_obj_remove_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
@@ -3905,6 +3906,7 @@ static void *build_cb(void *arg)
     lv_obj_set_style_pad_right(s_toast, 6, 0);
     lv_obj_set_style_pad_top(s_toast, 3, 0);
     lv_obj_set_style_pad_bottom(s_toast, 3, 0);
+    lv_obj_set_style_text_align(s_toast, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(s_toast, LV_ALIGN_BOTTOM_MID, 0, -4);
     lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
 

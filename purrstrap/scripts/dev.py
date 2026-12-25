@@ -49,6 +49,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,31}$")
 VERSION_RE = re.compile(r"^[0-9][A-Za-z0-9.+-]{0,14}$")
 CHIPS = {pimg.CHIP_ANY: "any", pimg.CHIP_ESP32: "esp32", pimg.CHIP_ESP32S3: "esp32s3"}
 MAX_PACKAGE = 512 * 1024
+MAX_THEME_PACKAGE = 1024 * 1024                 # PURR_REPO_MAX_SHELL: a theme is a shell module with its own pictures
 RECOVERY_DIR = "recovery"
 RECOVERY_VM_DIR = "recovery-vm"                  # the same files built for the emulator (the VM flavor's recovery URL points here)
 RECOVERY_COMPONENTS = ("kernel", "kittenos", "loader", "bootpkg", "bootloader", "drivers", "ui_w10m", "ui_android")      # the files the loader and KittenOS fetch by name
@@ -68,20 +69,22 @@ def _version_key(v):
 
 
 def _read_app(path):
-    """The index fields from a .cat file, or (None, reason)."""
+    """The index fields from a .cat file (an app, or a theme: a shell module, plan7.md), or (None, reason)."""
     with open(path, "rb") as fh:
         data = fh.read()
     if not pimg.is_purr_image(data) or len(data) < pimg.HEADER_SIZE:
         return None, "not a PURR image"
     f = pimg.header_fields(pimg.parse_header(data))
-    if f["image_type"] != pimg.IMG_APP:
-        return None, "not an app (image type %d)" % f["image_type"]
+    theme = f["image_type"] == pimg.IMG_MODULE and f["flags"] & 0xFF == pimg.MOD_SHELL
+    if f["image_type"] != pimg.IMG_APP and not theme:
+        return None, "not an app or a theme (image type %d)" % f["image_type"]
     if not NAME_RE.match(f["name"]):
         return None, "bad app name %r" % f["name"]
     if not VERSION_RE.match(f["version"]):
         return None, "bad version %r" % f["version"]
-    if len(data) > MAX_PACKAGE:
-        return None, "larger than the device's %d byte limit" % MAX_PACKAGE
+    limit = MAX_THEME_PACKAGE if theme else MAX_PACKAGE
+    if len(data) > limit:
+        return None, "larger than the device's %d byte limit" % limit
     signed = f["signature"] != b"\0" * 64
     payload = data[f["payload_offset"]:f["payload_offset"] + f["payload_size"]]
     corrupt = len(payload) != f["payload_size"] or hashlib.sha256(payload).digest() != f["payload_sha256"]
@@ -91,6 +94,7 @@ def _read_app(path):
         "sha256": hashlib.sha256(data).hexdigest(),
         "chip": CHIPS.get(f["chip_id"], "any"),
         "signed": signed, "key_id": f["key_id"] if signed else 0,
+        **({"type": "shell", "dest": "shell.cat"} if theme else {}),       # what the Store needs to install it as a theme
     }, ""
 
 
@@ -116,6 +120,8 @@ def build_index(repo, name, repo_id):
                 entry.pop("corrupt", None)
                 entry["title"] = str(meta.get("title") or app)[:31]
                 entry["desc"] = str(meta.get("desc") or "")[:79]
+                if entry.get("type") == "shell":
+                    entry["category"] = "android" if meta.get("category") == "android" else "w10m"      # its skin
                 if isinstance(meta.get("requires"), dict) and meta["requires"]:
                     entry["requires"] = meta["requires"]
                 entry["url"] = "apps/%s/%s/package.cat" % (app, ver)
@@ -154,7 +160,7 @@ def _requires_from_manifest(path):
     return r
 
 
-def publish(ctx, file, dir, title, desc, force, manifest=""):
+def publish(ctx, file, dir, title, desc, force, manifest="", skin=""):
     entry, why = _read_app(file)
     if entry is None:
         ctx.error("%s: %s" % (file, why))
@@ -173,6 +179,11 @@ def publish(ctx, file, dir, title, desc, force, manifest=""):
         meta["title"] = title
     if desc:
         meta["desc"] = desc
+    if skin:
+        if entry.get("type") != "shell":
+            ctx.error("--skin is for themes only")
+            return 1
+        meta["category"] = skin
     if manifest:
         req = _requires_from_manifest(manifest)
         if req:
@@ -1013,12 +1024,14 @@ SCRIPT = Script(
                params=(Param("dir", "path", default="rel/devrepo", help="the repository folder"),
                        Param("version", "str", required=True, help="the version, like 1.0.20"),
                        Param("components", "str", default="*", help="which components, comma separated (default all)"))),
-        Action("publish", "Publish an app", publish,
+        Action("publish", "Publish an app or a theme", publish,
                help="copy a built .cat into the repository folder and refresh the index",
-               params=(Param("file", "path", required=True, help="the built app (.cat)"),
+               params=(Param("file", "path", required=True, help="the built app or theme (.cat)"),
                        Param("dir", "path", default="rel/devrepo", help="the repository folder"),
                        Param("title", "str", default="", help="a display title (default: the app name)"),
                        Param("desc", "str", default="", help="a one-line description"),
+                       Param("skin", "choice", default="", choices=("", "android", "w10m"),
+                             help="for a theme: android or w10m, the widget style it goes with (default w10m)"),
                        Param("manifest", "path", default="",
                              help="the app's manifest.toml: its [requires] table goes into the index, so a device that cannot run the app says so"),
                        Param("force", "bool", default=False,

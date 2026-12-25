@@ -72,8 +72,8 @@ int purr_lvgl_set_rotation(int degrees);
 /* The hardware keyboard as an LVGL keypad: what is typed reaches whichever widget has focus in the
  * input device's group (lv_indev_set_group). Enter, backspace, escape and tab are mapped to LVGL's
  * keys. NULL before purr_lvgl_init() has run. */
-struct _lv_indev_t;
-struct _lv_indev_t *purr_lvgl_keypad(void);
+struct lv_indev_t;
+struct lv_indev_t *purr_lvgl_keypad(void);
 struct lv_indev_t;
 int purr_lvgl_indev_is_remote_key(const struct lv_indev_t *in);   /* 1: `in` is the keyboard and the key it is delivering was typed on a connected screen */
 
