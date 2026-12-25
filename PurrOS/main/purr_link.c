@@ -1,5 +1,6 @@
 /* purr_link.c - see purr_link.h. */
 #include "purr_link.h"
+#include "purr_node_update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -505,7 +506,11 @@ static void link_task(void *arg)
     (void)arg;
     uint32_t last_notice = 0;
     for (;;) {
+#if CONFIG_PURR_NODE_SERVICE_SESSION
+        vTaskDelay(pdMS_TO_TICKS(purr_node_update_busy() ? 10 : 30));   /* an update's pieces are taken one at a time: look again sooner */
+#else
         vTaskDelay(pdMS_TO_TICKS(30));
+#endif
         char name[32] = "";
         int rename = s_rename;
         if (rename) {

@@ -22,6 +22,8 @@
 static const char *TAG = "node-setup";
 
 #include "purr_node_term.h"
+#include "purr_node_update.h"
+#include "purr_nodeupd.h"
 
 static purr_pxs_node_t s_node;
 static int s_inited;
@@ -128,8 +130,11 @@ void purr_node_setup_poll(void)
                 purr_link_send(pr[i].id, PURR_PX_CH_SETUP, out, (size_t)len);
             }
         }
-        for (int k = 0; k < 4; k++) {
-            uint8_t ch, buf[PURR_PXS_MAX_MSG + 8], out[PURR_PXS_MAX_MSG + 8];
+        for (int k = 0; k < (purr_node_update_busy() ? 16 : 4); k++) {
+            /* Large enough for a command line and for a piece of an update; a longer message is dropped by the link */
+            static uint8_t buf[512];
+            _Static_assert(sizeof(buf) >= PURR_NODEUPD_CHUNK + 5 && sizeof(buf) >= PURR_PXS_MAX_MSG + 8, "node receive buffer");
+            uint8_t ch, out[PURR_PXS_MAX_MSG + 8];
             int m = purr_link_recv(pr[i].id, &ch, buf, sizeof(buf));
             if (m <= 0) {
                 break;
@@ -137,6 +142,11 @@ void purr_node_setup_poll(void)
             if (ch == PURR_PX_CH_TERMINAL) {
                 purr_node_term_handle(pr[i].id, pr[i].session, buf, m);                              /* the shell of the node (purr_node_term.c) */
                 memset(buf, 0, sizeof(buf));
+                continue;
+            }
+            if (ch == PURR_PX_CH_SHARE) {                                                            /* a new system for this node (purr_node_update.c) */
+                const uint8_t *admin = purr_node_term_admin();
+                purr_node_update_message(pr[i].id, buf, m, admin != NULL && memcmp(admin, pr[i].id, 8) == 0);
                 continue;
             }
             if (ch == PURR_PX_CH_SETUP) {
@@ -151,6 +161,7 @@ void purr_node_setup_poll(void)
     if (!up) {
         s_peer_up = 0;
     }
+    purr_node_update_poll(purr_node_term_admin());
 }
 
 #endif

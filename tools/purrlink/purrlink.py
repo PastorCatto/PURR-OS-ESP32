@@ -52,6 +52,9 @@ SHARE_KINDS = (SHARE_KIND_APP, SHARE_KIND_THEME, SHARE_KIND_DRIVER)
 SHARE_CANCEL = 5
 SHARE_OK, SHARE_REFUSED, SHARE_TOO_BIG, SHARE_FAILED = 0, 1, 3, 4
 SHARE_CHUNK, SHARE_MAX = 960, 512 * 1024
+SHARE_KIND_SYSTEM = 4                                        # a node's new system (plan9.md "Node updates")
+SYSTEM_CHUNK = 400                                           # a node has little memory: smaller pieces
+MOD_KERNEL, MOD_LOADER = 1, 8                                # package subtypes
 ROLE_SCREEN, ROLE_HEADLESS, ROLE_PAIRING, ROLE_UNOWNED, ROLE_DEV, ROLE_SETUP = 1, 2, 4, 8, 16, 32
 CLASSES = {0: "T-Deck", 1: "PURR host", 2: "Mini", 3: "Heltec", 4: "emulator", 5: "computer"}
 OPT_PAIR_WINDOW = 3
@@ -956,6 +959,168 @@ def run_setup(link, peer, ask_text, ask_choice, say, ask_wifi, waits=(0, 0, 0)):
 
 
 
+def terminal_wait(link, ident, kinds, seconds, keep=None):
+    """The next terminal frame of one of these kinds, or None. Share-channel messages met on the way go to keep (a node says how an update ended)."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        got = link.recv(ident)
+        if got is None:
+            time.sleep(0.05)
+        elif got[0] == CH_TERMINAL and got[1] and got[1][0] in kinds:
+            return got[1]
+        elif got[0] == CH_SHARE and keep is not None:
+            keep.append(got[1])
+    return None
+
+
+def ask_account(user, label):
+    user = (user or input("Account on %s: " % label).strip()).encode()
+    password = getpass.getpass("Password (sent only to %s, encrypted): " % label).encode()
+    if not (0 < len(user) < 24 and 0 < len(password) <= 64):
+        raise Fail("an account name and a password are needed")
+    return user, password
+
+
+def node_sign_in(link, ident, user, password, keep=None):
+    """Signs in to the device's command line over an open session; returns what it says."""
+    link.send(ident, CH_TERMINAL, bytes([1, len(user)]) + user + bytes([len(password)]) + password)
+    r = terminal_wait(link, ident, (2,), 30.0, keep)
+    if r is None or len(r) < 2:
+        raise Fail("no answer to the sign-in (a device with a screen answers only after: settings set remote.shell on)")
+    if not r[1]:
+        raise Fail(clean(r[2:]) or "refused")
+    return clean(r[2:])
+
+
+def read_system(path, subtype):
+    """A signed system package made for one slot: its header, what it carries, and the header's name and version."""
+    with open(path, "rb") as f:
+        data = f.read(2 * 1024 * 1024)
+    if len(data) < 173 or data[:4] != b"RRUP" or data[9] != 3 or data[11] != subtype:
+        raise Fail("'%s' is not a %s package" % (path, "kernel" if subtype == MOD_KERNEL else "loader"))
+    start, size = int.from_bytes(data[69:73], "little"), int.from_bytes(data[73:77], "little")     # purr_image_header_t
+    version = data[45:57].split(b"\0")[0][:11]
+    payload = data[start:start + size]
+    if size == 0 or len(payload) != size:
+        raise Fail("'%s' is cut short" % path)
+    return data[:173], payload, data[13:45].split(b"\0")[0][:31], version
+
+
+def system_update(kernel_path, loader_path):
+    """(package, name, version): both signatures, then the one system they are for."""
+    khdr, kbody, name, version = read_system(kernel_path, MOD_KERNEL)
+    lhdr, lbody, _, lversion = read_system(loader_path, MOD_LOADER)
+    if kbody != lbody or version != lversion:
+        raise Fail("the two packages are not the same system: make both from one build")
+    return lhdr + khdr + kbody, name, version
+
+
+def cmd_update(link, a):
+    """Gives a node a new system over the link (plan9.md "Node updates"). The node tries it once and keeps it only when its administrator signs in to it."""
+    package, name, version = system_update(a.kernel, a.loader)
+    fresh = []                                               # links opened here after the node restarted
+
+    def reach(ln, seconds):
+        p = ln.wait_for(a.who, seconds=seconds, need_ip=True)
+        if p is None or not p.paired or not p.ip:
+            raise Fail("'%s' is not a paired device in range" % a.who)
+        if not ln.connect(p.ident, seconds=30.0):
+            raise Fail("no session with %s" % p.label)
+        return p, bytes(p.ident[:8])
+
+    def result(ln, ident, inbox, seconds, kinds=(SHARE_RESULT,)):
+        end = time.monotonic() + seconds
+        while True:
+            while inbox:
+                m = inbox.pop(0)
+                if len(m) >= 2 and m[0] in kinds:
+                    return m[0], m[1], clean(m[2:])
+            got = ln.recv(ident)
+            if got is not None and got[0] == CH_SHARE:
+                inbox.append(got[1])
+                continue
+            if time.monotonic() > end:
+                return None
+            time.sleep(0.01)
+
+    p, ident = reach(link, 15.0)
+    label = p.label
+    user, password = ask_account(a.user, label)
+    inbox = []
+    node_sign_in(link, ident, user, password, inbox)
+    old = result(link, ident, inbox, 2.0)
+    if old is not None:
+        print("About the update before: %s" % old[2])
+
+    def send(msg):
+        end = time.monotonic() + 30
+        while link.send(ident, CH_SHARE, msg) != 0:          # one at a time: the next goes when the node has taken the last
+            if time.monotonic() > end:
+                raise Fail("%s stopped taking data" % label)
+            time.sleep(0.005)
+
+    sent = False
+    try:
+        send(bytes([SHARE_OFFER, SHARE_KIND_SYSTEM]) + len(package).to_bytes(4, "little") + bytes([len(name)]) + name + bytes([len(version)]) + version)
+        r = result(link, ident, inbox, 15.0, (SHARE_ANSWER, SHARE_RESULT))
+        if r is None:
+            raise Fail("no answer from %s: does its system take updates?" % label)
+        if r[1] != 0:
+            raise Fail("%s: %s" % (label, r[2] or "refused"))
+        for off in range(0, len(package), SYSTEM_CHUNK):
+            send(bytes([SHARE_DATA]) + off.to_bytes(4, "little") + package[off:off + SYSTEM_CHUNK])
+            early = result(link, ident, inbox, 0)
+            if early is not None:
+                raise Fail("%s: %s" % (label, early[2] or "stopped"))
+            if off % (SYSTEM_CHUNK * 32) == 0 or off + SYSTEM_CHUNK >= len(package):
+                print("\r%d of %d KB" % ((min(off + SYSTEM_CHUNK, len(package)) + 1023) // 1024, (len(package) + 1023) // 1024), end="", flush=True)
+        print("\nSent. %s is checking it..." % label)
+        r = result(link, ident, inbox, 120.0)
+        if r is None:
+            raise Fail("no answer from %s after sending: it keeps its old system unless it says otherwise" % label)
+        if r[1] != 0:
+            raise Fail("%s: %s" % (label, r[2] or "refused"))
+        sent = True
+        print("%s: %s" % (label, r[2]))
+    finally:
+        if not sent:
+            link.send(ident, CH_SHARE, bytes([SHARE_CANCEL]))
+
+    end = time.monotonic() + a.wait
+    link.close()                                             # the node restarts: the next session is made from nothing
+    told = False
+    try:
+        while time.monotonic() < end:
+            time.sleep(3)
+            if fresh:
+                fresh.pop().close()
+            ln = Link(a.state, a.link_port, a.peer, getattr(a, "library", None), broadcast=not a.only_peers)
+            fresh.append(ln)
+            try:
+                p, ident = reach(ln, 10.0)
+                inbox = []
+                node_sign_in(ln, ident, user, password, inbox)
+            except Fail:
+                continue
+            r = result(ln, ident, inbox, 30.0, (SHARE_RESULT, SHARE_ANSWER))
+            if r is None:
+                continue                                     # it restarted meanwhile: sign in to what came up
+            if r[0] == SHARE_ANSWER:                         # the system on trial is copying itself into place; only the next one can say it held
+                if not told:
+                    print("%s: %s" % (label, r[2]))
+                    told = True
+                time.sleep(8)
+                continue
+            if r[1] != 0:
+                raise Fail("%s: %s" % (label, r[2]))
+            print("%s: %s" % (label, r[2]))
+            return
+        raise Fail("no word from %s: unless it was signed in to, it goes back to its old system after 10 minutes" % label)
+    finally:
+        for ln in fresh:
+            ln.close()
+
+
 def cmd_node(link, a):
     """A paired device's command line over the encrypted link (plan9.md "Node sessions", plan1.md "Remote"): sign in, then type commands. A node takes one of its
     administrators; a device with a screen answers only with remote.shell on, unlocked, for the account signed in there. Only a paired device reaches either."""
@@ -967,26 +1132,21 @@ def cmd_node(link, a):
     ident = bytes(p.ident[:8])
 
     def wait_frame(kinds, seconds):
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            got = link.recv(ident)
-            if got is None:
-                time.sleep(0.05)
-            elif got[0] == CH_TERMINAL and got[1] and got[1][0] in kinds:
-                return got[1]
-        return None
+        return terminal_wait(link, ident, kinds, seconds)
 
-    user = (a.user or input("Account on %s: " % p.label).strip()).encode()
-    password = getpass.getpass("Password (sent only to %s, encrypted): " % p.label).encode()
-    if not (0 < len(user) < 24 and 0 < len(password) <= 64):
-        raise Fail("an account name and a password are needed")
-    link.send(ident, CH_TERMINAL, bytes([1, len(user)]) + user + bytes([len(password)]) + password)
-    r = wait_frame((2,), 30.0)
-    if r is None or len(r) < 2:
-        raise Fail("no answer to the sign-in (a device with a screen answers only after: settings set remote.shell on)")
-    if not r[1]:
-        raise Fail(clean(r[2:]) or "refused")
-    print(clean(r[2:]))
+    user, password = ask_account(a.user, p.label)
+    inbox = []
+    welcome_text = node_sign_in(link, ident, user, password, inbox)
+    print(welcome_text)
+    end = time.monotonic() + 1.0                            # a node says how its last update ended, right after the sign-in
+    while time.monotonic() < end:
+        got = link.recv(ident)
+        if got is not None and got[0] == CH_SHARE:
+            inbox.append(got[1])
+        time.sleep(0.05)
+    for m in inbox:
+        if len(m) >= 2 and m[0] == SHARE_RESULT:
+            print("Note: %s" % clean(m[2:]))
     print("Type commands; 'exit' leaves.")
     while True:
         try:
@@ -1218,6 +1378,9 @@ def main(argv=None):
     s = sub.add_parser("shell"); s.add_argument("who"); s.add_argument("--user"); s.set_defaults(fn=cmd_shell)
     s = sub.add_parser("setup"); s.add_argument("who"); s.set_defaults(fn=cmd_setup)
     s = sub.add_parser("node", help="a paired device's command line over the link"); s.add_argument("who"); s.add_argument("--user"); s.set_defaults(fn=cmd_node)
+    s = sub.add_parser("update", help="give a node a new system over the link")
+    s.add_argument("who"); s.add_argument("kernel", help="the system signed as its kernel"); s.add_argument("loader", help="the same system signed as a loader")
+    s.add_argument("--user"); s.add_argument("--wait", type=float, default=600, help="seconds to wait for the node to come back"); s.set_defaults(fn=cmd_update)
     s = sub.add_parser("wifi"); s.add_argument("who"); s.add_argument("ssid"); s.set_defaults(fn=cmd_wifi)
     s = sub.add_parser("receive", help="take an app a paired device sends and save its package")
     s.add_argument("--out", default="."); s.add_argument("--seconds", type=float, default=180); s.set_defaults(fn=cmd_receive)

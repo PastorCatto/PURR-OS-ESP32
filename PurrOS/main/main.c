@@ -31,6 +31,7 @@
 #include "purr_kbdlight.h"
 #include "login.h"
 #include "purr_link.h"
+#include "purr_node_update.h"
 void purr_heap_step(const char *where);
 #if !CONFIG_PURR_BOARD_COLOR_LCD
 void purr_node_logo(int progress, const char *line);
@@ -167,6 +168,9 @@ void app_main(void)
     if (purr_build_id()[0] != '\0') {
         ESP_LOGI(TAG, "beta build, commit %s", purr_build_id());
     }
+#if CONFIG_PURR_NODE_SERVICE_SESSION
+    purr_node_update_early();
+#endif
 
 #if CONFIG_PURR_PROFILE_MINIMAL
     purr_recovery_loader_main();   /* no shell: connects, recovers KittenOS, restarts */
@@ -314,6 +318,9 @@ void app_main(void)
     /* Reached a stable state: reset the bootloader's failure-count ladder
      * (bootloader/SPEC.md section 6) so it doesn't keep climbing from here. */
     purr_mark_boot_healthy(&boot_cli);
+#if CONFIG_PURR_NODE_SERVICE_SESSION
+    purr_node_update_boot();                 /* a new system on trial starts its clock here (plan9.md "Node updates") */
+#endif
 
 #if CONFIG_PURR_BOARD_COLOR_LCD
     /* The real escape hatch: hold space right now, during login, to skip the LVGL shell for

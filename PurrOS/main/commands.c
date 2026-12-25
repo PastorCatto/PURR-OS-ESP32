@@ -11,6 +11,7 @@
 
 #include "esp_attr.h"
 #include "purr_link.h"
+#include "purr_node_update.h"
 #include "purr_io.h"
 #include "purr_brand.h"
 #include "esp_cache.h"
@@ -1413,8 +1414,10 @@ static int raise_running_slot_floor(purr_cfg_t *cfg)
         comp = PURR_COMP_KERNEL; type = PURR_IMG_MODULE; subtype = PURR_MOD_KERNEL;
     } else if (strcmp(run->label, "kittenos") == 0) {
         comp = PURR_COMP_KITTENOS; type = PURR_IMG_RECOVERY; subtype = 0;
+#if !CONFIG_PURR_NODE_SERVICE_SESSION     /* a node has no loader: that slot holds a system on trial, and a trial that fails must not block the fix after it (plan9.md "Node updates") */
     } else if (strcmp(run->label, "loader") == 0) {
         comp = PURR_COMP_LOADER; type = PURR_IMG_MODULE; subtype = PURR_MOD_LOADER;
+#endif
     } else {
         return 0;
     }
@@ -2554,6 +2557,11 @@ static int carried_copy_stands(const char *path, const uint8_t *built_in, uint32
     if (fs_file_is(path, built_in, built_in_len)) {
         return 1;
     }
+#if CONFIG_PURR_NODE_SERVICE_SESSION
+    if (purr_node_update_rolled_back()) {
+        return 0;               /* a new system did not hold: its newer drivers must not stay with the one from before */
+    }
+#endif
     purr_image_header_t have;
     int is_dir = 0;
     uint32_t size = 0;

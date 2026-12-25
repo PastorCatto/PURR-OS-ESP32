@@ -21,7 +21,7 @@ if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     # the node side (remote setup, the terminal and the pages a node serves) is for the server-class device only (the Heltec: CONFIG_PURR_NODE_SERVICE_SESSION); the Waveshare e-paper board
     # has no colour screen either, but it is not a node
     if(CONFIG_PURR_NODE_SERVICE_SESSION)
-        list(APPEND main_srcs "purr_node_setup.c" "purr_node_term.c" "purr_node_views.c" "purr_node_views_ui.c" "../../Modules/vdisplay/purr_rdview.c" "../../Modules/vdisplay/purr_rdterm.c" "purr_node_logo.c" "../../Modules/proximity/purr_px_setup.c")
+        list(APPEND main_srcs "purr_node_setup.c" "purr_node_term.c" "purr_node_update.c" "purr_node_views.c" "purr_node_views_ui.c" "../../Modules/vdisplay/purr_rdview.c" "../../Modules/vdisplay/purr_rdterm.c" "purr_node_logo.c" "../../Modules/proximity/purr_px_setup.c")
     endif()
 endif()
 # the iPod typefaces (UI/fonts/README.md): generated bitmap fonts, one file per size. Every profile with the iPod look has them (the shared screens of the setup wizard and

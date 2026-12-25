@@ -132,6 +132,87 @@ def main():
             refused = str(e)
         check("only apps, themes and drivers" in refused, "a system image is not sent")
 
+        # a node's new system: sent in pieces, then kept at the next sign-in after its restart (the node's side, purr_node_update.c, is played here)
+        def system(path, sub):
+            body = bytes((i * 11) % 256 for i in range(30000))
+            h = bytearray(173)
+            h[:4], h[9], h[11], h[13:19], h[45:50] = b"RRUP", 3, sub, b"purros", b"9.9.9"
+            h[69:73], h[73:77] = (173).to_bytes(4, "little"), len(body).to_bytes(4, "little")
+            with open(path, "wb") as f:
+                f.write(bytes(h) + body)
+            return bytes(h), body
+
+        khdr, body = system(os.path.join(d, "kernel.cat"), 1)
+        lhdr, _ = system(os.path.join(d, "loader.cat"), 8)
+        node = {"link": a, "got": bytearray(), "size": 0, "kind": 0, "restarts": 0, "kept": False, "password": b""}
+
+        def say(channel, data):
+            end = time.monotonic() + 10
+            while node["link"].send(bid, channel, data) != 0 and time.monotonic() < end:
+                time.sleep(0.01)
+
+        def restart():
+            time.sleep(1.0)
+            node["link"].close()
+            time.sleep(1.0)
+            node["link"] = purrlink.Link(os.path.join(d, "a"), 47831, ["127.0.0.1:47832"], lib, broadcast=False)
+            node["restarts"] += 1
+
+        def play_node():
+            end = time.monotonic() + 90
+            while time.monotonic() < end and not node["kept"]:
+                got = node["link"].recv(bid)
+                if got is None:
+                    time.sleep(0.01)
+                    continue
+                ch, m = got
+                if ch == purrlink.CH_TERMINAL and m and m[0] == 1:
+                    node["password"] = m[3 + m[1]:]
+                    say(purrlink.CH_TERMINAL, b"\x02\x01signed in")
+                    if node["restarts"] == 1:                     # on trial: it copies itself into place and restarts again
+                        say(purrlink.CH_SHARE, bytes([purrlink.SHARE_ANSWER, 0]) + b"keeping it")
+                        restart()
+                    elif node["restarts"] == 2:
+                        say(purrlink.CH_SHARE, bytes([purrlink.SHARE_RESULT, 0]) + b"kept: it now runs 9.9.9")
+                        node["kept"] = True
+                elif ch == purrlink.CH_SHARE and m and m[0] == purrlink.SHARE_OFFER:
+                    node["kind"], node["size"] = m[1], int.from_bytes(m[2:6], "little")
+                    say(purrlink.CH_SHARE, bytes([purrlink.SHARE_ANSWER, 0]) + b"send it")
+                elif ch == purrlink.CH_SHARE and m and m[0] == purrlink.SHARE_DATA and len(m) <= 5 + purrlink.SYSTEM_CHUNK:
+                    if int.from_bytes(m[1:5], "little") == len(node["got"]):
+                        node["got"] += m[5:]
+                    if len(node["got"]) == node["size"]:
+                        say(purrlink.CH_SHARE, bytes([purrlink.SHARE_RESULT, 0]) + b"restarting")
+                        restart()
+
+        t = threading.Thread(target=play_node)
+        t.start()
+        real_getpass, purrlink.getpass.getpass = purrlink.getpass.getpass, lambda *x: "node-password"
+        errors.clear()
+        try:
+            purrlink.cmd_update(b, types.SimpleNamespace(who=aname, kernel=os.path.join(d, "kernel.cat"), loader=os.path.join(d, "loader.cat"), user="admin",
+                                                         wait=60, state=os.path.join(d, "b"), link_port=47832, peer=["127.0.0.1:47831"], only_peers=True,
+                                                         library=other))
+        except purrlink.Fail as e:
+            errors.append(str(e))
+        finally:
+            purrlink.getpass.getpass = real_getpass
+        t.join(timeout=100)
+        a = node["link"]
+        check(not errors and node["kept"] and node["restarts"] == 2, "a node takes a new system, and only the one that comes up again says it is kept %s" % errors)
+        check(node["kind"] == purrlink.SHARE_KIND_SYSTEM and bytes(node["got"]) == lhdr + khdr + body, "both signatures, then the system, byte for byte")
+        check(node["password"] == b"node-password", "it signs in again by itself after the restart")
+        system(os.path.join(d, "other.cat"), 8)
+        with open(os.path.join(d, "other.cat"), "r+b") as f:
+            f.seek(200)
+            f.write(b"\xff")
+        try:
+            purrlink.system_update(os.path.join(d, "kernel.cat"), os.path.join(d, "other.cat"))
+            refused = ""
+        except purrlink.Fail as e:
+            refused = str(e)
+        check("not the same system" in refused, "two different builds are not sent as one")
+
         check(a.call("pxs_forget", bid) == 1 and not a.paired(), "forget")
         check(os.stat(os.path.join(d, "a", "identity")).st_mode & 0o77 == 0, "the key file is private")
     finally:

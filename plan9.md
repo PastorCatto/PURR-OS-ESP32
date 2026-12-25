@@ -265,7 +265,30 @@ A draft with renders of the Froyo-style Messages app was made and shown to the o
 - **A second device later:** an owned node takes a stranger only from close by over ESP-NOW, or during the time opened with the new shell command `pair [seconds|off]`; either way PRG still says yes to the digits. On every board the time opened for a new device ends once one has been let in. A PRG press already under way, or begun within 1 s of the digits showing, is not a yes (the shell types with that button). The screen boards' dialog ignores "Pair" for its first 0.7 s for the same reason.
 - **Seen, not changed:** the name given during setup is used on the node's screen and pages only: the link calls itself PURR-xxxx (using it needs a new call in the link driver's versioned interface, the owner's gate).
 - **Seen, not changed:** the node's remote command line runs as the standard `node` service account even after an administrator signs in, so administrator-only commands (grant, revoke, trust, approllback) are refused there. Whether it should run them with the signed-in administrator's rights is the owner's decision.
-- **Not done:** the real board (OLED text, the radio, ESP-NOW channel, button timing, memory with Wi-Fi); updates for a node (it can check for them but not install: a node has no KittenOS to write the kernel from, so an update means a cable flash); the SDK's system builder does not list the board; developer mode is off in the script's trust block unless `DEV_MODE=1`.
+- **Not done:** the real board (OLED text, the radio, ESP-NOW channel, button timing, memory with Wi-Fi); updates for a node (done 2026-12-24, see "Node updates" below); the SDK's system builder does not list the board; developer mode is off in the script's trust block unless `DEV_MODE=1`.
+
+### Node updates (2026-12-24)
+
+A node takes a new system from its administrator over the proximity link: `purrlink update NODE kernel.cat loader.cat --user NAME`. The two files are the same
+`purros.bin`, packaged once as `kernel` and once as `loader` (`purrstrap coreos package-component`) and each signed with the boot key.
+
+How it goes (`PurrOS/main/purr_node_update.c`; the rules are coreos `purr_nodeupd.c`, host tested):
+
+1. The administrator signs in to the node's command line; only then does the node take an offer (share channel, kind 4). The same or a newer version only.
+2. The system is written straight into the empty `loader` slot, never into the running one. Both signatures are checked over what is in the flash.
+3. The node restarts into the loader slot once, on trial. A timer of its own gives it 10 minutes, whether or not the link comes up.
+4. It is kept only when an administrator signs in: it copies itself into `kernel` (first sector last), checks that, and restarts. Only the system
+   that then starts from `kernel` says it was kept (at the next sign-in, which `purrlink update` makes by itself).
+5. Otherwise (it does not start, it hangs, nobody signs in, or power is cut) the next start is the old system from `kernel`. The rejected copy is erased, the old
+   system puts its own drivers back, and the next sign-in says that the update did not hold.
+
+Limits and choices:
+
+- Trust is the node's usual key bag and the kernel floor. The loader floor is not raised on a node: a rejected trial must not block the fix that follows it.
+- Only a board whose image has no recovery loader takes updates this way (the Heltec V3): others refuse, because the loader slot is where the update waits.
+- The bootloader, the partition table and the trust block still need a cable, and so does the first system that has this.
+- After a kept update the loader slot holds a spare copy of the same system; after repeated failed starts the bootloader would use it.
+- Found on the way: the node's receive buffer was about 99 bytes, so a longer command typed in its shell was silently dropped. It is 512 now.
 
 ## Audio, SD card and Doom: where they stand (2026-12-19, owner's overnight list; nothing below was built that night)
 **Why not tonight:** (a) the Waveshare 1.54 is not on the bench (only a T-Deck Plus is), so a codec or microphone driver would be written blind; (b) the T-Deck Plus kernel slot has about 1.5 KB free, and audio adds bus, class and catcall code; (c) every addition to the app ABI (a new catcall, a bus table entry) is an ABI step the owner names.

@@ -40,6 +40,7 @@ python3 tools/purrlink/purrlink.py screen "PURR ab12"  # prints a link to open i
 | `wifi NAME SSID` | Hand a Wi-Fi network to a paired device |
 | `send NAME FILE.cat` | Hand a signed app to a paired device (first: Settings, Connectivity, **Receive an app** there). The device checks the signature itself, refuses unsigned packages, and asks before installing |
 | `receive [--out DIR]` | Take an app a paired device sends (there: Settings, Connectivity, **Send an app**) and save its package in DIR (the current folder). Nothing is installed or run; an existing file is not overwritten. |
+| `update NAME KERNEL.cat LOADER.cat [--user NAME]` | Give a node (the Heltec V3) a new system over the link. The two files are one `purros.bin`, packaged as `kernel` and as `loader` and each signed with the boot key. The node tries it and keeps it only when an administrator signs in again, which this command does by itself; otherwise it goes back (plan9.md, **Node updates**) |
 | `node NAME [--user NAME]` | A paired device's command line over the encrypted link. A node: sign in as one of its administrators. A device with a screen: first `settings set remote.shell on` there; unlocked, the account signed in there |
 
 Options before the command: `--peer IP[:PORT]` also looks at an address a broadcast cannot reach (another

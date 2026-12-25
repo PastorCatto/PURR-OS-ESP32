@@ -195,6 +195,11 @@ void purr_node_term_session(const uint8_t id[8], uint8_t session)
     }
 }
 
+const uint8_t *purr_node_term_admin(void)
+{
+    return s_in_ok && esp_timer_get_time() - s_in_used <= IDLE_LIMIT_US ? s_in : NULL;
+}
+
 void purr_node_term_drop(void)
 {
     s_in_ok = 0;
