@@ -58,7 +58,7 @@
 - **Settings:** themes under Shells and themes, a Licences page, storage and Developer options in About; the sign-in screen names the build.
 - **Store:** a withdrawn version is never offered and an installed copy of it is flagged; after an OS update the built-in Store replaces an older copy.
 
-## The security database, 2026-12-24 (host-tested, screens checked in the PC renderer; not built as firmware or run on a device)
+## The security database, 2026-12-24 (host-tested, compiled, screens checked in the PC renderer; not run on a device)
 - A list of apps that must not run, by name and version or by the hash of their code, built into the kernel and updated over Wi-Fi as a signed image (boot or system key). Blocked apps cannot be installed or opened; a running one is closed. It can only block and report.
 - `secdb` in the terminal (administrators) shows which copy is in use, checks for a newer one and turns the daily check on or off. The daily check is off by default; a later release turns it on.
 - `purrstrap secdb check|hash|package`, and `dev recovery --secdb` to publish.
