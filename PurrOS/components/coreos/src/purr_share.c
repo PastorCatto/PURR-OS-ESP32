@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "purr_share.h"
+#include "purr_abi.h"
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -64,6 +65,26 @@ int purr_share_offer_get(const uint8_t *msg, int len, purr_share_offer_t *o)
     return 0;
 }
 
+int purr_share_kind_of(const uint8_t *package, uint32_t len)
+{
+    purr_image_header_t h;
+    if (package == NULL || len < sizeof(h)) {
+        return 0;
+    }
+    memcpy(&h, package, sizeof(h));
+    if (h.magic != PURR_IMAGE_MAGIC) {
+        return 0;
+    }
+    if (h.image_type == PURR_IMG_APP) {
+        return PURR_SHARE_KIND_APP;
+    }
+    if (h.image_type != PURR_IMG_MODULE) {
+        return 0;
+    }
+    int sub = PURR_FLAGS_SUBTYPE(h.flags);
+    return sub == PURR_MOD_SHELL ? PURR_SHARE_KIND_THEME : sub == PURR_MOD_DRIVER ? PURR_SHARE_KIND_DRIVER : 0;
+}
+
 int purr_share_reply_put(uint8_t type, uint8_t code, const char *text, uint8_t *out, int cap)
 {
     if (cap < 2 || (type != PURR_SHARE_ANSWER && type != PURR_SHARE_RESULT)) {
@@ -109,7 +130,7 @@ purr_share_event_t purr_share_rx_feed(purr_share_rx_t *r, const uint8_t peer[8],
     }
     if (msg[0] == PURR_SHARE_OFFER) {
         purr_share_offer_t o;
-        if (purr_share_offer_get(msg, len, &o) != 0 || o.kind != PURR_SHARE_KIND_APP || o.size == 0) {
+        if (purr_share_offer_get(msg, len, &o) != 0 || o.kind < PURR_SHARE_KIND_APP || o.kind > PURR_SHARE_KIND_DRIVER || o.size == 0) {
             return PURR_SHARE_EV_NONE;
         }
         if (r->state != PURR_SHARE_RX_IDLE && !(r->state == PURR_SHARE_RX_DATA && same_peer(r, peer))) {

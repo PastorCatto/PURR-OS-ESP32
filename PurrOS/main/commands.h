@@ -31,6 +31,9 @@ int purr_apps_install(const char *file_or_url, char *msg, size_t cap);
  * Both return 0 when it may be, or was, installed for the signed-in user; `why` says what stopped it. */
 int purr_apps_check_shared(const uint8_t *data, uint32_t len, purr_app_entry_t *out, char *why, size_t cap);
 int purr_apps_install_shared(const uint8_t *data, uint32_t len, char *why, size_t cap);
+/* A package from a paired device by its kind (PURR_SHARE_KIND_*): the checks before asking, and the install after the yes (purr_share_rx.c). */
+int purr_share_check(uint8_t kind, const uint8_t *data, uint32_t len, purr_app_entry_t *out, char *why, size_t cap);
+int purr_share_install(uint8_t kind, const uint8_t *data, uint32_t len, const char *from, char *why, size_t cap);
 int purr_apps_read_package(const char *name, uint8_t *buf, uint32_t cap, uint32_t *len, char *version, size_t vcap, char *why, size_t wcap);
 /* Copies /apps/<name>/package.cat (installed by the release) into the signed-in user's apps when it differs. */
 void purr_system_app_sync(const char *name);

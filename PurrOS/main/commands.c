@@ -1,6 +1,8 @@
 ﻿#include "commands.h"
+#include "purr_share.h"
 
 #include <stdarg.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2463,6 +2465,7 @@ static int fs_file_is(const char *path, const uint8_t *want, uint32_t want_len)
 
 #if defined(PURR_EMBED_MESHTASTIC) || defined(PURR_EMBED_MESSAGES)
 /* An app this image carries (optional files under out/link, main/CMakeLists.txt): planted in /apps/<name>/package.cat, the folder the runtime looks in after a user's own. */
+static int carried_copy_stands(const char *path, const uint8_t *built_in, uint32_t built_in_len);
 static void plant_carried_app(purr_cli_t *cli, const char *name, const uint8_t *data, uint32_t len, int only_if_missing)
 {
     char dir[40], path[64];
@@ -2470,7 +2473,7 @@ static void plant_carried_app(purr_cli_t *cli, const char *name, const uint8_t *
     snprintf(path, sizeof(path), "/apps/%s/package.cat", name);
     purr_fs_mkdir(&s_fs, "/apps");
     purr_fs_mkdir(&s_fs, dir);
-    if (!(only_if_missing && fs_file_is(path, data, len))) {
+    if (!(only_if_missing && carried_copy_stands(path, data, len))) {
         if (purr_fs_write(&s_fs, path, data, len) < 0) {
             purr_cli_printf(cli, "could not plant %s\n", path);
         } else {
@@ -2523,6 +2526,50 @@ static int planted_copy_stands(const char *path, const uint8_t *built_in, uint32
     return purr_repo_version_cmp(a, b) <= 0;
 }
 
+#define CARRIED_COPY_MAX (512u * 1024u)
+
+/* Signed by a key this device trusts, as the loader checks it (no developer or repository way in). */
+static int signed_by_a_trusted_key(const uint8_t *data, uint32_t len)
+{
+    purr_cfg_t cfg;
+    purr_flash_t fl;
+    if (purr_cfgstore_open(&fl) != 0 || purr_cfg_load(&fl, &cfg, NULL) < 0) {
+        purr_cfg_defaults(&cfg);
+    }
+    purr_cfg_t view;
+    os_cfg_view(&cfg, &view);
+    purr_keybag_t bag;
+    purr_keybag_build(&bag, purr_default_keys, purr_default_keys_count, &view);
+    purr_verify_env_t env = {.chip_id = NET_INSTALL_CHIP, .bag = &bag, .crypto = &purr_crypto_mbedtls};
+    purr_mem_read_ctx_t mrc = {(uint8_t *)data, len};
+    purr_image_header_t hdr;
+    return purr_image_verify(&env, purr_mem_read, &mrc, len, &hdr) == PURR_V_OK;
+}
+
+/* A driver or app this image carries, against the file installed under the same path. The installed one stands when it is the same file, or a newer version of the same
+ * package that the loader would take (netinstall, the Store or a paired device brought it). Anything else (none, not newer, damaged, a retired or untrusted key) is
+ * replaced by this image's copy, so a fixed driver still arrives with a firmware that carries it. */
+static int carried_copy_stands(const char *path, const uint8_t *built_in, uint32_t built_in_len)
+{
+    if (fs_file_is(path, built_in, built_in_len)) {
+        return 1;
+    }
+    purr_image_header_t have;
+    int is_dir = 0;
+    uint32_t size = 0;
+    if (image_head_at(path, &have) != 0 || retired_key(have.key_id) || !purr_carried_is_newer((const uint8_t *)&have, sizeof(have), built_in, built_in_len) ||
+        purr_fs_stat(&s_fs, path, &is_dir, &size) != 0 || is_dir || size > CARRIED_COPY_MAX) {
+        return 0;
+    }
+    if (have.image_type == PURR_IMG_MODULE && purr_security_unsigned_apps_allowed()) {
+        return 1;                                   /* developer mode: the driver loader takes it as it is */
+    }
+    uint8_t *buf = malloc(size);
+    int ok = buf != NULL && fs_read_head(path, buf, size) == size && signed_by_a_trusted_key(buf, size);
+    free(buf);
+    return ok;
+}
+
 static int plant_temp_modules_ex(purr_cli_t *cli, int only_if_missing)
 {
     if (!need_fs(cli)) return 1;
@@ -2569,11 +2616,9 @@ static int plant_temp_modules_ex(purr_cli_t *cli, int only_if_missing)
             continue;
         }
         snprintf(path, sizeof(path), "%s/%s", PURR_DRIVERS_DIR, s_temp_drivers[i].filename);
-        /* Unlike /system and /kernelmods, nothing but this firmware ever puts a file in
-         * /boot/drivers, so a file that differs from the baked-in blob is a stale one, not
-         * something netinstall or a user supplied. "Only if missing" left a stale touch module
-         * on the filesystem across a firmware flash that fixed it (2026-10-25); replace it. */
-        if (only_if_missing && fs_file_is(path, s_temp_drivers[i].data, (uint32_t)s_temp_drivers[i].len)) {
+        /* "Only if missing" once left a stale touch module on the filesystem across a firmware flash that fixed it (2026-10-25), so a different file is replaced unless
+         * it is a newer, trusted version of this driver (netinstall or a paired device). */
+        if (only_if_missing && carried_copy_stands(path, s_temp_drivers[i].data, (uint32_t)s_temp_drivers[i].len)) {
             continue;
         }
         int e = purr_fs_write(&s_fs, path, s_temp_drivers[i].data, s_temp_drivers[i].len);
@@ -2587,7 +2632,7 @@ static int plant_temp_modules_ex(purr_cli_t *cli, int only_if_missing)
     {   /* the proximity link's driver, carried in this image (main/CMakeLists.txt); a newer one from the driver index replaces it the same way any driver is replaced */
         const char *path = PURR_DRIVERS_DIR "/proximity.cat";
         uint32_t plen = (uint32_t)(_binary_proximity_cat_end - _binary_proximity_cat_start);
-        if (!(only_if_missing && fs_file_is(path, _binary_proximity_cat_start, plen))) {
+        if (!(only_if_missing && carried_copy_stands(path, _binary_proximity_cat_start, plen))) {
             if (purr_fs_write(&s_fs, path, _binary_proximity_cat_start, plen) < 0) {
                 purr_cli_printf(cli, "could not plant %s\n", path);
             } else {
@@ -2600,7 +2645,7 @@ static int plant_temp_modules_ex(purr_cli_t *cli, int only_if_missing)
     {   /* the LoRa radio's driver (Modules/drivers/lora_sx126x_module.c), carried in this image the same way */
         const char *path = PURR_DRIVERS_DIR "/lora-sx126x.cat";
         uint32_t plen = (uint32_t)(_binary_lora_sx126x_cat_end - _binary_lora_sx126x_cat_start);
-        if (!(only_if_missing && fs_file_is(path, _binary_lora_sx126x_cat_start, plen))) {
+        if (!(only_if_missing && carried_copy_stands(path, _binary_lora_sx126x_cat_start, plen))) {
             if (purr_fs_write(&s_fs, path, _binary_lora_sx126x_cat_start, plen) < 0) {
                 purr_cli_printf(cli, "could not plant %s\n", path);
             } else {
@@ -3922,6 +3967,38 @@ static int shell_image_trusted(const uint8_t *rb, size_t len)
     return purr_image_verify(&env, purr_mem_read, &mrc, len, &hdr) == PURR_V_OK && hdr.image_type == PURR_IMG_MODULE && PURR_FLAGS_SUBTYPE(hdr.flags) == PURR_MOD_SHELL;
 }
 
+/* The same check on a theme's bytes: its signature by a key that may sign a shell, then its header against this kernel. `label` is for the log. */
+static int shell_bytes_check(const uint8_t *rb, uint32_t len, const char *label, char *built_for, size_t cap)
+{
+    int res = PURR_SHELL_CHECK_BAD;
+    purr_image_header_t hdr;
+    if (len >= sizeof(hdr) && shell_image_trusted(rb, len)) {
+        memcpy(&hdr, rb, sizeof(hdr));
+        purr_module_layout_t layout;
+        if (hdr.image_type == PURR_IMG_MODULE && PURR_FLAGS_SUBTYPE(hdr.flags) == PURR_MOD_SHELL && (uint64_t)hdr.payload_offset + hdr.payload_size <= len &&
+            purr_module_parse_layout(rb + hdr.payload_offset, hdr.payload_size, &layout) == PURR_MOD_LAYOUT_OK) {
+            const uint8_t *code = rb + hdr.payload_offset + layout.code_offset;
+            purr_shellhdr_t sh;
+            const char *problem = NULL;
+            purr_shellhdr_result_t hr = purr_shellhdr_parse_range(code, layout.code_size, PURR_SHELL_ABI_MIN, PURR_SHELL_ABI_VERSION, &sh);
+            if (hr == PURR_SHELLHDR_OK) {
+                if (built_for != NULL) {
+                    snprintf(built_for, cap, "%s", sh.built_for);
+                }
+                hr = purr_shellhdr_check(code, layout.code_size, &sh, purr_shell_export_names, (uint32_t)purr_shell_export_count,
+                                         (const purr_shellhdr_pair_t *)purr_shell_layout, (uint32_t)purr_shell_layout_count, &problem);
+            }
+            if (hr == PURR_SHELLHDR_OK) {
+                res = PURR_SHELL_CHECK_OK;
+            } else if (hr == PURR_SHELLHDR_NEEDS_NEWER || hr == PURR_SHELLHDR_LAYOUT_MISMATCH || hr == PURR_SHELLHDR_BAD_ABI) {
+                ESP_LOGW("shell", "%s: %s%s%s", label, purr_shellhdr_result_name(hr), problem != NULL ? ": " : "", problem != NULL ? problem : "");
+                res = PURR_SHELL_CHECK_INCOMPATIBLE;
+            }
+        }
+    }
+    return res;
+}
+
 /* Is the installed shell /ui/shells/<id>/shell.cat compatible with this kernel? Reads the file and reads its header: every OS name it uses must exist here, and every
  * layout fact it carries must match (purr_shell_layout.def). purr_shell_module_load() repeats all of it. Returns
  * PURR_SHELL_CHECK_OK, PURR_SHELL_CHECK_INCOMPATIBLE (a newer kernel or an updated shell would fix it) or PURR_SHELL_CHECK_BAD (missing, unreadable, not a shell, damaged,
@@ -3944,33 +4021,7 @@ int purr_shell_module_check(const char *id, char *built_for, size_t cap)
     if (rb == NULL) {
         return PURR_SHELL_CHECK_BAD;
     }
-    appinstall_read_ctx_t rc = {rb, file_size, (uint32_t)flen};
-    int res = PURR_SHELL_CHECK_BAD;
-    purr_image_header_t hdr;
-    if (rc.len >= sizeof(hdr) && shell_image_trusted(rb, rc.len)) {
-        memcpy(&hdr, rb, sizeof(hdr));
-        purr_module_layout_t layout;
-        if (hdr.image_type == PURR_IMG_MODULE && PURR_FLAGS_SUBTYPE(hdr.flags) == PURR_MOD_SHELL && (uint64_t)hdr.payload_offset + hdr.payload_size <= rc.len &&
-            purr_module_parse_layout(rb + hdr.payload_offset, hdr.payload_size, &layout) == PURR_MOD_LAYOUT_OK) {
-            const uint8_t *code = rb + hdr.payload_offset + layout.code_offset;
-            purr_shellhdr_t sh;
-            const char *problem = NULL;
-            purr_shellhdr_result_t hr = purr_shellhdr_parse_range(code, layout.code_size, PURR_SHELL_ABI_MIN, PURR_SHELL_ABI_VERSION, &sh);
-            if (hr == PURR_SHELLHDR_OK) {
-                if (built_for != NULL) {
-                    snprintf(built_for, cap, "%s", sh.built_for);
-                }
-                hr = purr_shellhdr_check(code, layout.code_size, &sh, purr_shell_export_names, (uint32_t)purr_shell_export_count,
-                                         (const purr_shellhdr_pair_t *)purr_shell_layout, (uint32_t)purr_shell_layout_count, &problem);
-            }
-            if (hr == PURR_SHELLHDR_OK) {
-                res = PURR_SHELL_CHECK_OK;
-            } else if (hr == PURR_SHELLHDR_NEEDS_NEWER || hr == PURR_SHELLHDR_LAYOUT_MISMATCH || hr == PURR_SHELLHDR_BAD_ABI) {
-                ESP_LOGW("shell", "%s: %s%s%s", path, purr_shellhdr_result_name(hr), problem != NULL ? ": " : "", problem != NULL ? problem : "");
-                res = PURR_SHELL_CHECK_INCOMPATIBLE;
-            }
-        }
-    }
+    int res = shell_bytes_check(rb, (uint32_t)flen, path, built_for, cap);
     free(rb);
     return res;
 }
@@ -4010,6 +4061,230 @@ const purr_shell_ops_t *purr_shell_module_load(const char *id)
         return NULL;
     }
     return ops;
+}
+
+/* ---------------------------------------------------------------- themes and drivers from a paired device (purr_share_rx.c)
+ *
+ * A shared theme or driver is taken only with a real signature by a key whose role may sign it (developer mode's "unsigned" way in does not apply here), for this
+ * chip, from an administrator's yes, and never older than the one installed. */
+
+static int share_name_ok(const char *name, size_t max)
+{
+    size_t n = strlen(name);
+    if (n == 0 || n > max) {
+        return 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int share_verify(const uint8_t *data, uint32_t len, purr_image_header_t *hdr, uint8_t *role)
+{
+    purr_cfg_t cfg;
+    purr_flash_t fl;
+    if (purr_cfgstore_open(&fl) != 0 || purr_cfg_load(&fl, &cfg, NULL) < 0) {
+        purr_cfg_defaults(&cfg);
+    }
+    purr_cfg_t view;
+    os_cfg_view(&cfg, &view);
+    static EXT_RAM_BSS_ATTR purr_keybag_t bag;
+    purr_keybag_build(&bag, purr_default_keys, purr_default_keys_count, &view);
+    purr_verify_env_t env = {.chip_id = NET_INSTALL_CHIP, .bag = &bag, .crypto = &purr_crypto_mbedtls};
+    purr_mem_read_ctx_t mrc = {(uint8_t *)data, len};
+    if (purr_image_verify(&env, purr_mem_read, &mrc, len, hdr) != PURR_V_OK) {
+        return -1;
+    }
+    const purr_key_t *key = purr_keybag_find(&bag, hdr->key_id);
+    *role = key != NULL ? key->role : PURR_ROLE_NONE;
+    return 0;
+}
+
+static void share_path(uint8_t kind, const char *name, char *path, size_t cap)
+{
+    if (kind == PURR_SHARE_KIND_THEME) {
+        snprintf(path, cap, "/ui/shells/%s/shell.cat", name);
+    } else {
+        snprintf(path, cap, PURR_DRIVERS_DIR "/%s.cat", name);
+    }
+}
+
+/* 1 when `path` holds a newer version than `version`. */
+static int share_is_older(const char *path, const char *version)
+{
+    int is_dir = 0;
+    uint32_t size = 0;
+    if (purr_fs_stat(&s_fs, path, &is_dir, &size) != 0 || is_dir || size < sizeof(purr_image_header_t) || size > PURR_SHELL_READ_CAP) {
+        return 0;
+    }
+    size_t flen = 0;
+    uint8_t *rb = read_shell_file(path, size, &flen);
+    if (rb == NULL) {
+        return 0;
+    }
+    purr_image_header_t h;
+    memcpy(&h, rb, sizeof(h));
+    free(rb);
+    uint32_t have = 0, got = 0;
+    return flen >= sizeof(h) && h.magic == PURR_IMAGE_MAGIC && purr_version_parse(h.version, sizeof(h.version), &have) == 0 &&
+           purr_version_parse(version, strlen(version), &got) == 0 && got < have;
+}
+
+/* A driver the firmware brings itself (built in, or in the drivers partition), by file name or by the package's own name. The boot guard never sets those aside after
+ * a crash (without the display or the input there is nothing to show), so another device may not hand one over: they arrive with signed system updates. */
+static int pack_has_name_cb(void *vctx, const char *file, const uint8_t *cat, uint32_t len)
+{
+    (void)file;
+    purr_image_header_t h;
+    if (len < sizeof(h)) {
+        return 0;
+    }
+    memcpy(&h, cat, sizeof(h));
+    return strncmp(h.name, (const char *)vctx, PURR_NAME_LEN) == 0;
+}
+
+static int firmware_own_driver(const char *name)
+{
+    char file[PURR_NAME_LEN + 8], want[PURR_NAME_LEN + 1] = {0};
+    snprintf(file, sizeof(file), "%s.cat", name);
+    strncpy(want, name, PURR_NAME_LEN);
+    return builtin_driver_file(file) || purr_drvpart_each(pack_has_name_cb, want) > 0;
+}
+
+int purr_share_check(uint8_t kind, const uint8_t *data, uint32_t len, purr_app_entry_t *out, char *why, size_t cap)
+{
+    if (purr_share_kind_of(data, len) != kind) {
+        snprintf(why, cap, "it is not what was offered");
+        return -1;
+    }
+    if (kind == PURR_SHARE_KIND_APP) {
+        return purr_apps_check_shared(data, len, out, why, cap);
+    }
+    if (!purr_fs_mounted(&s_fs) || !is_admin()) {
+        snprintf(why, cap, "only an administrator can install that");
+        return -1;
+    }
+    purr_image_header_t hdr;
+    uint8_t role = PURR_ROLE_NONE;
+    if (share_verify(data, len, &hdr, &role) != 0) {
+        snprintf(why, cap, "not signed by a key this device trusts, or not for this chip");
+        return -1;
+    }
+    memset(out, 0, sizeof(*out));
+    memcpy(out->name, hdr.name, sizeof(out->name) - 1);
+    memcpy(out->version, hdr.version, sizeof(out->version) - 1);
+    out->size = len;
+    out->signer_role = role;
+    out->verified = 1;
+    if (!share_name_ok(out->name, kind == PURR_SHARE_KIND_THEME ? 23 : 31)) {
+        snprintf(why, cap, "its name cannot be used");
+        return -1;
+    }
+    if (kind == PURR_SHARE_KIND_THEME) {
+        char built_for[24] = "";
+        int chk = shell_bytes_check(data, len, out->name, built_for, sizeof(built_for));
+        if (chk != PURR_SHELL_CHECK_OK) {
+            snprintf(why, cap, chk == PURR_SHELL_CHECK_INCOMPATIBLE ? "that theme is for another system version (%s)" : "that theme is damaged%s",
+                     chk == PURR_SHELL_CHECK_INCOMPATIBLE ? built_for : "");
+            return -1;
+        }
+    }
+    if (kind == PURR_SHARE_KIND_DRIVER && firmware_own_driver(out->name)) {
+        snprintf(why, cap, "that driver comes only with system updates");
+        return -1;
+    }
+    char path[72];
+    share_path(kind, out->name, path, sizeof(path));
+    if (share_is_older(path, out->version)) {
+        snprintf(why, cap, "it is older than the one installed");
+        return -1;
+    }
+    return 0;
+}
+
+/* shell.conf is what Settings lists. A name or skin already there (the Store writes a nicer one) is kept; the version follows the module. */
+static void share_theme_conf(const char *name, const char *version, const char *from)
+{
+    char path[64], title[64] = "", skin[16] = "w10m", text[220];
+    snprintf(path, sizeof(path), "/ui/shells/%s/shell.conf", name);
+    int is_dir = 0;
+    uint32_t size = 0;
+    size_t n = 0;
+    uint8_t *old = purr_fs_stat(&s_fs, path, &is_dir, &size) == 0 && !is_dir && size > 0 && size < 512 ? read_shell_file(path, size + 1, &n) : NULL;
+    if (old != NULL) {
+        old[n < size ? n : size] = '\0';
+        char *save = NULL;
+        for (char *line = strtok_r((char *)old, "\n", &save); line != NULL; line = strtok_r(NULL, "\n", &save)) {
+            if (strncmp(line, "name=", 5) == 0) {
+                snprintf(title, sizeof(title), "%s", line + 5);
+            } else if (strncmp(line, "skin=", 5) == 0) {
+                snprintf(skin, sizeof(skin), "%s", line + 5);
+            }
+        }
+        free(old);
+    }
+    if (title[0] == '\0') {
+        snprintf(title, sizeof(title), "%s", name);
+        title[0] = (char)toupper((unsigned char)title[0]);
+    }
+    char who[40];
+    snprintf(who, sizeof(who), "%s", from);
+    for (char *c = who; *c; c++) {
+        if ((unsigned char)*c < 32) {
+            *c = ' ';
+        }
+    }
+    int len = snprintf(text, sizeof(text), "name=%s\nauthor=%s\nversion=%s\nskin=%s\n", title, who, version, skin);
+    purr_fs_write(&s_fs, path, text, (size_t)len);
+}
+
+int purr_share_install(uint8_t kind, const uint8_t *data, uint32_t len, const char *from, char *why, size_t cap)
+{
+    if (kind == PURR_SHARE_KIND_APP) {
+        return purr_apps_install_shared(data, len, why, cap);
+    }
+    purr_app_entry_t info;
+    if (purr_share_check(kind, data, len, &info, why, cap) != 0) {       /* again: a person may have taken a while to answer */
+        return -1;
+    }
+    char path[72], tmp[80], bak[80], dir[48];
+    share_path(kind, info.name, path, sizeof(path));
+    snprintf(tmp, sizeof(tmp), "%s.new", path);
+    snprintf(bak, sizeof(bak), "%s.bak", path);
+    if (kind == PURR_SHARE_KIND_THEME) {
+        purr_fs_mkdir(&s_fs, "/ui");
+        purr_fs_mkdir(&s_fs, "/ui/shells");
+        snprintf(dir, sizeof(dir), "/ui/shells/%s", info.name);
+        purr_fs_mkdir(&s_fs, dir);
+    } else {
+        purr_fs_mkdir(&s_fs, "/boot");
+        purr_fs_mkdir(&s_fs, PURR_DRIVERS_DIR);
+    }
+    if (purr_fs_write(&s_fs, tmp, data, len) != 0) {
+        purr_fs_remove(&s_fs, tmp);
+        snprintf(why, cap, "could not write it (is storage full?)");
+        return -1;
+    }
+    purr_fs_remove(&s_fs, bak);
+    int had = purr_fs_rename(&s_fs, path, bak) == 0;                    /* the one replaced is kept beside it */
+    if (purr_fs_rename(&s_fs, tmp, path) != 0) {
+        if (had) {
+            purr_fs_rename(&s_fs, bak, path);
+        }
+        snprintf(why, cap, "could not put it in place");
+        return -1;
+    }
+    if (kind == PURR_SHARE_KIND_THEME) {
+        char good[64];
+        snprintf(good, sizeof(good), "/ui/shells/%s/good.conf", info.name);
+        purr_fs_remove(&s_fs, good);                                    /* not known good until it has started once */
+        share_theme_conf(info.name, info.version, from);
+    }
+    return 0;
 }
 #endif
 

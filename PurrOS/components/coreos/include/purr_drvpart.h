@@ -92,6 +92,10 @@ int purr_drvpart_image_slot(const uint8_t *image, uint32_t len, int slot, const 
 #define PURR_PLANT_KEEP_NEWER  (-2)   /* the file is newer than the pack's */
 int purr_drvpart_plant_decision(const uint8_t *have, uint32_t have_len, int have_same, int have_blocked, const uint8_t *pack, uint32_t pack_len);
 
+/* Is the package whose header starts `have` a newer version of the very package in `carried` (the same image type and name, a strictly higher version)? For the drivers
+ * and apps a firmware carries: only a newer installed copy may stand in place of the carried one (the caller also checks that the device trusts it). */
+int purr_carried_is_newer(const uint8_t *have, uint32_t have_len, const uint8_t *carried, uint32_t carried_len);
+
 #ifdef __cplusplus
 }
 #endif

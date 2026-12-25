@@ -189,6 +189,22 @@ static int cat_ident(const uint8_t *cat, uint32_t len, char name[PURR_NAME_LEN +
     return purr_version_parse(h.version, strnlen(h.version, PURR_VERSION_LEN), ver) == 0 ? 0 : -1;
 }
 
+int purr_carried_is_newer(const uint8_t *have, uint32_t have_len, const uint8_t *carried, uint32_t carried_len)
+{
+    purr_image_header_t a, b;
+    uint32_t va, vb;
+    if (have == NULL || carried == NULL || have_len < sizeof(a) || carried_len < sizeof(b)) {
+        return 0;
+    }
+    memcpy(&a, have, sizeof(a));
+    memcpy(&b, carried, sizeof(b));
+    if (a.magic != PURR_IMAGE_MAGIC || b.magic != PURR_IMAGE_MAGIC || a.image_type != b.image_type || strncmp(a.name, b.name, PURR_NAME_LEN) != 0 ||
+        purr_version_parse(a.version, strnlen(a.version, PURR_VERSION_LEN), &va) != 0 || purr_version_parse(b.version, strnlen(b.version, PURR_VERSION_LEN), &vb) != 0) {
+        return 0;
+    }
+    return va > vb;
+}
+
 int purr_drvpart_plant_decision(const uint8_t *have, uint32_t have_len, int have_same, int have_blocked, const uint8_t *pack, uint32_t pack_len)
 {
     char pn[PURR_NAME_LEN + 1], hn[PURR_NAME_LEN + 1];

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "purr_share.h"
+#include "purr_abi.h"
 #include "testkit.h"
 
 static const uint8_t A[8] = {1, 2, 3, 4, 5, 6, 7, 8}, B[8] = {9, 9, 9, 9, 9, 9, 9, 9};
@@ -231,8 +232,47 @@ static void test_sending(void)
     CHECK_EQ(purr_share_tx_timed_out(&t, 100 + PURR_SHARE_RESULT_MS), 1);
 }
 
+static void test_kinds(void)
+{
+    purr_image_header_t h;
+    memset(&h, 0, sizeof(h));
+    h.magic = PURR_IMAGE_MAGIC;
+    h.image_type = PURR_IMG_APP;
+    CHECK(purr_share_kind_of((const uint8_t *)&h, sizeof(h)) == PURR_SHARE_KIND_APP);
+    h.image_type = PURR_IMG_MODULE;
+    h.flags = PURR_MOD_SHELL;
+    CHECK(purr_share_kind_of((const uint8_t *)&h, sizeof(h)) == PURR_SHARE_KIND_THEME);
+    h.flags = PURR_MOD_DRIVER;
+    CHECK(purr_share_kind_of((const uint8_t *)&h, sizeof(h)) == PURR_SHARE_KIND_DRIVER);
+    h.flags = PURR_MOD_KERNEL;                                   /* a system image is never taken from another device */
+    CHECK(purr_share_kind_of((const uint8_t *)&h, sizeof(h)) == 0);
+    h.flags = PURR_MOD_LOADER;
+    CHECK(purr_share_kind_of((const uint8_t *)&h, sizeof(h)) == 0);
+    h.image_type = PURR_IMG_APP;
+    h.magic ^= 1;
+    CHECK(purr_share_kind_of((const uint8_t *)&h, sizeof(h)) == 0);
+    h.magic ^= 1;
+    CHECK(purr_share_kind_of((const uint8_t *)&h, sizeof(h) - 1) == 0);
+}
+
+static void test_offered_kinds(void)
+{
+    /* every kind that can be handed over reaches the receiver as an offer; no other number does */
+    uint8_t m[128];
+    purr_share_rx_t r;
+    for (int kind = 0; kind <= 255; kind++) {
+        purr_share_rx_reset(&r);
+        int n = offer(m, "x", "1", 500, (uint8_t)kind);
+        int wanted = kind == PURR_SHARE_KIND_APP || kind == PURR_SHARE_KIND_THEME || kind == PURR_SHARE_KIND_DRIVER;
+        CHECK_EQ(purr_share_rx_feed(&r, A, m, n, 100000, NULL, 0), wanted ? PURR_SHARE_EV_OFFER : PURR_SHARE_EV_NONE);
+        CHECK(!wanted || r.offer.kind == kind);
+    }
+}
+
 int main(void)
 {
+    test_kinds();
+    test_offered_kinds();
     test_frames();
     test_transfer();
     test_refusals();

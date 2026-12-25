@@ -47,6 +47,8 @@ LINK_PORT, DISPLAY_PORT, PROBE_PORT = 47804, 47803, 47802
 CH_TERMINAL, CH_SETUP, CH_SHARE = 2, 3, 4
 # sharing a package (coreos purr_share.h)
 SHARE_OFFER, SHARE_ANSWER, SHARE_DATA, SHARE_RESULT, SHARE_KIND_APP = 1, 2, 3, 4, 1
+SHARE_KIND_THEME, SHARE_KIND_DRIVER = 2, 3
+SHARE_KINDS = (SHARE_KIND_APP, SHARE_KIND_THEME, SHARE_KIND_DRIVER)
 SHARE_CANCEL = 5
 SHARE_OK, SHARE_REFUSED, SHARE_TOO_BIG, SHARE_FAILED = 0, 1, 3, 4
 SHARE_CHUNK, SHARE_MAX = 960, 512 * 1024
@@ -1010,12 +1012,25 @@ def cmd_node(link, a):
             print(clean(f[1:]), end="", flush=True)             # the node's text, with control characters removed
     link.send(ident, CH_TERMINAL, bytes([6]))
 
+def share_kind(data):
+    """PURR_SHARE_KIND_* by the package header (image type, then the module subtype), as the device reads it; 0 for anything else."""
+    if len(data) < 173 or data[:4] != b"RRUP":
+        return 0
+    itype, sub = data[9], data[11]
+    if itype == 4:
+        return SHARE_KIND_APP
+    return {11: SHARE_KIND_THEME, 5: SHARE_KIND_DRIVER}.get(sub, 0) if itype == 3 else 0
+
+
 def cmd_send(link, a):
     """Hands a signed app package to a paired device, which checks it and asks its user before installing (plan1.md "Status 2026-12-23"). Open "Receive an app" there first."""
     with open(a.file, "rb") as f:
         data = f.read(SHARE_MAX + 1)
     if not 173 <= len(data) <= SHARE_MAX or data[:4] != b"RRUP":
         raise Fail("'%s' is not a PURR package of 512 KB at most" % a.file)
+    kind_of = share_kind(data)
+    if not kind_of:
+        raise Fail("only apps, themes and drivers can be sent")
     name = data[13:45].split(b"\0")[0][:31]              # what the header says, for the device's "Receiving" line
     version = data[45:57].split(b"\0")[0][:11]
     p = link.wait_for(a.who, need_ip=True)
@@ -1044,7 +1059,7 @@ def cmd_send(link, a):
 
     finished = False
     try:
-        send(bytes([SHARE_OFFER, SHARE_KIND_APP]) + len(data).to_bytes(4, "little") + bytes([len(name)]) + name + bytes([len(version)]) + version)
+        send(bytes([SHARE_OFFER, kind_of]) + len(data).to_bytes(4, "little") + bytes([len(name)]) + name + bytes([len(version)]) + version)
         r = reply(SHARE_ANSWER, 15.0)
         if r is None:
             raise Fail("no answer: open Settings, Connectivity, Receive an app on %s" % p.label)
@@ -1101,7 +1116,7 @@ def cmd_receive(link, a):
             if got is None or got[0] != CH_SHARE or not got[1]:
                 continue
             idle, msg = False, got[1]
-            if msg[0] == SHARE_OFFER and len(msg) >= 8 and msg[1] == SHARE_KIND_APP:
+            if msg[0] == SHARE_OFFER and len(msg) >= 8 and msg[1] in SHARE_KINDS:
                 size, n = int.from_bytes(msg[2:6], "little"), msg[6]
                 name, version = msg[7:7 + n].decode("ascii", "replace"), clean(msg[8 + n:])
                 if not 173 <= size <= SHARE_MAX:

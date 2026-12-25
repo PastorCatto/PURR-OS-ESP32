@@ -1,5 +1,7 @@
 /* purr_share.h - sharing a signed package between paired devices, on the link session's share channel (PURR_PX_CH_SHARE, plan1.md "Status 2026-12-23").
  *
+ * What can be sent: an app, a theme (a shell module) or a driver. The receiver takes what the signed header says it is, never what the offer claims.
+ *
  * Pure: the frames and what the receiving side does with them. No radio, no files, no screen; the kernel (purr_share_rx.c) does those. Sharing needs no new trust: a paired
  * sender, a receiver that is waiting for one because a person opened it, and a signed package the receiver checks itself under its own install rules.
  *
@@ -22,7 +24,10 @@
 #define PURR_SHARE_RESULT  4
 #define PURR_SHARE_CANCEL  5
 
-#define PURR_SHARE_KIND_APP 1
+#define PURR_SHARE_KIND_APP    1
+#define PURR_SHARE_KIND_THEME  2
+#define PURR_SHARE_KIND_DRIVER 3
+#define PURR_SHARE_KIND_SYSTEM 4       /* a node's new system, to a node only (purr_nodeupd.h); a device with a screen does not take it */
 
 /* ANSWER and RESULT codes */
 #define PURR_SHARE_OK       0
@@ -51,6 +56,7 @@ int purr_share_offer_put(const purr_share_offer_t *o, uint8_t *out, int cap);
 int purr_share_reply_put(uint8_t type, uint8_t code, const char *text, uint8_t *out, int cap);       /* ANSWER or RESULT; long text is cut */
 int purr_share_data_put(uint32_t offset, const uint8_t *data, int n, uint8_t *out, int cap);
 int purr_share_offer_get(const uint8_t *msg, int len, purr_share_offer_t *o);                         /* 0, or -1: not a well formed offer */
+int purr_share_kind_of(const uint8_t *package, uint32_t len);                                         /* PURR_SHARE_KIND_* by the package's header, or 0 */
 
 typedef enum { PURR_SHARE_RX_IDLE = 0, PURR_SHARE_RX_DATA, PURR_SHARE_RX_COMPLETE } purr_share_state_t;
 

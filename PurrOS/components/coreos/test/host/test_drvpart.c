@@ -255,9 +255,37 @@ static void test_plant_decision(void)
     CHECK_EQ(purr_drvpart_plant_decision(have, hl, 0, 0, pack, pl), PURR_PLANT_TIE);
 }
 
+static void test_carried_newer(void)
+{
+    uint8_t have[256], ours[256];
+    uint32_t hl, ol;
+    mk_cat(ours, &ol, "proximity", "0.9.9", 1);
+    mk_cat(have, &hl, "proximity", "1.0.0", 2);
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, ol), 1);
+    mk_cat(have, &hl, "proximity", "0.9.9", 2);
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, ol), 0);             /* the same version: the carried one (a fixed firmware replaces it) */
+    mk_cat(have, &hl, "proximity", "0.9.8", 2);
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, ol), 0);
+    mk_cat(have, &hl, "lora", "2.0.0", 2);
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, ol), 0);             /* another package under this file name */
+    mk_cat(have, &hl, "proximity", "one", 2);
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, ol), 0);
+    mk_cat(have, &hl, "proximity", "1.0.0", 2);
+    CHECK_EQ(purr_carried_is_newer(have, 20, ours, ol), 0);             /* cut short */
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, 20), 0);
+    CHECK_EQ(purr_carried_is_newer(NULL, hl, ours, ol), 0);
+    ((purr_image_header_t *)have)->image_type = PURR_IMG_APP;
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, ol), 0);             /* an app never stands for a driver */
+    ((purr_image_header_t *)ours)->image_type = PURR_IMG_APP;
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, ol), 1);             /* carried apps follow the same rule */
+    have[0] ^= 1;
+    CHECK_EQ(purr_carried_is_newer(have, hl, ours, ol), 0);
+}
+
 int main(void)
 {
     test_plant_decision();
+    test_carried_newer();
     test_a_release_image_is_checked_before_it_is_written();
     test_sizes();
     test_blank_partition_is_empty();

@@ -76,7 +76,7 @@ def main():
 
         # an app handed from one to the other: what "Send an app" on a device and `purrlink receive` do
         pkg = bytearray(b"RRUP" + bytes(3000))
-        pkg[13:19], pkg[45:50] = b"nodes\0", b"0.2.0"
+        pkg[9], pkg[13:19], pkg[45:50] = 4, b"nodes\0", b"0.2.0"                 # an app
         for i in range(60, len(pkg)):
             pkg[i] = i * 7 % 251
         src, got_dir = os.path.join(d, "app.cat"), os.path.join(d, "got")
@@ -102,6 +102,35 @@ def main():
         check(not errors, "an app is sent and received %s" % errors)
         check(os.path.exists(saved) and open(saved, "rb").read() == bytes(pkg), "the package arrives byte for byte, under its own name")
         check(purrlink.free_path(got_dir, "nodes").endswith("nodes-1.cat"), "a second one would not overwrite it")
+
+        # themes and drivers go the same way, marked by their header; a system image is not something to hand over
+        theme = bytearray(pkg)
+        theme[9], theme[11], theme[13:19] = 3, 11, b"froyo\0"
+        driver = bytearray(pkg)
+        driver[9], driver[11] = 3, 5
+        kernel = bytearray(pkg)
+        kernel[9], kernel[11] = 3, 1
+        check([purrlink.share_kind(x) for x in (pkg, theme, driver, kernel, pkg[:100])] == [1, 2, 3, 0, 0], "kinds by header")
+        with open(src, "wb") as f:
+            f.write(theme)
+        errors.clear()
+        t = threading.Thread(target=take)
+        t.start()
+        time.sleep(0.5)
+        try:
+            purrlink.cmd_send(b, types.SimpleNamespace(who=aname, file=src))
+        except purrlink.Fail as e:
+            errors.append(str(e))
+        t.join(timeout=40)
+        check(not errors and os.path.exists(os.path.join(got_dir, "froyo.cat")), "a theme is sent and received %s" % errors)
+        with open(src, "wb") as f:
+            f.write(kernel)
+        try:
+            purrlink.cmd_send(b, types.SimpleNamespace(who=aname, file=src))
+            refused = ""
+        except purrlink.Fail as e:
+            refused = str(e)
+        check("only apps, themes and drivers" in refused, "a system image is not sent")
 
         check(a.call("pxs_forget", bid) == 1 and not a.paired(), "forget")
         check(os.stat(os.path.join(d, "a", "identity")).st_mode & 0o77 == 0, "the key file is private")

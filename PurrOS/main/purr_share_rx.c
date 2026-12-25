@@ -19,6 +19,7 @@
 #include "lvgl.h"
 
 #include "commands.h"
+#include "services/accounts.h"
 #include "purr_link.h"
 #include "purr_rd_host.h"
 #include "purr_px_pair.h"
@@ -186,13 +187,17 @@ static void *show_cb(void *arg)
     lv_obj_add_flag(s_dlg, LV_OBJ_FLAG_CLICKABLE);                  /* nothing under it can be touched while it is open */
 
     char t[64];
-    snprintf(t, sizeof(t), "Install %s?", s_info.name);
+    const char *kind = s_rx.offer.kind == PURR_SHARE_KIND_THEME ? "the theme " : s_rx.offer.kind == PURR_SHARE_KIND_DRIVER ? "the driver " : "";
+    snprintf(t, sizeof(t), "Install %s%s?", kind, s_info.name);
     line(t, &lv_font_montserrat_16, 0x15171C, 22, sw - 16);
     snprintf(t, sizeof(t), "Version %s, %u KB", s_info.version, (unsigned)((s_info.size + 1023) / 1024));
     line(t, &lv_font_montserrat_14, 0x15171C, 58, sw - 16);
     snprintf(t, sizeof(t), "From %s", s_from);
     line(t, &lv_font_montserrat_12, 0x4A515D, 92, sw - 16);
     line(signer_text(s_info.signer_role), &lv_font_montserrat_12, 0x4A515D, 112, sw - 16);
+    if (s_rx.offer.kind == PURR_SHARE_KIND_DRIVER) {
+        line("A driver runs inside the system.", &lv_font_montserrat_12, 0xB05021, 132, sw - 16);
+    }
 
     int rh = 27, hh = sh - top;
     row(s_dlg, "Install", 1, hh - 2 * rh, sw, rh, 1);
@@ -228,9 +233,9 @@ static void finish(void)
 static void worker(void *arg)
 {
     if ((stage_t)(intptr_t)arg == SH_CHECK) {
-        s_rc = purr_apps_check_shared(s_buf, s_rx.got, &s_info, s_why, sizeof(s_why));
+        s_rc = purr_share_check(s_rx.offer.kind, s_buf, s_rx.got, &s_info, s_why, sizeof(s_why));
     } else {
-        s_rc = purr_apps_install_shared(s_buf, s_rx.got, s_why, sizeof(s_why));
+        s_rc = purr_share_install(s_rx.offer.kind, s_buf, s_rx.got, s_from, s_why, sizeof(s_why));
     }
     __sync_synchronize();                                   /* the results are written before the link task is told (it runs on either core) */
     s_working = 0;
@@ -271,6 +276,10 @@ static void offered(const uint8_t id[8], uint8_t session)
         why = "not waiting for one: open Receive an app on the device";
     } else if (w10m_is_locked()) {
         why = "the device is locked";
+    } else if (s_rx.offer.kind < PURR_SHARE_KIND_APP || s_rx.offer.kind > PURR_SHARE_KIND_DRIVER) {
+        why = "this device takes apps, themes and drivers";
+    } else if (s_rx.offer.kind != PURR_SHARE_KIND_APP && !is_admin()) {
+        why = "only an administrator can receive that";
     } else {
         s_buf = heap_caps_malloc(s_rx.offer.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (s_buf == NULL) {
@@ -386,8 +395,10 @@ void purr_share_poll(void)
             refused(PURR_SHARE_FAILED, s_why);
         } else {
             reply(s_rx.peer, PURR_SHARE_RESULT, PURR_SHARE_OK, "installed");
-            char t[48];
-            snprintf(t, sizeof(t), "%s %s", s_info.name, s_info.version);
+            char t[96];
+            snprintf(t, sizeof(t), "%s %s%s", s_info.name, s_info.version,
+                     s_rx.offer.kind == PURR_SHARE_KIND_THEME ? ". Choose it in Settings, Display." :
+                     s_rx.offer.kind == PURR_SHARE_KIND_DRIVER ? ". It loads after a restart." : "");
             note("Installed", t);
             s_open_until = 0;                               /* one app per opening */
             finish();
