@@ -6,6 +6,7 @@ title = "Files"
 source = "places"
 row_title = "{name}"
 row_sub = "{sub}"
+row_icon = "none"
 tap = "{go}"
 
 [screen.dir]
@@ -14,8 +15,21 @@ title = "Folder"
 source = "dir"
 row_title = "{name}"
 row_sub = "{sub}"
+row_icon = "none"
 tap = "{go}"
-links = ["New folder|open:newdir?path={path}", "Paste here|action:paste?path={path}"]
+links = ["+New folder|open:newdir?path={path}", "+Paste here|action:paste?path={path}"]
+back = "Files"
+
+# The card's own folder, so that it is titled as one; the folders inside it are "Folder" like any other.
+[screen.card]
+kind = "list"
+title = "SD card"
+source = "dir"
+row_title = "{name}"
+row_sub = "{sub}"
+row_icon = "none"
+tap = "{go}"
+links = ["+New folder|open:newdir?path={path}", "+Paste here|action:paste?path={path}"]
 back = "Files"
 
 [screen.item]

@@ -288,6 +288,11 @@ typedef struct {
     /* ---- version 2 (appended) ---- Writes (replaces) a whole file of up to PURR_FILES_WRITE_MAX bytes: under the user's home with "shared-storage", or in the
      * app's own folder on the card (/sd/purr/<app>/, no permission), whose folders it makes. */
     int  (*write)(const char *path, const void *data, uint32_t len);
+
+    /* ---- version 3 (appended) ---- The SD card, for a file manager's list of places: 1 a card is there and in use, 0 no card (or ejected), -1 this device
+     * has no card slot. total and free_bytes (either may be NULL) are filled only for an administrator whose "sd-card" permission has been granted, else 0.
+     * It never asks for that permission: the asking happens when the app opens the card. */
+    int  (*card)(uint64_t *total_bytes, uint64_t *free_bytes);
 } purr_cc_files_t;
 
 /* -------------------------------------------------------------------- net */

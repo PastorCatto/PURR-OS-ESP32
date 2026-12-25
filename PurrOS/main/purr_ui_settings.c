@@ -44,6 +44,7 @@
 #include "purr_resetnote_os.h"
 #include "purr_ui_assets.h"
 #include "purr_appmgr.h"
+#include "purr_audit_plat.h"
 #include "purr_catrt.h"
 #include "purr_battery.h"
 #include "purr_clock.h"
@@ -51,6 +52,7 @@
 #include "purr_kbdlight.h"
 #include "purr_catrt_power.h"
 #include "purr_driver.h"
+#include "purr_driver_class.h"
 #include "purr_hwscan_plat.h"
 #include "purr_hwsetup.h"
 #include "purr_perm.h"
@@ -61,6 +63,7 @@
 #include "purr_sysupdate.h"
 #include "purr_recovery_src.h"
 #include "purr_repo.h"
+#include "purr_sd.h"
 #include "purr_trust_os.h"
 #include "purr_shell.h"
 #include "purr_wallpaper.h"
@@ -99,6 +102,9 @@ typedef enum {
     PAGE_GROUP_APPS,                    /* the Android layout: Applications, over Manage applications and Development */
     PAGE_LICENCES,                      /* the 4.4-style shell: About > Licences */
     PAGE_SEND,                          /* Connectivity > Send an app (to a paired device) */
+    PAGE_SDFORMAT,                      /* Hardware > SD card > "Format card..." */
+    PAGE_ACTIVITY,                      /* "Security": what apps asked the system for (administrators); from the app list or Security */
+    PAGE_ACTIVITY_APP,                  /* one app, or one finding about it */
 } page_t;
 
 typedef struct {
@@ -274,9 +280,13 @@ typedef struct job {
     char msg[112];
     char a[40], b[72], c[72];
     int flag;
+    int quiet;                          /* a look at something for the page: runs beside other jobs, without the busy dots */
     unsigned stack;                     /* 0 = the default */
     int (*run)(struct job *);
     void (*done)(struct job *);
+#if CONFIG_PURR_PROFILE_FULL
+    purr_sd_status_t sd;
+#endif
 } job_t;
 
 static int s_busy;
@@ -284,8 +294,10 @@ static int s_busy;
 static void *job_ui_cb(void *arg)
 {
     job_t *j = arg;
-    s_busy = 0;
-    w10m_busy_end();                            /* the status bar's dots stop whether or not this page is still showing */
+    if (!j->quiet) {
+        s_busy = 0;
+        w10m_busy_end();                        /* the status bar's dots stop whether or not this page is still showing */
+    }
     if (j->gen == s_gen && j->done != NULL) {
         j->done(j);
     }
@@ -318,19 +330,24 @@ static int job_start(job_t *j)
     if (j == NULL) {
         return -1;
     }
-    if (s_busy) {
+    int quiet = j->quiet;
+    if (!quiet && s_busy) {
         say("Still working on the last request.", 0);
         free(j);
         return -1;
     }
-    s_busy = 1;
+    if (!quiet) {
+        s_busy = 1;
+    }
     if (xTaskCreate(job_task, "set-job", j->stack ? j->stack : 7168, j, 3, NULL) != pdPASS) {
-        s_busy = 0;
+        if (!quiet) {
+            s_busy = 0;
+        }
         free(j);
         say("Out of memory.", 0);
         return -1;
     }
-    if (s_say_text[0] != '\0' && lv_tick_elaps(s_say_tick) < 400) {       /* "Looking...", "Adding...": the words that went with this action */
+    if (!quiet && s_say_text[0] != '\0' && lv_tick_elaps(s_say_tick) < 400) {       /* "Looking...", "Adding...": the words that went with this action */
         w10m_busy_begin(s_say_text);
     }
     return 0;
@@ -754,15 +771,555 @@ static void awake_list(void)
     }
 }
 
+/* A section heading: in the 4.4 look small capitals over a rule in the accent, elsewhere the shared title. */
+static void section_caption(const char *text)
+{
+    if (!purr_theme_holo()) {
+        cm_title(s_body, text);
+        return;
+    }
+    char up[24];
+    size_t i = 0;
+    for (; text[i] != '\0' && i + 1 < sizeof(up); i++) {
+        up[i] = (text[i] >= 'a' && text[i] <= 'z') ? (char)(text[i] - 32) : text[i];
+    }
+    up[i] = '\0';
+    lv_obj_t *l = lv_label_create(s_body);
+    lv_label_set_text(l, up);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(l, purr_theme_accent_color(), 0);
+    lv_obj_t *line = lv_obj_create(s_body);
+    lv_obj_remove_style_all(line);
+    lv_obj_set_size(line, LV_PCT(100), 2);
+    lv_obj_set_style_bg_color(line, purr_theme_accent_color(), 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+}
+
+/* ---------------------------------------------------------------- "Security": what apps asked the system for (the audit log), and what stops it */
+
+static char s_act_app[PURR_AUDIT_APP_LEN];      /* the app PAGE_ACTIVITY_APP is about */
+static int s_act_rule;                          /* the finding it was opened from (a purr_audit_rule_t), or 0: everything the app used */
+static purr_audit_finding_t s_act_found;
+static int s_sec_from_activity;                 /* Security was opened from the "Security settings" row: Back returns there */
+
+static const struct { const char *name, *what; } k_act_perm[PURR_PERM_COUNT] = {
+    [PURR_PERM_KEEP_AWAKE] = {"Staying awake", "keeping the device awake"}, [PURR_PERM_WAKE_ALARM] = {"Wake-ups", "waking the device"},
+    [PURR_PERM_SHARED_STORAGE] = {"Your files", "your files"},             [PURR_PERM_SYSTEM_FILES] = {"System files", "system files"},
+    [PURR_PERM_MANAGE_DEVICES] = {"Hardware", "the hardware"},             [PURR_PERM_INSTALL_APPS] = {"Installing apps", "installing apps"},
+    [PURR_PERM_MESSAGING] = {"Messages", "your messages"},                 [PURR_PERM_CONTACTS] = {"Contacts", "your contacts"},
+    [PURR_PERM_RADIO] = {"Radio", "the radio"},                            [PURR_PERM_AUDIO] = {"Sound", "sound"},
+    [PURR_PERM_LINK] = {"Nearby devices", "nearby devices"},               [PURR_PERM_MIC] = {"Microphone", "the microphone"},
+    [PURR_PERM_NETWORK] = {"Network", "the network"},                      [PURR_PERM_LOCATION] = {"Location", "your location"},
+    [PURR_PERM_SD_CARD] = {"SD card", "the SD card"},
+};
+
+static const char *act_name(int perm) { return perm >= 0 && perm < PURR_PERM_COUNT && k_act_perm[perm].name != NULL ? k_act_perm[perm].name : "Something"; }
+static const char *act_what(int perm) { return perm >= 0 && perm < PURR_PERM_COUNT && k_act_perm[perm].what != NULL ? k_act_perm[perm].what : "it"; }
+
+/* "files" -> "Files" */
+static void act_title(const char *app, char *out, size_t cap)
+{
+    snprintf(out, cap, "%s", app);
+    if (out[0] >= 'a' && out[0] <= 'z') {
+        out[0] = (char)(out[0] - 32);
+    }
+}
+
+/* The time of an event, as the clock shows it; how long ago when the clock is not set. */
+static void act_time(uint32_t ms, char *out, size_t cap)
+{
+    uint32_t ago = (purr_audit_plat_ms() - ms) / 1000;
+    time_t now = time(NULL);
+    if (now < 1700000000) {
+        snprintf(out, cap, "%u min ago", (unsigned)(ago / 60));
+        return;
+    }
+    time_t at = now - (time_t)ago;
+    struct tm tm;
+    localtime_r(&at, &tm);
+    if (purr_settings_kv_int("time.clock24", 1)) {
+        snprintf(out, cap, "%02d:%02d", tm.tm_hour, tm.tm_min);
+    } else {
+        snprintf(out, cap, "%d:%02d", tm.tm_hour % 12 == 0 ? 12 : tm.tm_hour % 12, tm.tm_min);
+    }
+}
+
+static lv_obj_t *act_note(const char *text)
+{
+    lv_obj_t *l = cm_dim(s_body, text);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    return l;
+}
+
+/* A row of this screen: without the rules between rows (the designed list). */
+static void act_row(const char *title, const char *sub, lv_event_cb_t cb, int ud)
+{
+    lv_obj_t *r = cm_row(s_body, title, sub, 1, cb, (void *)(intptr_t)ud);
+    lv_obj_set_style_border_width(r, 0, 0);
+}
+
+static void act_line(const purr_audit_finding_t *f, char *title, size_t tcap, char *sub, size_t scap)
+{
+    char app[PURR_AUDIT_APP_LEN], at[16], times[20] = "";
+    act_title(f->app, app, sizeof(app));
+    act_time(f->last_ms, at, sizeof(at));
+    if (f->count > 1) {
+        snprintf(times, sizeof(times), "%d times, ", f->count);
+    }
+    switch (f->rule) {
+    case PURR_AUDIT_R_MIC_BACKGROUND:
+        snprintf(title, tcap, "%s used the microphone", app);
+        snprintf(sub, scap, "%s, %s%s", (f->flags & PURR_AUDIT_F_SCREEN_OFF) ? "With the screen off" : "While not in front", times, at);
+        break;
+    case PURR_AUDIT_R_DENIED_REPEATEDLY:
+        snprintf(title, tcap, "%s keeps asking for %s", app, act_what(f->perm));
+        snprintf(sub, scap, "Refused %d times, %s", f->count, at);
+        break;
+    case PURR_AUDIT_R_CATCALL_FLOOD:
+        snprintf(title, tcap, "%s is using files very often", app);
+        snprintf(sub, scap, "%d times in the last minute", f->count);
+        break;
+    default:
+        snprintf(title, tcap, "%s keeps closing", app);
+        snprintf(sub, scap, "%s%s", times, at);
+        break;
+    }
+}
+
+static purr_audit_finding_t s_act_list[8];
+static purr_audit_use_t s_act_uses[16];
+static int s_act_nfound, s_act_nuses;
+
+static void act_finding_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i >= 0 && i < s_act_nfound) {
+        s_act_found = s_act_list[i];
+        s_act_rule = s_act_found.rule;
+        snprintf(s_act_app, sizeof(s_act_app), "%s", s_act_found.app);
+        show_page(PAGE_ACTIVITY_APP);
+    }
+}
+
+static void act_app_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i >= 0 && i < s_act_nuses) {
+        s_act_rule = 0;
+        snprintf(s_act_app, sizeof(s_act_app), "%s", s_act_uses[i].app);
+        show_page(PAGE_ACTIVITY_APP);
+    }
+}
+
+static void act_settings_cb(lv_event_t *e)
+{
+    (void)e;
+    s_sec_from_activity = 1;
+    show_page(PAGE_SECURITY);
+}
+
+static void page_activity(void)
+{
+    if (!acting_admin()) {
+        act_note("Only an administrator can see what apps did.");
+        return;
+    }
+    cm_space(s_body, 0);                /* the designed top margin */
+    section_caption("To check");
+    s_act_nfound = purr_audit_plat_findings(s_act_list, 8);
+    if (!purr_audit_active()) {
+        act_note("Nothing is recorded on this device (it needs PSRAM).");
+        return;
+    }
+    if (s_act_nfound == 0) {
+        char since[16], line[96];
+        act_time(purr_audit_plat_since_ms(), since, sizeof(since));
+        cm_text(s_body, "Nothing unusual");
+        snprintf(line, sizeof(line), "No app has done anything out of the ordinary since %s.", since);
+        act_note(line);
+    }
+    for (int i = 0; i < s_act_nfound; i++) {
+        char title[64], sub[64];
+        act_line(&s_act_list[i], title, sizeof(title), sub, sizeof(sub));
+        act_row(title, sub, act_finding_cb, i);
+    }
+    section_caption("Since start");
+    s_act_nuses = purr_audit_plat_summary(s_act_uses, 16);
+    for (int i = 0; i < s_act_nuses; i++) {
+        const purr_audit_use_t *u = &s_act_uses[i];
+        char title[PURR_AUDIT_APP_LEN], sub[64], at[16];
+        act_title(u->app, title, sizeof(title));
+        act_time(u->last_ms, at, sizeof(at));
+        if (u->count > 1) {
+            snprintf(sub, sizeof(sub), "%s, %d times, last %s", act_name(u->perm), u->count, at);
+        } else {
+            snprintf(sub, sizeof(sub), "%s, last %s", act_name(u->perm), at);
+        }
+        act_row(title, sub, act_app_cb, i);
+    }
+    act_row("Security settings", "Boot checks, developer options", act_settings_cb, 0);
+    act_note("This shows what apps asked the system for. It cannot see memory an app reads by itself.");
+}
+
+static const char *act_state(int perm)
+{
+    switch (purr_catrt_perm_get(s_act_app, perm)) {
+    case PURR_PERM_ALWAYS:  return "Allowed";
+    case PURR_PERM_ONCE:    return "Allowed until it closes";
+    case PURR_PERM_SESSION: return "Allowed until restart";
+    case PURR_PERM_USE:     return "Allowed once";
+    case PURR_PERM_NEVER:   return "Not allowed";
+    default:                return "Asks first";
+    }
+}
+
+static int act_allowed(int perm)
+{
+    int s = purr_catrt_perm_get(s_act_app, perm);
+    return s == PURR_PERM_ALWAYS || s == PURR_PERM_ONCE || s == PURR_PERM_SESSION || s == PURR_PERM_USE;
+}
+
+static void act_revoke_cb(lv_event_t *e)
+{
+    int code = (int)(intptr_t)lv_event_get_user_data(e);
+    int perm = code & 0xFF, never = code >> 8;
+    if (acting_admin() && purr_catrt_perm_put(s_act_app, perm, never ? PURR_PERM_NEVER : PURR_PERM_ASK) == 0) {
+        show_page(PAGE_ACTIVITY_APP);
+        say(never ? "It will not ask again." : "It has to ask before using it again.", 1);
+    } else {
+        say("Could not change that.", 0);
+    }
+}
+
+static void act_close_cb(lv_event_t *e)
+{
+    (void)e;
+    int slot = purr_catrt_slot_of(s_act_app);
+    if (slot >= 0 && acting_admin()) {
+        purr_catrt_close_slot(slot);
+    }
+    show_page(PAGE_ACTIVITY_APP);
+}
+
+/* The permission's row and, while the app has it, the button that takes it back. */
+static void act_perm_block(int perm, const char *extra, int never)
+{
+    char sub[72], label[48];
+    snprintf(sub, sizeof(sub), "%s%s%s", act_state(perm), extra[0] ? ", " : "", extra);
+    act_row(act_name(perm), sub, NULL, 0);
+    if (never ? purr_catrt_perm_get(s_act_app, perm) != PURR_PERM_NEVER : act_allowed(perm)) {
+        snprintf(label, sizeof(label), never ? "Never allow %s" : "Stop allowing %s", act_what(perm));
+        lv_obj_t *b = cm_button(s_body, label, act_revoke_cb, (void *)(intptr_t)(perm | (never << 8)));
+        lv_obj_set_width(b, LV_PCT(100));
+    }
+}
+
+static void page_activity_app(void)
+{
+    if (!acting_admin()) {
+        act_note("Only an administrator can see what apps did.");
+        return;
+    }
+    cm_space(s_body, 0);                /* the designed top margin */
+    char app[PURR_AUDIT_APP_LEN], at[16], head[64], body[160];
+    act_title(s_act_app, app, sizeof(app));
+    act_time(s_act_found.last_ms, at, sizeof(at));
+    int n = s_act_found.count;
+    char times[24] = "";
+    if (n > 1) {
+        snprintf(times, sizeof(times), "%d times, last at ", n);
+    } else {
+        snprintf(times, sizeof(times), "At ");
+    }
+    switch (s_act_rule) {
+    case PURR_AUDIT_R_MIC_BACKGROUND: {
+        int dark = (s_act_found.flags & PURR_AUDIT_F_SCREEN_OFF) != 0;
+        snprintf(head, sizeof(head), "Used the microphone %s", dark ? "with the screen off" : "while not in front");
+        snprintf(body, sizeof(body), "%s%s. It may be a recording you started before %s.", times, at, dark ? "the screen went dark" : "you left the app");
+        break;
+    }
+    case PURR_AUDIT_R_DENIED_REPEATEDLY:
+        snprintf(head, sizeof(head), "Kept asking for %s", act_what(s_act_found.perm));
+        snprintf(body, sizeof(body), "Refused %d times, last at %s. Not allowing it again stops the questions.", n, at);
+        break;
+    case PURR_AUDIT_R_CATCALL_FLOOD:
+        snprintf(head, sizeof(head), "Is using files very often");
+        snprintf(body, sizeof(body), "%d times in the last minute. Close it if you are not using it.", n);
+        break;
+    case PURR_AUDIT_R_CRASH_LOOP:
+        snprintf(head, sizeof(head), "Keeps closing unexpectedly");
+        snprintf(body, sizeof(body), "%s%s.", times, at);
+        break;
+    default:
+        snprintf(head, sizeof(head), "What it was allowed to use");
+        body[0] = '\0';
+        break;
+    }
+    lv_obj_t *h = cm_text(s_body, head);
+    lv_obj_set_width(h, w10m_disp_w() - 14);        /* into the right margin: the longest usual line keeps to one */
+    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    if (body[0] != '\0') {
+        act_note(body);
+    }
+    if (s_act_rule == PURR_AUDIT_R_MIC_BACKGROUND) {
+        act_perm_block(PURR_PERM_MIC, "", 0);
+    } else if (s_act_rule == PURR_AUDIT_R_DENIED_REPEATEDLY) {
+        act_perm_block(s_act_found.perm, "", 1);
+    } else if (s_act_rule == PURR_AUDIT_R_CATCALL_FLOOD) {
+        act_perm_block(PURR_PERM_SHARED_STORAGE, "", 0);
+    } else if (s_act_rule == 0) {
+        purr_audit_use_t uses[PURR_PERM_COUNT];
+        int m = purr_audit_plat_uses(s_act_app, uses, PURR_PERM_COUNT);
+        for (int i = 0; i < m; i++) {
+            char extra[40], t[16];
+            act_time(uses[i].last_ms, t, sizeof(t));
+            if (uses[i].count > 1) {
+                snprintf(extra, sizeof(extra), "%d times, last %s", uses[i].count, t);
+            } else {
+                snprintf(extra, sizeof(extra), "last %s", t);
+            }
+            act_perm_block(uses[i].perm, extra, 0);
+        }
+    }
+    if (purr_catrt_slot_of(s_act_app) >= 0) {
+        char label[PURR_AUDIT_APP_LEN + 8];
+        snprintf(label, sizeof(label), "Close %s", app);
+        lv_obj_t *b = cm_button(s_body, label, act_close_cb, NULL);
+        lv_obj_set_width(b, LV_PCT(100));
+    }
+}
+
+/* ---------------------------------------------------------------- the SD card (the Hardware page's first block, and "Format SD card?") */
+
+#if CONFIG_PURR_PROFILE_FULL
+
+static lv_obj_t *s_sd_name, *s_sd_note, *s_sd_eject, *s_sd_use, *s_sd_format, *s_sd_go, *s_sd_cancel;
+static purr_sd_status_t s_sd_last;              /* what the card was when last looked at (the format page names it) */
+
+static lv_obj_t *sd_note(const char *text)
+{
+    lv_obj_t *l = cm_dim(s_body, text);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    return l;
+}
+
+static lv_obj_t *sd_button(const char *text, lv_event_cb_t cb)
+{
+    lv_obj_t *b = cm_button(s_body, text, cb, NULL);
+    lv_obj_set_width(b, LV_PCT(100));
+    return b;
+}
+
+static void sd_visible(lv_obj_t *o, int on)
+{
+    if (on) {
+        lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+/* "29.7 GB". Binary units, cut rather than rounded, so that free space is never overstated. */
+static void sd_size(uint64_t bytes, char *out, size_t cap)
+{
+    if (bytes >= (1ull << 30)) {
+        unsigned tenths = (unsigned)((bytes * 10) >> 30);
+        snprintf(out, cap, "%u.%u GB", tenths / 10, tenths % 10);
+    } else {
+        snprintf(out, cap, "%u MB", (unsigned)(bytes >> 20));
+    }
+}
+
+/* "SDHC card, 29.7 GB" */
+static void sd_name(const purr_sd_status_t *st, char *out, size_t cap)
+{
+    char size[16];
+    sd_size((uint64_t)st->sectors * 512u, size, sizeof(size));
+    const char *kind = st->card != PURR_BLOCK_CARD_SDHC ? "SD card" : st->sectors > (64u << 20) ? "SDXC card" : "SDHC card";
+    snprintf(out, cap, "%s, %s", kind, size);
+}
+
+/* What the block says and offers, for the card as last looked at. */
+static void sd_fill(void)
+{
+    const purr_sd_status_t *st = &s_sd_last;
+    if (s_sd_name == NULL) {
+        return;
+    }
+    char name[48], note[128], size[16];
+    int eject = 0, use = 0, format = 0;
+    if (st->formatting) {
+        snprintf(name, sizeof(name), "SD card");
+        snprintf(note, sizeof(note), "%s", st->why);
+    } else if (st->sectors == 0) {
+        snprintf(name, sizeof(name), "%s", st->driver ? "No card" : "No card driver");
+        snprintf(note, sizeof(note), "%s", st->driver ? "Put a card in the slot. Files and apps use it at /sd." : st->why);
+    } else {
+        sd_name(st, name, sizeof(name));
+        if (st->mounted) {
+            sd_size(st->free_bytes, size, sizeof(size));
+            snprintf(note, sizeof(note), "%s free. Files and apps use it at /sd.", size);
+            eject = format = 1;
+        } else if (st->ejected) {
+            snprintf(note, sizeof(note), "Ejected. It is safe to take out.");
+            use = 1;
+        } else {
+            snprintf(note, sizeof(note), "%s", st->why);
+            format = 1;
+        }
+    }
+    lv_label_set_text(s_sd_name, name);
+    lv_label_set_text(s_sd_note, note);
+    sd_visible(s_sd_eject, eject);
+    sd_visible(s_sd_use, use);
+    sd_visible(s_sd_format, format);
+    if (!acting_admin()) {
+        lv_obj_add_state(s_sd_format, LV_STATE_DISABLED);       /* it erases every user's files */
+    }
+}
+
+static int sd_look_run(job_t *j)
+{
+    if (j->flag) {
+        purr_sd_mount(NULL, 0);
+    }
+    purr_sd_status(&j->sd);
+    return 0;
+}
+
+static void sd_look_done(job_t *j)
+{
+    s_sd_last = j->sd;
+    sd_fill();
+}
+
+/* Looks at the card off the UI task (a slow card or an empty slot takes a moment); `use` mounts an ejected card first. */
+static void sd_look(int use)
+{
+    job_t *j = job_new(sd_look_run, sd_look_done);
+    if (j == NULL) {
+        return;
+    }
+    j->quiet = 1;
+    j->flag = use;
+    job_start(j);
+}
+
+static void sd_eject_cb(lv_event_t *e)
+{
+    (void)e;
+    purr_sd_unmount();
+    say("The SD card is ejected.", 1);
+    sd_look(0);
+}
+
+static void sd_use_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_label_set_text(s_sd_note, "Looking at the card...");
+    sd_look(1);
+}
+
+static void sd_ask_format_cb(lv_event_t *e)
+{
+    (void)e;
+    show_page(PAGE_SDFORMAT);
+}
+
+static void sd_block(void)
+{
+    section_caption("SD card");
+    s_sd_name = cm_text(s_body, "SD card");
+    s_sd_note = sd_note("Looking at the card...");
+    s_sd_eject = sd_button("Eject", sd_eject_cb);
+    s_sd_use = sd_button("Use the card again", sd_use_cb);
+    s_sd_format = sd_button("Format card...", sd_ask_format_cb);
+    sd_visible(s_sd_eject, 0);                  /* made now, so that the keys reach them in page order */
+    sd_visible(s_sd_use, 0);
+    sd_visible(s_sd_format, 0);
+    cm_space(s_body, 4);
+    sd_look(0);
+}
+
+static int sd_format_run(job_t *j)
+{
+    return purr_sd_format(j->msg, sizeof(j->msg));
+}
+
+static void sd_formatted(job_t *j)
+{
+    if (j->rc == 0) {
+        show_page(PAGE_DEVICES);
+        say("The card is formatted.", 1);
+        return;
+    }
+    if (s_sd_go != NULL) {
+        lv_obj_clear_state(s_sd_go, LV_STATE_DISABLED);
+        lv_obj_clear_state(s_sd_cancel, LV_STATE_DISABLED);
+    }
+    say(j->msg, 0);
+}
+
+static void sd_format_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!acting_admin()) {
+        say("Only an administrator can format the card.", 0);
+        return;
+    }
+    job_t *j = job_new(sd_format_run, sd_formatted);
+    if (j == NULL) {
+        return;
+    }
+    j->stack = 8192;
+    say("Formatting the card. Do not take it out.", 1);
+    lv_obj_add_state(s_sd_go, LV_STATE_DISABLED);               /* a format cannot be stopped half way */
+    lv_obj_add_state(s_sd_cancel, LV_STATE_DISABLED);
+    if (job_start(j) != 0 && s_sd_go != NULL) {
+        lv_obj_clear_state(s_sd_go, LV_STATE_DISABLED);
+        lv_obj_clear_state(s_sd_cancel, LV_STATE_DISABLED);
+    }
+}
+
+static void sd_cancel_cb(lv_event_t *e)
+{
+    (void)e;
+    show_page(PAGE_DEVICES);
+}
+
+static void page_sdformat(void)
+{
+    char name[48];
+    sd_name(&s_sd_last, name, sizeof(name));
+    cm_space(s_body, 0);                /* the designed top margin */
+    cm_text(s_body, name);
+    sd_note("Everything on it is erased: maps, games and exported messages included. This cannot be undone.");
+    sd_note(s_sd_last.sectors > (4u << 20) ? "It is formatted as FAT32." : "It is formatted as FAT16.");
+    s_sd_go = sd_button("Erase and format", sd_format_cb);
+    s_sd_cancel = sd_button("Cancel", sd_cancel_cb);
+    s_status = cm_dim(s_body, "");
+    if (!acting_admin()) {
+        lv_obj_add_state(s_sd_go, LV_STATE_DISABLED);
+    }
+}
+
+#endif
+
 static void page_devices(void)
 {
     char buf[96];
-    cm_title(s_body, "Display");
+#if CONFIG_PURR_PROFILE_FULL
+    cm_space(s_body, 0);                /* the designed top margin */
+    sd_block();
+#endif
+    section_caption("Display");
     snprintf(buf, sizeof(buf), "%d x %d, rotated %d degrees", w10m_disp_w(), w10m_disp_h(), purr_lvgl_get_rotation());
     cm_text(s_body, buf);
 
     cm_space(s_body, 4);
-    cm_title(s_body, "Input");
+    section_caption("Input");
     cm_text(s_body, purr_lvgl_keypad() != NULL ? "Keyboard: ready" : "Keyboard: not found");
     cm_text(s_body, "Touch screen: ready");
 
@@ -773,7 +1330,7 @@ static void page_devices(void)
     }
 
     cm_space(s_body, 4);
-    cm_title(s_body, "Startup");
+    section_caption("Startup");
     cm_dim(s_body, "Fast startup is turned off for now. The logo and the boot menu show on every start.");
     lv_obj_t *bm = cm_button(s_body, "Restart to the boot menu", bootmenu_cb, NULL);
     lv_obj_set_width(bm, LV_PCT(100));
@@ -787,7 +1344,7 @@ static void page_devices(void)
     s_start_msg = cm_dim(s_body, "");
 
     cm_space(s_body, 4);
-    cm_title(s_body, "Battery");
+    section_caption("Battery");
     int bp, bmv;
     if (purr_battery_get(&bp, &bmv)) {
         snprintf(buf, sizeof(buf), "%d%%  (%d.%02d V)", bp, bmv / 1000, (bmv % 1000) / 10);
@@ -798,12 +1355,12 @@ static void page_devices(void)
     awake_list();
 
     cm_space(s_body, 4);
-    cm_title(s_body, "Network adapters");
+    section_caption("Network adapters");
     cm_text(s_body, purr_net_wired() ? "Wired Ethernet: present" : "Wired Ethernet: none");
     cm_text(s_body, "Wi-Fi: built in");
 
     cm_space(s_body, 4);
-    cm_title(s_body, "Memory");
+    section_caption("Memory");
     snprintf(buf, sizeof(buf), "RAM free: %u KB of %u KB",
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_total_size(MALLOC_CAP_INTERNAL) / 1024));
@@ -818,7 +1375,7 @@ static void page_devices(void)
         cm_text(s_body, buf);
     }
     cm_space(s_body, 4);
-    cm_title(s_body, "Drivers");
+    section_caption("Drivers");
     cm_dim(s_body, purr_theme_holo() ? "Finding and adding devices, drivers and the developer server are in the Device Manager app. System updates and reinstalling are under Updates."
                                      : "Finding and adding devices, drivers and the developer server are in the Device Manager app. System updates and reinstalling are under About.");
     cm_space(s_body, 8);
@@ -2298,6 +2855,12 @@ static void sec_open_dev_cb(lv_event_t *e)
     show_page(PAGE_DEVELOPER);
 }
 
+static void act_open_cb(lv_event_t *e)
+{
+    (void)e;
+    show_page(PAGE_ACTIVITY);
+}
+
 static void page_security(void)
 {
     cm_title(s_body, "Security");
@@ -2329,6 +2892,9 @@ static void page_security(void)
     cm_title(s_body, "Privacy");
     cm_dim(s_body, "An app asks before it uses your files, messages, contacts, microphone, network or radio. "
                    "Change an answer under Apps.");
+    if (acting_admin()) {
+        cm_row(s_body, "App activity", "What apps asked the system for", 1, act_open_cb, NULL);
+    }
 
     if (purr_theme_skin() != PURR_SKIN_ANDROID) {                   /* in the Android layout it is under Applications > Development */
         cm_space(s_body, 4);
@@ -2903,6 +3469,17 @@ static void page_group(page_t group)
 
 static const char *page_title(page_t p)
 {
+    if (p == PAGE_SDFORMAT) {
+        return "Format SD card?";
+    }
+    if (p == PAGE_ACTIVITY) {
+        return "Security";
+    }
+    if (p == PAGE_ACTIVITY_APP) {
+        static char t[PURR_AUDIT_APP_LEN];
+        act_title(s_act_app, t, sizeof(t));
+        return t;
+    }
     if (purr_theme_holo()) {                            /* the 4.4-style list: tablet and PC names, not a phone's */
         switch (p) {
         case PAGE_NETWORK:       return "Network";
@@ -2962,6 +3539,18 @@ static page_t page_parent(page_t p)
     if (p == PAGE_SEND) {
         return purr_theme_holo() ? PAGE_CONNECT : PAGE_NETWORK;
     }
+    if (p == PAGE_SDFORMAT) {
+        return PAGE_DEVICES;
+    }
+    if (p == PAGE_ACTIVITY_APP) {
+        return PAGE_ACTIVITY;
+    }
+    if (p == PAGE_ACTIVITY) {
+        return PAGE_SECURITY;
+    }
+    if (p == PAGE_SECURITY && s_sec_from_activity) {
+        return PAGE_ACTIVITY;
+    }
     if (p == PAGE_LICENCES || (p == PAGE_DEVELOPER && s_dev_from_about)) {
         return PAGE_ABOUT;
     }
@@ -2992,8 +3581,14 @@ static void show_page(page_t page)
 #endif
     s_kbl_btn = NULL;
     s_storage_line = NULL;
+#if CONFIG_PURR_PROFILE_FULL
+    s_sd_name = s_sd_note = s_sd_eject = s_sd_use = s_sd_format = s_sd_go = s_sd_cancel = NULL;
+#endif
     if (page != PAGE_DEVELOPER) {
         s_dev_from_about = 0;
+    }
+    if (page != PAGE_SECURITY && page != PAGE_DEVELOPER) {
+        s_sec_from_activity = 0;
     }
     s_ntp_line = NULL;
     s_start_msg = NULL;
@@ -3036,6 +3631,11 @@ static void show_page(page_t page)
     case PAGE_LICENCES:  page_licences(); break;
 #if CONFIG_PURR_PROFILE_FULL
     case PAGE_SEND:      page_send(); break;
+#if CONFIG_PURR_PROFILE_FULL
+    case PAGE_SDFORMAT:  page_sdformat(); break;
+#endif
+    case PAGE_ACTIVITY:      page_activity(); break;
+    case PAGE_ACTIVITY_APP:  page_activity_app(); break;
 #endif
     case PAGE_GROUP_DISPLAY:
     case PAGE_GROUP_APPS: page_group(page); break;
@@ -3101,7 +3701,7 @@ static int page_of(const char *id, page_t *out)
     static const struct { const char *id; page_t page; } k[] = {
         {"wifi", PAGE_NETWORK}, {"network", PAGE_NETWORK}, {"display", PAGE_SYSTEM}, {"system", PAGE_SYSTEM}, {"devices", PAGE_DEVICES}, {"hardware", PAGE_DEVICES},
         {"battery", PAGE_DEVICES}, {"colours", PAGE_PERSONAL}, {"colors", PAGE_PERSONAL}, {"personalization", PAGE_PERSONAL}, {"apps", PAGE_APPS}, {"accounts", PAGE_ACCOUNTS},
-        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"shells", PAGE_SHELLS}, {"updates", PAGE_UPDATES}, {"connectivity", PAGE_CONNECT}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
+        {"time", PAGE_TIME}, {"security", PAGE_SECURITY}, {"activity", PAGE_ACTIVITY}, {"developer", PAGE_DEVELOPER}, {"about", PAGE_ABOUT}, {"shells", PAGE_SHELLS}, {"updates", PAGE_UPDATES}, {"connectivity", PAGE_CONNECT}, {"purr", PAGE_PURR}, {"tweaks", PAGE_PURR},
     };
     for (size_t i = 0; id != NULL && i < sizeof(k) / sizeof(k[0]); i++) {
         if (strcmp(k[i].id, id) == 0) {

@@ -170,7 +170,8 @@ NO_OPT static int view_threads_row(int index, char *out, uint32_t cap)
     num[0] = '\0';
     append_num(num, t.id, sizeof(num));
     line(out, (int)cap, "id", num);
-    line(out, (int)cap, "name", t.name[0] ? t.name : t.peer);
+    line(out, (int)cap, "name", t.peer[0] == '#' || !t.name[0] ? t.peer : t.name);     /* a channel keeps its # */
+    line(out, (int)cap, "svc", t.service);
     last[0] = '\0';
     if (t.last_dir == PURR_MSGCC_OUT) {
         append(last, "You: ", sizeof(last));
@@ -290,6 +291,57 @@ NO_OPT static int view_people_row(int index, char *out, uint32_t cap)
     return slen(out);
 }
 
+/* The networks a message can go by, for the list behind the pill: the three PURR knows (installed or not), then any other service that has registered. */
+#define KNOWN_NETS 3
+NO_OPT static const char *known_key(int i) { return i == 0 ? "meshtastic" : i == 1 ? "meshcore" : "reticulum"; }
+NO_OPT static const char *known_name(int i) { return i == 0 ? "Meshtastic" : i == 1 ? "MeshCore" : "Reticulum"; }
+
+NO_OPT static int net_at(int index, purr_cc_msg_service_t *sv, int *registered)
+{
+    int other = index - KNOWN_NETS;
+    for (int s = 0; s < 8 && mq->services(s, sv) == 1; s++) {
+        int known = 0;
+        for (int k = 0; k < KNOWN_NETS; k++) {
+            known |= same(sv->key, known_key(k));
+        }
+        if (index < KNOWN_NETS ? same(sv->key, known_key(index)) : !known && other-- == 0) {
+            *registered = 1;
+            return 1;
+        }
+    }
+    *registered = 0;
+    return index < KNOWN_NETS;
+}
+
+NO_OPT static int view_networks_count(void)
+{
+    purr_cc_msg_service_t sv;
+    int reg, n = KNOWN_NETS;
+    while (n < 8 && net_at(n, &sv, &reg)) {
+        n++;
+    }
+    return n;
+}
+
+NO_OPT static int view_networks_row(int index, char *out, uint32_t cap)
+{
+    purr_cc_msg_service_t sv;
+    int reg;
+    if (index < 0 || !net_at(index, &sv, &reg)) {
+        return -1;
+    }
+    char num[12];
+    num[0] = out[0] = '\0';
+    line(out, (int)cap, "key", index < KNOWN_NETS ? known_key(index) : sv.key);
+    line(out, (int)cap, "name", index < KNOWN_NETS ? known_name(index) : sv.name);
+    line(out, (int)cap, "state", !reg ? "missing" : sv.online ? "online" : "offline");
+    if (reg) {
+        append_num(num, sv.text_max, sizeof(num));
+        line(out, (int)cap, "max", num);
+    }
+    return slen(out);
+}
+
 static int on_view_count(const char *view, const char *args)
 {
     if (mq == NULL) {
@@ -305,6 +357,7 @@ static int on_view_count(const char *view, const char *args)
     if (same(view, "messages")) return view_messages_count(args);
     if (same(view, "message")) return 1;
     if (same(view, "people")) return view_people_count();
+    if (same(view, "networks")) return view_networks_count();
     return -1;
 }
 
@@ -317,6 +370,7 @@ static int on_view_row(const char *view, const char *args, int index, char *out,
     if (same(view, "messages")) return view_messages_row(args, index, out, cap);
     if (same(view, "message")) return view_message_row(args, out, cap);
     if (same(view, "people")) return view_people_row(index, out, cap);
+    if (same(view, "networks")) return view_networks_row(index, out, cap);
     return -1;
 }
 

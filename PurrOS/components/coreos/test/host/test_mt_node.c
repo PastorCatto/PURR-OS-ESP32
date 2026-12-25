@@ -427,8 +427,44 @@ static void test_telemetry_position_trace(void)
     CHECK(purr_mt_node_trace(&node[0], now, PURR_MT_BROADCAST, -1) == 0);
 }
 
+/* Asking where a node is: an empty position that wants an answer, to that node alone, so nothing about the asker goes out. */
+static void test_ask_position(void)
+{
+    reset();
+    static const uint8_t psk[] = {1};
+    add_node(0x1111, "Alpha", psk, 1);
+    add_node(0x2222, "Bravo", psk, 1);
+    CHECK(purr_mt_node_ask_position(&node[0], now, 0x1111, -1) == 0);          /* not of itself, nor of everyone */
+    CHECK(purr_mt_node_ask_position(&node[0], now, PURR_MT_BROADCAST, -1) == 0);
+    uint32_t id = purr_mt_node_ask_position(&node[0], now, 0x2222, -1);
+    CHECK(id != 0);
+    uint8_t f[255];
+    size_t n = 0;
+    int got = 0;
+    cur = 0;
+    for (int i = 0; i < 100 && !got; i++) {
+        now += 10;
+        got = purr_mt_node_tick(&node[0], now, f, sizeof(f), &n) && n > PURR_MT_HDR_LEN;
+        purr_mt_hdr_t h;
+        if (got && (purr_mt_hdr_get(f, n, &h) != PURR_MT_HDR_LEN || h.id != id)) {
+            got = 0;                                                            /* its own announcement went first */
+        }
+        if (got) {
+            CHECK_EQ(h.to, 0x2222u);
+            purr_mt_crypt(node[0].cfg.channels[0].key, node[0].cfg.channels[0].keylen, h.from, h.id, f + PURR_MT_HDR_LEN, n - PURR_MT_HDR_LEN);
+            purr_mt_data_t d;
+            CHECK_EQ(purr_mt_data_get(f + PURR_MT_HDR_LEN, n - PURR_MT_HDR_LEN, &d), 0);
+            CHECK_EQ(d.portnum, PURR_MT_PORT_POSITION);
+            CHECK_EQ(d.want_response, 1);
+            CHECK_EQ(d.payload_len, 0);
+        }
+    }
+    CHECK(got);
+}
+
 int main(void)
 {
+    test_ask_position();
     test_broadcast();
     test_direct_and_ack();
     test_retry_and_failure();

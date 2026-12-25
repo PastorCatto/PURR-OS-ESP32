@@ -158,7 +158,20 @@ static int u_input(int m, const char *p) { (void)m; (void)p; return ++ui_next; }
 static void u_set_text(int h, const char *s) { (void)h; snprintf(ui_input, sizeof(ui_input), "%s", s); }
 static int u_get_text(int h, char *b, size_t cap) { (void)h; snprintf(b, cap, "%s", ui_input); return (int)strlen(b); }
 static void u_focus(int h) { (void)h; }
-static void u_status(const char *m, int bad) { (void)m; (void)bad; }
+static char ui_said[80];
+static void u_status(const char *m, int bad) { (void)bad; snprintf(ui_said, sizeof(ui_said), "%s", m); }
+static int u_grid(int cols, int row_h) { (void)cols; (void)row_h; return ++ui_next; }
+static int u_grid_button(int g, const char *s) { (void)g; return u_button(s); }
+static int ui_flagged;                                        /* rows drawn as unread, and what the last of them said */
+static char ui_flag_sub[80], ui_row_tag[12];
+static int u_conv_row(const char *name, const char *sub, const char *when, const char *tag, int flags)
+{
+    (void)name; (void)when;
+    snprintf(ui_row_tag, sizeof(ui_row_tag), "%s", tag != NULL ? tag : "");
+    if (flags & PURR_UI_CONV_UNREAD) { ui_flagged++; snprintf(ui_flag_sub, sizeof(ui_flag_sub), "%s", sub); }
+    ui_rows_made++;
+    return ui_last_row = ++ui_next;
+}
 static purr_cc_ui_t s_ui = {.version = 5};
 static void a_close(void) { closed++; }
 static int went_home;
@@ -290,6 +303,7 @@ int main(void)
     s_rad.device_id = r_id;
     s_rad.random32 = r_rand;
     s_ui.win_title = u_title; s_ui.win_action = u_action; s_ui.win_back = u_back; s_ui.clear = u_clear; s_ui.label = u_label; s_ui.button = u_button;
+    s_ui.grid = u_grid; s_ui.grid_button = u_grid_button; s_ui.conv_row = u_conv_row;
     s_ui.row = u_row; s_ui.spacer = u_spacer; s_ui.input_line = u_input; s_ui.set_text = u_set_text; s_ui.get_text = u_get_text; s_ui.focus = u_focus; s_ui.status = u_status;
     s_app.close_self = a_close;
     s_app.go_home = a_home;
@@ -501,7 +515,8 @@ int main(void)
     c.name = "click";
     c.arg = b_nodes;
     on_event(&c);
-    CHECK(strcmp(ui_title, "Nodes") == 0 && ui_rows_made >= 1);
+    CHECK(strncmp(ui_title, "Nodes  ", 7) == 0 && ui_rows_made >= 1);
+    CHECK(strcmp(ui_row_tag, "6 dB") == 0);                             /* how well it was heard */
     purr_app_event_t bk;
     memset(&bk, 0, sizeof(bk));
     bk.type = PURR_APPEV_UI;
@@ -510,7 +525,8 @@ int main(void)
     on_event(&c);                                                       /* a node: its page */
     int tf0 = thread_for_calls;                                         /* the channel chats were made when the service started */
     CHECK(tf0 >= 1);
-    CHECK(strcmp(ui_title, "OTHR") == 0);
+    CHECK(strcmp(ui_title, "Other Device") == 0);
+    CHECK_EQ(purr_mt_node_find(&s_node, 0xBEEF)->hw_model, 255);        /* the model it announced is kept */
     c.arg = s_h_btn[0];
     on_event(&c);                                                       /* Message: its thread opens in Messages */
     CHECK(thread_for_calls == tf0 + 1 && open_thread_calls == 1);
@@ -521,7 +537,7 @@ int main(void)
     on_event(&c);                                                       /* already there: nothing added twice */
     CHECK(contacts_added == 1);
     on_event(&bk);
-    CHECK(strcmp(ui_title, "Nodes") == 0);
+    CHECK(strncmp(ui_title, "Nodes  ", 7) == 0);
     on_event(&bk);
     CHECK(strcmp(ui_title, "Meshtastic") == 0);
     c.arg = s_h_btn[1];
@@ -864,6 +880,51 @@ int main(void)
     loc_calls = 0;
     show_node(0x0000BEEF);
     CHECK_EQ(loc_calls, 0);
+
+    /* a direct message shows under its sender on the home page until that node's page is opened */
+    other_sends(s_node.cfg.my_num, "on my way");
+    ticks(100);
+    air_sent_n = 0;
+    ui_flagged = 0;
+    show_home();
+    CHECK(ui_flagged == 1 && strcmp(ui_flag_sub, "on my way") == 0);
+    show_node(0x0000BEEF);
+    ui_flagged = 0;
+    show_home();
+    CHECK_EQ(ui_flagged, 0);
+
+    /* asking a node where it is */
+    s_tx_on = 1;
+    show_node(0x0000BEEF);
+    air_sent_n = 0;
+    ui_said[0] = '\0';
+    purr_app_event_t p;
+    memset(&p, 0, sizeof(p));
+    p.type = PURR_APPEV_UI;
+    p.name = "click";
+    p.arg = s_h_btn[5];
+    on_event(&p);
+    CHECK(strcmp(ui_said, "Asked for its position") == 0);
+    ticks(120);
+    CHECK(air_sent_n >= 1);
+    air_to_other();
+
+    /* a node list saved before the model was kept is still read */
+    {
+        purr_mt_nodeinfo_t old;
+        memset(&old, 0, sizeof(old));
+        old.num = 0x12345678;
+        strcpy(old.long_name, "Old Node");
+        old.last_heard_ms = 5;
+        uint32_t hdr[2] = {NODES_MAGIC, (uint32_t)offsetof(purr_mt_nodeinfo_t, hw_model)};
+        memcpy(file_data[1], hdr, sizeof(hdr));
+        memcpy(file_data[1] + sizeof(hdr), &old, hdr[1]);
+        file_len[1] = (int)(sizeof(hdr) + hdr[1]);
+        memset(s_node.nodes, 0, sizeof(s_node.nodes));
+        load_nodes();
+        const purr_mt_nodeinfo_t *n = purr_mt_node_find(&s_node, 0x12345678);
+        CHECK(n != NULL && strcmp(n->long_name, "Old Node") == 0 && n->hw_model == 0);
+    }
 
     TK_DONE("test_mt_app");
 }

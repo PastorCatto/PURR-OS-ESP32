@@ -122,6 +122,9 @@ static uint32_t rand_cb(void) { return rad->random32(); }
 
 static const char HEX[] = "0123456789abcdef";
 
+static void unread_add(uint32_t num, const char *text);
+static void unread_clear(uint32_t num);
+
 static void node_name(char *out, uint32_t num)           /* "!0a1b2c3d" */
 {
     out[0] = '!';
@@ -622,6 +625,7 @@ static void send_outgoing(void)
             ch = channel_by_name(peer + 1);
             ok = ch >= 0;
         } else if (parse_node(peer, &to) == 0) {
+            unread_clear(to);                                   /* writing back means it was read */
             ch = -1;                                                    /* a direct message goes out on the primary channel */
             ok = 1;
         }
@@ -675,22 +679,47 @@ static void publish_channels(void)
     }
 }
 
-/* The nodes heard, as the people a new chat can be started with (Messages: New message > Meshtastic). */
+static void cat(char *dst, size_t cap, const char *src);
+
+/* What Messages calls a node: its name and the end of its number, "Base camp (c3d4)", so two of one name can be told apart. Fits the 24 bytes of a peer's name. */
+static void peer_label(char *out, size_t cap, const purr_mt_nodeinfo_t *n, const char *addr)
+{
+    const char *name = n->long_name[0] != '\0' ? n->long_name : n->short_name;
+    if (name[0] == '\0') {
+        copy(out, cap, addr);
+        return;
+    }
+    copy(out, cap - 7, name);
+    cat(out, cap, " (");
+    cat(out, cap, addr + 5);
+    cat(out, cap, ")");
+}
+
+/* The channels, then the nodes heard: who a new chat can be started with (Messages: New message). */
 static void publish_peers(void)
 {
     if (msg == NULL || msg->version < 2 || msg->peers_clear == NULL) {
         return;
     }
     msg->peers_clear();
+    for (int i = 0; i < PURR_MT_MAX_CHANNELS; i++) {
+        if (s_cfg.ch[i].role != 0) {
+            char peer[16];
+            peer[0] = '#';
+            copy(peer + 1, sizeof(peer) - 1, s_cfg.ch[i].name);
+            msg->peers_set(peer, peer);
+        }
+    }
     int total = purr_mt_node_count(&s_node);
     for (int i = 0; i < total; i++) {
         const purr_mt_nodeinfo_t *n = purr_mt_node_at(&s_node, i);
         if (n == NULL || n->num == s_node.cfg.my_num) {
             continue;
         }
-        char addr[12];
+        char addr[12], label[24];
         node_name(addr, n->num);
-        msg->peers_set(addr, n->long_name[0] != '\0' ? n->long_name : (n->short_name[0] != '\0' ? n->short_name : addr));
+        peer_label(label, sizeof(label), n, addr);
+        msg->peers_set(addr, label);
     }
 }
 
@@ -730,8 +759,13 @@ static void deliver_events(void)
             } else {
                 node_name(peer, e.from);
                 const purr_mt_nodeinfo_t *n = purr_mt_node_find(&s_node, e.from);
-                copy(pname, sizeof(pname), n != NULL && n->long_name[0] != '\0' ? n->long_name : peer);
+                if (n != NULL) {
+                    peer_label(pname, sizeof(pname), n, peer);
+                } else {
+                    copy(pname, sizeof(pname), peer);
+                }
                 copy(text, sizeof(text), e.text);
+                unread_add(e.from, e.text);
             }
             msg->incoming(peer, pname, text, NULL);
         } else if (e.kind == PURR_MT_EV_DELIVERED) {
@@ -813,6 +847,7 @@ static void restart_service(void)                                       /* after
     save_config();
     start_node();
     publish_channels();
+    publish_peers();
     s_lease_not_before = 0;
     try_lease();
 }
@@ -839,46 +874,184 @@ static void page_begin(int page, const char *title, int app_handles_back)
     s_rows = 0;
 }
 
+static void short_age(char *dst, size_t cap, uint32_t ms)              /* "2 min", "1 h": the age at the end of a row */
+{
+    uint32_t s = ms / 1000u;
+    dst[0] = '\0';
+    if (s < 60u) {
+        cat(dst, cap, "now");
+    } else if (s < 3600u) {
+        cat_num(dst, cap, s / 60u);
+        cat(dst, cap, " min");
+    } else if (s < 172800u) {
+        cat_num(dst, cap, s / 3600u);
+        cat(dst, cap, " h");
+    } else {
+        cat_num(dst, cap, s / 86400u);
+        cat(dst, cap, " d");
+    }
+}
+
+static void cat_snr(char *dst, size_t cap, int snr)                     /* "-3 dB" */
+{
+    if (snr < 0) {
+        cat(dst, cap, "-");
+        snr = -snr;
+    }
+    cat_num(dst, cap, (uint32_t)snr);
+    cat(dst, cap, " dB");
+}
+
+static void cat_hops(char *dst, size_t cap, uint32_t hops)
+{
+    if (hops == 0) {
+        cat(dst, cap, "direct");
+        return;
+    }
+    cat_num(dst, cap, hops);
+    cat(dst, cap, hops == 1 ? " hop" : " hops");
+}
+
+static const char *node_title(const purr_mt_nodeinfo_t *nd, const char *id)
+{
+    return nd->long_name[0] != '\0' ? nd->long_name : (nd->short_name[0] != '\0' ? nd->short_name : id);
+}
+
+/* The last direct message from a node that its page has not been opened since: shown under its name on the home page, the row tinted. */
+#define UNREAD_MAX 6
+static struct { uint32_t num; char text[48]; } s_unread[UNREAD_MAX];
+static int s_unread_next, s_home_stale;
+
+static const char *unread_of(uint32_t num)
+{
+    for (int i = 0; i < UNREAD_MAX; i++) {
+        if (num != 0 && s_unread[i].num == num) {
+            return s_unread[i].text;
+        }
+    }
+    return NULL;
+}
+
+static void unread_clear(uint32_t num)
+{
+    for (int i = 0; i < UNREAD_MAX; i++) {
+        if (s_unread[i].num == num) {
+            s_unread[i].num = 0;
+        }
+    }
+}
+
+static void unread_add(uint32_t num, const char *text)
+{
+    unread_clear(num);
+    int k = s_unread_next;
+    s_unread_next = (s_unread_next + 1) % UNREAD_MAX;
+    s_unread[k].num = num;
+    copy(s_unread[k].text, sizeof(s_unread[k].text), text);
+    s_home_stale = 1;
+}
+
+/* The nodes other than this one, newest heard first: their indexes in `order`. */
+static int nodes_by_age(int *order)
+{
+    int n = 0, total = purr_mt_node_count(&s_node);
+    for (int i = 0; i < total && n < PURR_MT_MAX_NODES; i++) {
+        const purr_mt_nodeinfo_t *nd = purr_mt_node_at(&s_node, i);
+        if (nd == NULL || nd->num == s_node.cfg.my_num) {
+            continue;
+        }
+        int k = n++;
+        while (k > 0 && purr_mt_node_at(&s_node, order[k - 1])->last_heard_ms < nd->last_heard_ms) {
+            order[k] = order[k - 1];
+            k--;
+        }
+        order[k] = i;
+    }
+    return n;
+}
+
+static void fmt_away(char *dst, size_t cap, int32_t lat_e7, int32_t lon_e7);
+
+/* One node as a row: its initial, the name, where it is (or the message waiting), how long ago it was heard and how well. */
+static void node_row(const purr_mt_nodeinfo_t *nd, uint32_t now, int fix, const char *message)
+{
+    char id[12], sub[64], when[12], tag[8];
+    node_name(id, nd->num);
+    if (message != NULL) {
+        copy(sub, sizeof(sub), message);
+    } else if (nd->long_name[0] == '\0' && nd->short_name[0] == '\0') {
+        copy(sub, sizeof(sub), "heard, no name yet");
+    } else if (!nd->has_pos) {
+        copy(sub, sizeof(sub), "position not shared");
+    } else {
+        if (fix) {
+            fmt_away(sub, sizeof(sub), nd->lat_e7, nd->lon_e7);
+        } else {
+            copy(sub, sizeof(sub), "position known");
+        }
+        cat(sub, sizeof(sub), ", ");
+        if (nd->hops_away == 0 && nd->has_dev && nd->battery <= 100) {
+            cat(sub, sizeof(sub), "battery ");
+            cat_num(sub, sizeof(sub), nd->battery);
+            cat(sub, sizeof(sub), "%");
+        } else {
+            cat_hops(sub, sizeof(sub), nd->hops_away);
+        }
+    }
+    when[0] = tag[0] = '\0';
+    if (nd->last_heard_ms != 0) {
+        short_age(when, sizeof(when), now - nd->last_heard_ms);
+        cat_snr(tag, sizeof(tag), nd->snr);
+    }
+    if (s_rows < PURR_MT_MAX_NODES) {
+        s_h_row[s_rows] = ui->conv_row(node_title(nd, id), sub, when, tag, message != NULL ? PURR_UI_CONV_UNREAD : 0);
+        s_row_node[s_rows++] = nd->num;
+    }
+}
+
+#define HOME_ROWS 8
+
 static void show_home(void)
 {
     page_begin(P_HOME, "Meshtastic", 1);                              /* Back here steps to the start screen and leaves the service running */
-    char line[80];
+    s_home_stale = 0;
+    ui->label(s_cfg.long_name, PURR_UI_ROLE_TITLE);
+    char line[96];
     if (s_leased) {
         purr_cc_radio_cfg_t r;
         radio_cfg(&r);
-        copy(line, sizeof(line), "On the air: ");
+        copy(line, sizeof(line), "On air, ");
         cat(line, sizeof(line), s_cfg.region);
         cat(line, sizeof(line), " ");
         cat(line, sizeof(line), s_cfg.preset);
-        ui->label(line, PURR_UI_ROLE_TITLE);
-        char f[24];
-        utoa_(f, r.freq_hz / 1000000u);
-        copy(line, sizeof(line), f);
+        cat(line, sizeof(line), " ");
+        cat_num(line, sizeof(line), r.freq_hz / 1000000u);
         cat(line, sizeof(line), ".");
         char frac[12];
         utoa_(frac, (r.freq_hz / 1000u) % 1000u + 1000u);
         cat(line, sizeof(line), frac + 1);
-        cat(line, sizeof(line), " MHz");
+        cat(line, sizeof(line), s_tx_on ? ", sending" : ", listening only");
         ui->label(line, PURR_UI_ROLE_DIM);
     } else {
-        ui->label("Waiting for the radio", PURR_UI_ROLE_TITLE);
+        ui->label("Waiting for the radio", PURR_UI_ROLE_DIM);
         ui->label("Another app may have it, or the radio driver is not loaded.", PURR_UI_ROLE_DIM);
     }
-    copy(line, sizeof(line), "You are ");
-    cat(line, sizeof(line), s_cfg.long_name);
-    ui->label(line, PURR_UI_ROLE_TEXT);
-    copy(line, sizeof(line), "Nodes heard: ");
-    cat_num(line, sizeof(line), (uint32_t)purr_mt_node_count(&s_node));
-    ui->label(line, PURR_UI_ROLE_DIM);
-    if (!s_tx_on) {
-        ui->label("Listening only. Change it in Settings to send.", PURR_UI_ROLE_DIM);
+    int g = ui->grid(4, 32);
+    s_h_btn[0] = ui->grid_button(g, "Nodes");
+    s_h_btn[1] = ui->grid_button(g, "Channels");
+    s_h_btn[2] = ui->grid_button(g, "Join");
+    s_h_btn[3] = ui->grid_button(g, "Settings");
+    ui->label("Heard lately", PURR_UI_ROLE_ACCENT);
+    int order[PURR_MT_MAX_NODES], n = nodes_by_age(order), fix = own_fix();
+    uint32_t now = now_ms();
+    if (n == 0) {
+        ui->label("No other node heard yet.", PURR_UI_ROLE_DIM);
     }
-    ui->spacer(6);
-    s_h_btn[0] = ui->button("Nodes");
-    s_h_btn[1] = ui->button("Channels");
-    s_h_btn[2] = ui->button("Join a group");
-    s_h_btn[3] = ui->button("Settings");
-    s_h_btn[4] = ui->button("Stop Meshtastic");
+    for (int i = 0; i < n && i < HOME_ROWS; i++) {
+        const purr_mt_nodeinfo_t *nd = purr_mt_node_at(&s_node, order[i]);
+        node_row(nd, now, fix, unread_of(nd->num));
+    }
+    s_h_btn[4] = ui->button("Stop Meshtastic");                      /* the only way to switch the service off */
 }
 
 /* How far and which way a position is from this device's: "350 m north", "1.2 km southwest". Flat-earth arithmetic, good enough on a mesh's distances. */
@@ -947,52 +1120,19 @@ static void fmt_route(char *dst, size_t cap, const char *from, const uint32_t *h
 
 static void show_nodes(void)
 {
-    page_begin(P_NODES, "Nodes", 1);
+    int order[PURR_MT_MAX_NODES], n = nodes_by_age(order), fix = own_fix();
+    char title[24];
+    copy(title, sizeof(title), "Nodes  ");
+    cat_num(title, sizeof(title), (uint32_t)n);
+    page_begin(P_NODES, title, 1);
     uint32_t now = now_ms();
-    int order[PURR_MT_MAX_NODES], n = 0;
-    int total = purr_mt_node_count(&s_node);
-    for (int i = 0; i < total && n < PURR_MT_MAX_NODES; i++) {
-        const purr_mt_nodeinfo_t *nd = purr_mt_node_at(&s_node, i);
-        if (nd == NULL || nd->num == s_node.cfg.my_num) {
-            continue;
-        }
-        int k = n++;
-        while (k > 0 && purr_mt_node_at(&s_node, order[k - 1])->last_heard_ms < nd->last_heard_ms) {      /* newest heard first */
-            order[k] = order[k - 1];
-            k--;
-        }
-        order[k] = i;
-    }
     if (n == 0) {
         ui->label("No other node heard yet.", PURR_UI_ROLE_TITLE);
         ui->label("Nodes show up here as they announce themselves, a few minutes after the radio starts.", PURR_UI_ROLE_DIM);
     }
     for (int i = 0; i < n; i++) {
-        const purr_mt_nodeinfo_t *nd = purr_mt_node_at(&s_node, order[i]);
-        char title[48], sub[64], id[12];
-        node_name(id, nd->num);
-        copy(title, sizeof(title), nd->long_name[0] != '\0' ? nd->long_name : id);
-        copy(sub, sizeof(sub), nd->hops_away == 0 ? "direct" : "");
-        if (nd->hops_away > 0) {
-            cat_num(sub, sizeof(sub), nd->hops_away);
-            cat(sub, sizeof(sub), nd->hops_away == 1 ? " hop" : " hops");
-        }
-        cat(sub, sizeof(sub), ", ");
-        char a[24];
-        ago(a, sizeof(a), now - nd->last_heard_ms);
-        cat(sub, sizeof(sub), a);
-        if (nd->has_pos && own_fix()) {
-            char d[32];
-            fmt_away(d, sizeof(d), nd->lat_e7, nd->lon_e7);
-            cat(sub, sizeof(sub), ", ");
-            cat(sub, sizeof(sub), d);
-        } else if (nd->has_pos) {
-            cat(sub, sizeof(sub), ", position known");
-        }
-        s_h_row[i] = ui->row(title, sub);
-        s_row_node[i] = nd->num;
+        node_row(purr_mt_node_at(&s_node, order[i]), now, fix, NULL);
     }
-    s_rows = n;
 }
 
 static void fmt_deg(char *dst, size_t cap, int32_t e7)                 /* degrees with five decimals, from tenths of millionths */
@@ -1010,69 +1150,116 @@ static void fmt_deg(char *dst, size_t cap, int32_t e7)                 /* degree
     cat(dst, cap, f + 1);
 }
 
+/* The model a node says it is (the protocol's HardwareModel numbers, mesh.proto): the common ones by name. */
+static const char *hw_name(uint32_t m)
+{
+    switch (m) {
+    case 1: return "T-LoRa V2";
+    case 4: return "T-Beam";
+    case 5: return "Heltec V2";
+    case 7: return "T-Echo";
+    case 9: return "RAK4631";
+    case 12: return "T-Beam S3";
+    case 16: return "T3-S3";
+    case 25: return "Station G1";
+    case 31: return "Station G2";
+    case 43: return "Heltec V3";
+    case 44: return "Heltec WSL V3";
+    case 48: return "Wireless Tracker";
+    case 49: return "Wireless Paper";
+    case 50: return "T-Deck";
+    case 51: return "T-Watch S3";
+    case 110: return "Heltec V4";
+    default: return NULL;
+    }
+}
+
+static void cat_uptime(char *dst, size_t cap, uint32_t s)
+{
+    cat(dst, cap, "up ");
+    if (s >= 172800u) {
+        cat_num(dst, cap, s / 86400u);
+        cat(dst, cap, " days");
+    } else if (s >= 3600u) {
+        cat_num(dst, cap, s / 3600u);
+        cat(dst, cap, " h");
+    } else {
+        cat_num(dst, cap, s / 60u);
+        cat(dst, cap, " min");
+    }
+}
+
 static void show_node(uint32_t num)
 {
     s_node_sel = num;
+    unread_clear(num);
     const purr_mt_nodeinfo_t *nd = purr_mt_node_find(&s_node, num);
-    char id[12];
+    char id[12], line[96];
     node_name(id, num);
-    page_begin(P_NODE, nd != NULL && nd->short_name[0] != '\0' ? nd->short_name : id, 1);
-    char line[96];
+    page_begin(P_NODE, nd != NULL ? node_title(nd, id) : id, 1);
     if (nd != NULL) {
-        ui->label(nd->long_name[0] != '\0' ? nd->long_name : id, PURR_UI_ROLE_TITLE);
+        copy(line, sizeof(line), node_title(nd, id));
+        if (nd->long_name[0] != '\0' && nd->short_name[0] != '\0') {
+            cat(line, sizeof(line), "  (");
+            cat(line, sizeof(line), nd->short_name);
+            cat(line, sizeof(line), ")");
+        }
+        ui->label(line, PURR_UI_ROLE_TITLE);
         copy(line, sizeof(line), id);
-        cat(line, sizeof(line), nd->hops_away == 0 ? ", heard directly" : ", through other nodes");
+        if (hw_name(nd->hw_model) != NULL) {
+            cat(line, sizeof(line), ", ");
+            cat(line, sizeof(line), hw_name(nd->hw_model));
+        }
+        cat(line, sizeof(line), nd->has_key ? ", key known" : ", no key yet");
         ui->label(line, PURR_UI_ROLE_DIM);
+    } else {
+        ui->label(id, PURR_UI_ROLE_TITLE);
+    }
+    int g = ui->grid(3, 36);
+    s_h_btn[0] = ui->grid_button(g, "Message");
+    s_h_btn[3] = ui->grid_button(g, "Trace");
+    s_h_btn[5] = ui->grid_button(g, "Position");
+    if (nd != NULL) {
         char a[24];
-        ago(a, sizeof(a), now_ms() - nd->last_heard_ms);
-        copy(line, sizeof(line), "Last heard ");
-        cat(line, sizeof(line), a);
+        copy(line, sizeof(line), "Heard ");
+        if (nd->last_heard_ms != 0) {
+            ago(a, sizeof(a), now_ms() - nd->last_heard_ms);
+            cat(line, sizeof(line), a);
+            cat(line, sizeof(line), ", SNR ");
+            cat_snr(line, sizeof(line), nd->snr);
+            cat(line, sizeof(line), ", ");
+            cat_hops(line, sizeof(line), nd->hops_away);
+        } else {
+            cat(line, sizeof(line), "before this start");
+        }
         ui->label(line, PURR_UI_ROLE_TEXT);
-        if (nd->has_pos) {
+        if (nd->has_pos && own_fix()) {
+            fmt_away(line, sizeof(line), nd->lat_e7, nd->lon_e7);
+            cat(line, sizeof(line), " of you");
+        } else if (nd->has_pos) {
             char la[20], lo[20];
             fmt_deg(la, sizeof(la), nd->lat_e7);
             fmt_deg(lo, sizeof(lo), nd->lon_e7);
-            copy(line, sizeof(line), "Position ");
+            copy(line, sizeof(line), "At ");
             cat(line, sizeof(line), la);
             cat(line, sizeof(line), ", ");
             cat(line, sizeof(line), lo);
-            ui->label(line, PURR_UI_ROLE_TEXT);
-            if (own_fix()) {
-                fmt_away(line, sizeof(line), nd->lat_e7, nd->lon_e7);
-                cat(line, sizeof(line), " of you");
-                ui->label(line, PURR_UI_ROLE_TEXT);
-            }
+        } else {
+            copy(line, sizeof(line), "Position not shared");
         }
+        ui->label(line, PURR_UI_ROLE_TEXT);
         if (nd->has_dev) {
             line[0] = '\0';
-            if (nd->battery <= 101) {
-                copy(line, sizeof(line), nd->battery > 100 ? "On external power" : "Battery ");
-                if (nd->battery <= 100) {
-                    cat_num(line, sizeof(line), nd->battery);
-                    cat(line, sizeof(line), "%");
-                }
-                cat(line, sizeof(line), ", ");
+            if (nd->battery <= 100) {
+                cat(line, sizeof(line), "Battery ");
+                cat_num(line, sizeof(line), nd->battery);
+                cat(line, sizeof(line), "%, ");
+            } else if (nd->battery == 101) {
+                cat(line, sizeof(line), "On external power, ");
             }
-            cat(line, sizeof(line), "air busy ");
-            cat_num(line, sizeof(line), nd->chan_util_x10 / 10u);
-            cat(line, sizeof(line), "%, up ");
-            cat_num(line, sizeof(line), nd->uptime_s / 3600u);
-            cat(line, sizeof(line), " h");
+            cat_uptime(line, sizeof(line), nd->uptime_s);
             ui->label(line, PURR_UI_ROLE_DIM);
         }
-        if (nd->has_env) {
-            int t10 = nd->temp_x10;
-            copy(line, sizeof(line), t10 < 0 ? "-" : "");
-            t10 = t10 < 0 ? -t10 : t10;
-            cat_num(line, sizeof(line), (uint32_t)(t10 / 10));
-            cat(line, sizeof(line), ".");
-            cat_num(line, sizeof(line), (uint32_t)(t10 % 10));
-            cat(line, sizeof(line), " °C, humidity ");
-            cat_num(line, sizeof(line), nd->humidity);
-            cat(line, sizeof(line), "%");
-            ui->label(line, PURR_UI_ROLE_DIM);
-        }
-        ui->label(nd->has_key ? "Has a public key: direct messages can be sealed." : "No public key known yet.", PURR_UI_ROLE_DIM);
     }
     if (s_trace_node == num && num != 0) {
         char them[24], route[200];
@@ -1084,12 +1271,28 @@ static void show_node(uint32_t num)
         ui->label("And back:", PURR_UI_ROLE_DIM);
         ui->label(route, PURR_UI_ROLE_TEXT);
     }
-    ui->spacer(6);
-    s_h_btn[0] = ui->button("Message");
+    ui->spacer(30);                                                   /* what is used less sits below the first screenful */
+    if (nd != NULL && nd->has_dev) {
+        copy(line, sizeof(line), "Air busy ");
+        cat_num(line, sizeof(line), nd->chan_util_x10 / 10u);
+        cat(line, sizeof(line), "%");
+        ui->label(line, PURR_UI_ROLE_DIM);
+    }
+    if (nd != NULL && nd->has_env) {
+        int t10 = nd->temp_x10;
+        copy(line, sizeof(line), t10 < 0 ? "-" : "");
+        t10 = t10 < 0 ? -t10 : t10;
+        cat_num(line, sizeof(line), (uint32_t)(t10 / 10));
+        cat(line, sizeof(line), ".");
+        cat_num(line, sizeof(line), (uint32_t)(t10 % 10));
+        cat(line, sizeof(line), " °C, humidity ");
+        cat_num(line, sizeof(line), nd->humidity);
+        cat(line, sizeof(line), "%");
+        ui->label(line, PURR_UI_ROLE_DIM);
+    }
     int in = con_tab != NULL ? (int)con_tab->find("meshtastic", id) : 0;
     s_h_btn[1] = ui->button(in > 0 ? "In your contacts" : "Save to contacts");
     s_h_btn[2] = ui->button("Administer");
-    s_h_btn[3] = ui->button("Trace route");
 }
 
 static void show_channels(void)
@@ -1211,6 +1414,14 @@ static void click(int h)
         else if (h == s_h_btn[2]) show_join();
         else if (h == s_h_btn[3]) show_settings();
         else if (h == s_h_btn[4] && app != NULL) app->close_self();      /* the only way to switch the service off */
+        else {
+            for (int i = 0; i < s_rows; i++) {
+                if (h == s_h_row[i]) {
+                    show_node(s_row_node[i]);
+                    break;
+                }
+            }
+        }
         break;
     case P_NODES:
         for (int i = 0; i < s_rows; i++) {
@@ -1225,12 +1436,26 @@ static void click(int h)
             char peer[12];
             node_name(peer, s_node_sel);
             const purr_mt_nodeinfo_t *nd = purr_mt_node_find(&s_node, s_node_sel);
-            int tid = msg == NULL ? 0 : msg->thread_for("meshtastic", peer, nd != NULL && nd->long_name[0] != '\0' ? nd->long_name : peer);
+            char label[24];
+            if (nd != NULL) {
+                peer_label(label, sizeof(label), nd, peer);
+            } else {
+                copy(label, sizeof(label), peer);
+            }
+            int tid = msg == NULL ? 0 : msg->thread_for("meshtastic", peer, label);
             if (tid > 0) {
                 msg->open_thread((uint32_t)tid);
             }
         } else if (h == s_h_btn[2]) {
             show_admin(s_node_sel);
+        } else if (h == s_h_btn[5]) {
+            if (!s_tx_on) {
+                ui->status("Listen only is on: nothing can be sent", 1);
+            } else if (purr_mt_node_ask_position(&s_node, now_ms(), s_node_sel, -1) != 0) {
+                ui->status("Asked for its position", 0);
+            } else {
+                ui->status("Could not ask", 1);
+            }
         } else if (h == s_h_btn[3]) {
             if (!s_tx_on) {
                 ui->status("Listen only is on: nothing can be sent", 1);
@@ -1774,11 +1999,13 @@ static void load_nodes(void)
         return;
     }
     uint32_t hdr[2] = {0, 0};
-    if (stg->read(h, hdr, sizeof(hdr)) == (int)sizeof(hdr) && hdr[0] == NODES_MAGIC && hdr[1] == sizeof(purr_mt_nodeinfo_t)) {
+    if (stg->read(h, hdr, sizeof(hdr)) == (int)sizeof(hdr) && hdr[0] == NODES_MAGIC &&
+        (hdr[1] == sizeof(purr_mt_nodeinfo_t) || hdr[1] == offsetof(purr_mt_nodeinfo_t, hw_model))) {      /* or a list saved before the model was kept */
         uint32_t now = now_ms();
         int k = 0;
         purr_mt_nodeinfo_t n;
-        while (k < PURR_MT_MAX_NODES && stg->read(h, &n, sizeof(n)) == (int)sizeof(n)) {
+        memset(&n, 0, sizeof(n));
+        while (k < PURR_MT_MAX_NODES && stg->read(h, &n, hdr[1]) == (int)hdr[1]) {
             if (n.num != 0 && n.num != s_node.cfg.my_num) {
                 n.last_heard_ms = now >= n.last_heard_ms ? now - n.last_heard_ms : 1;
                 s_node.nodes[k++] = n;
@@ -1897,7 +2124,7 @@ static void pump(void)
     if (ui != NULL && (s_page == P_HOME || s_page == P_NODES) && t - last_count_ms >= 5000u) {      /* a screen that shows how many nodes are known keeps up with it */
         last_count_ms = t;
         int c = purr_mt_node_count(&s_node);
-        if (c != last_count) {
+        if (c != last_count || (s_page == P_HOME && s_home_stale)) {
             last_count = c;
             if (s_page == P_HOME) {
                 show_home();
@@ -1929,7 +2156,7 @@ static int on_create(const purr_app_env_t *env, const void *state, uint32_t len)
     stg = (const purr_cc_storage_t *)env->catcall_get("storage", 1);
     msg = (const purr_cc_messaging_t *)env->catcall_get("messaging", 1);
     rad = (const purr_cc_radio_t *)env->catcall_get("radio", 1);
-    ui = (const purr_cc_ui_t *)env->catcall_get("ui", 2);
+    ui = (const purr_cc_ui_t *)env->catcall_get("ui", 5);              /* 5: grids and conversation rows */
     app = (const purr_cc_app_t *)env->catcall_get("app", 2);
     if (app == NULL) {
         app = (const purr_cc_app_t *)env->catcall_get("app", 1);       /* an older system: no way to step back without closing */

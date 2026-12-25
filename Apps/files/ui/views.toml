@@ -9,7 +9,7 @@ fields = ["name", "sub", "go"]
 
 [view.item]
 args = ["path"]
-fields = ["name", "path", "size", "open", "openlabel"]
+fields = ["name", "path", "size", "open"]
 
 [view.text]
 args = ["path"]

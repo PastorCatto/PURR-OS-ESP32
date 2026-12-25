@@ -443,6 +443,32 @@ static uint32_t send_route(purr_mt_t *m, uint32_t now_ms, uint32_t to, int ch, c
     return id;
 }
 
+uint32_t purr_mt_node_ask_position(purr_mt_t *m, uint32_t now_ms, uint32_t to, int channel)
+{
+    if (to == 0 || to == PURR_MT_BROADCAST || to == m->cfg.my_num) {
+        return 0;
+    }
+    if (channel < 0) {
+        purr_mt_nodeinfo_t *n = node_get(m, to, now_ms, 0);
+        channel = n != NULL && n->channel < PURR_MT_MAX_CHANNELS && m->cfg.channels[n->channel].role != 0 ? n->channel : primary_channel(m);
+    }
+    if (channel < 0) {
+        return 0;
+    }
+    purr_mt_data_t d;
+    memset(&d, 0, sizeof(d));
+    d.portnum = PURR_MT_PORT_POSITION;
+    d.want_response = 1;
+    uint8_t f[255];
+    uint32_t id = new_id(m);
+    int fl = build_frame_ex(m, to, id, channel, 0, m->cfg.hop_limit, &d, f, sizeof(f), 0);
+    if (fl <= 0) {
+        return 0;
+    }
+    queue(m, f, (size_t)fl, now_ms + 100u + (rnd(m) % 300u), id, m->cfg.my_num, 0);
+    return id;
+}
+
 uint32_t purr_mt_node_trace(purr_mt_t *m, uint32_t now_ms, uint32_t to, int channel)
 {
     if (to == 0 || to == PURR_MT_BROADCAST || to == m->cfg.my_num) {
@@ -495,6 +521,7 @@ static void handle_data(purr_mt_t *m, uint32_t now_ms, const purr_mt_hdr_t *h, i
             strncpy(n->long_name, u.long_name, sizeof(n->long_name) - 1);
             strncpy(n->short_name, u.short_name, sizeof(n->short_name) - 1);
             n->has_key = u.has_key;
+            n->hw_model = u.hw_model <= 0xFFFF ? (uint16_t)u.hw_model : 0;
             memcpy(n->public_key, u.public_key, 32);
             e.kind = PURR_MT_EV_NODE;
             ev_push(m, &e);

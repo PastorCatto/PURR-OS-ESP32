@@ -1,5 +1,5 @@
 name = "meshtastic"
-version = "0.2.9"
+version = "0.3.0"
 description = "Meshtastic: send and receive texts over the LoRa mesh (US 915 LongFast to start)."
 class = "unprivileged"
 kind = "ui"
@@ -8,7 +8,7 @@ entry = "meshtastic_entry"
 
 [catcalls]
 console = "1.0"
-ui = "2.0"
+ui = "5.0"
 app = "1.0"
 sched = "1.0"
 system = "2.0"

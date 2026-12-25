@@ -1,6 +1,6 @@
 name = "files"
-version = "1.2.0"
-description = "File manager, as a daemon with a UI description: browse, copy, rename and delete in your home folder; administrators can also read system files"
+version = "1.3.0"
+description = "File manager, as a daemon with a UI description: browse, copy, rename and delete in your home folder; administrators also have the SD card and can read system files"
 class = "unprivileged"
 kind = "daemon"
 abi = 3
@@ -12,7 +12,7 @@ console = "1.0"
 files = "1.0"
 
 [permissions]
-requests = ["shared-storage", "system-files"]
+requests = ["shared-storage", "sd-card", "system-files"]
 
 [requires]
 screen = "optional"

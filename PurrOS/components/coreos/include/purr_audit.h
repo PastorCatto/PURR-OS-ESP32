@@ -115,6 +115,7 @@ extern const purr_audit_rules_t purr_audit_default_rules;
 typedef struct {
     uint8_t rule;                       /* a purr_audit_rule_t */
     uint8_t perm;
+    uint8_t flags;                      /* PURR_AUDIT_F_* of the events counted, or-ed together */
     int count;                          /* how many times it happened in the window (1 for the single-event rules) */
     uint32_t last_ms;
     char app[PURR_AUDIT_APP_LEN];
@@ -122,6 +123,21 @@ typedef struct {
 
 /* Reads the ring as it stands at `now_ms` and fills up to `max` findings, one per (rule, app, permission); returns how many were found. */
 int purr_audit_scan(const purr_audit_ring_t *r, uint32_t now_ms, const purr_audit_rules_t *rules, purr_audit_finding_t *out, int max);
+
+/* What one app was allowed to do, summed up over the whole ring, for the privacy screen. A microphone opening counts as one use of the microphone (its
+ * permission check does not); every other use is a permission check that answered yes. */
+typedef struct {
+    char app[PURR_AUDIT_APP_LEN];
+    uint8_t perm;                       /* a PURR_PERM_* number */
+    int count;
+    uint32_t last_ms;
+} purr_audit_use_t;
+
+/* Every (app, permission) used, or only those of `app` when it is not NULL. Returns how many (at most max), newest first. */
+int purr_audit_uses(const purr_audit_ring_t *r, const char *app, purr_audit_use_t *out, int max);
+
+/* One line per app: the most telling thing it used (the microphone before the location before the network...). Returns how many, newest first. */
+int purr_audit_summary(const purr_audit_ring_t *r, purr_audit_use_t *out, int max);
 
 /* The privacy question: when did this app last use the microphone (opened it), and how many times in the window? 0 = never in the ring. */
 uint32_t purr_audit_last_mic_ms(const purr_audit_ring_t *r, const char *app, uint32_t now_ms, uint32_t window_ms, int *times);

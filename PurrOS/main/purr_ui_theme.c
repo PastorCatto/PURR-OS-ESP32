@@ -690,11 +690,22 @@ static void theme_apply_cb(lv_theme_t *th, lv_obj_t *obj)
 static struct {
     const char *name;
     uint32_t rgb;
-} s_link[4] = {{"Meshtastic", 0x3FB232}, {"Reticulum", 0x8A4FD0}, {"Wi-Fi and local", 0x2B86E0}, {"Other links", 0xE8921F}};
+} s_link[5] = {{"Meshtastic", 0x3FB232}, {"Reticulum", 0x8A4FD0}, {"Wi-Fi and local", 0x2B86E0}, {"Other links", 0xE8921F}, {"MeshCore", 0x2B86E0}};
+#define LINKS 5   /* new ones go at the end: a saved theme names them by number */
 
-int purr_theme_link_count(void) { return 4; }
-const char *purr_theme_link_name(int i) { return i >= 0 && i < 4 ? s_link[i].name : ""; }
-uint32_t purr_theme_link_rgb(int i) { return i >= 0 && i < 4 ? s_link[i].rgb : 0x808080; }
+int purr_theme_link_count(void) { return LINKS; }
+const char *purr_theme_link_name(int i) { return i >= 0 && i < LINKS ? s_link[i].name : ""; }
+uint32_t purr_theme_link_rgb(int i) { return i >= 0 && i < LINKS ? s_link[i].rgb : 0x808080; }
+
+/* The deeper shade of a network's colour, for the body of a sent bubble under white text. The three standard colours have their approved shades; any other is darkened. */
+static uint32_t link_shade(uint32_t rgb)
+{
+    if (rgb == 0x3FB232) return 0x2F8A27;
+    if (rgb == 0x2B86E0) return 0x1F6FBA;
+    if (rgb == 0x8A4FD0) return 0x6E3DAE;
+    uint32_t r = (rgb >> 16 & 255) * 78 / 100, g = (rgb >> 8 & 255) * 78 / 100, b = (rgb & 255) * 78 / 100;
+    return r << 16 | g << 8 | b;
+}
 
 static int link_index(const char *service)
 {
@@ -704,6 +715,7 @@ static int link_index(const char *service)
         low[n] = (char)((service[n] >= 'A' && service[n] <= 'Z') ? service[n] + 32 : service[n]);
     }
     low[n] = '\0';
+    if (strstr(low, "meshcore") != NULL) return 4;
     if (strstr(low, "mesh") != NULL) return 0;
     if (strstr(low, "ret") != NULL) return 1;
     if (strstr(low, "wifi") != NULL || strstr(low, "lan") != NULL || strstr(low, "tcp") != NULL || strstr(low, "local") != NULL || strstr(low, "ip") != NULL) return 2;
@@ -756,7 +768,7 @@ static void parse(char *text)
                     look_flags((purr_look_t)i);
                 }
             }
-        } else if (strncmp(k, "link", 4) == 0 && k[4] >= '0' && k[4] <= '3' && k[5] == '\0') {
+        } else if (strncmp(k, "link", 4) == 0 && k[4] >= '0' && k[4] < '0' + LINKS && k[5] == '\0') {
             s_link[k[4] - '0'].rgb = (uint32_t)strtoul(v, NULL, 16) & 0xFFFFFF;
         } else if (strcmp(k, "base") == 0) {
             s_dark = strcmp(v, "light") != 0;
@@ -817,7 +829,7 @@ static void save(void)
     if (s_look_user > 0) {
         n += snprintf(text + n, sizeof(text) - (size_t)n, "look=%s\n", s_looks[s_look_user - 1].id);
     }
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < LINKS; i++) {
         n += snprintf(text + n, sizeof(text) - (size_t)n, "link%d=%06X\n", i, (unsigned)s_link[i].rgb);
     }
     write_file(SYS_FILE, text);         /* the sign-in screen reads this one */
@@ -873,7 +885,7 @@ static void look_auto(void)                              /* back to the look the
 
 int purr_theme_set_link_color(int i, uint32_t rgb)
 {
-    if (i < 0 || i >= 4) {
+    if (i < 0 || i >= LINKS) {
         return -1;
     }
     s_link[i].rgb = rgb & 0xFFFFFF;
@@ -903,7 +915,7 @@ lv_obj_t *purr_theme_bubble_at(lv_obj_t *parent, const char *text, const char *w
     lv_color_t c = lv_color_hex(rgb);
     lv_color_t top = mine ? lv_color_mix(lv_color_white(), c, 110) : lv_color_hex(0xFFFFFF);
     int holo = purr_theme_holo();                        /* 4.4: flat, square-ish, no outline; light blue for what I sent, dark grey for what I received (approximated, not copied from a 9-patch) */
-    lv_color_t bot = holo ? (mine ? lv_color_hex(0x0099CC) : lv_color_hex(0x3A3A3A)) : (mine ? c : lv_color_hex(0xDADDE3));
+    lv_color_t bot = holo ? (mine ? lv_color_hex(rgb ? link_shade(rgb) : 0x0099CC) : lv_color_hex(0x3A3A3A)) : (mine ? c : lv_color_hex(0xDADDE3));
 
     lv_obj_t *box = lv_obj_create(parent);
     lv_obj_remove_style_all(box);
@@ -1088,8 +1100,8 @@ static void *th_set_cb(void *arg)
         }
         break;
     }
-    default:                            /* 5..8: the colour of a messaging link, as #RRGGBB or an accent name */
-        if (j->what >= 5 && j->what <= 8) {
+    default:                            /* 5..9: the colour of a messaging link, as #RRGGBB or an accent name */
+        if (j->what >= 5 && j->what <= 9) {
             uint32_t rgb = 0;
             int ok = 0;
             if (j->value[0] == '#' && strlen(j->value) == 7) {
@@ -1144,10 +1156,12 @@ static int link0_get(char *o, size_t c) { return link_get_i(0, o, c); }
 static int link1_get(char *o, size_t c) { return link_get_i(1, o, c); }
 static int link2_get(char *o, size_t c) { return link_get_i(2, o, c); }
 static int link3_get(char *o, size_t c) { return link_get_i(3, o, c); }
+static int link4_get(char *o, size_t c) { return link_get_i(4, o, c); }
 static int link0_set(const char *v, char *e, size_t c) { return th_set(5, v, e, c); }
 static int link1_set(const char *v, char *e, size_t c) { return th_set(6, v, e, c); }
 static int link2_set(const char *v, char *e, size_t c) { return th_set(7, v, e, c); }
 static int link3_set(const char *v, char *e, size_t c) { return th_set(8, v, e, c); }
+static int link4_set(const char *v, char *e, size_t c) { return th_set(9, v, e, c); }
 
 static const purr_setting_t s_keys[] = {
     {"theme.accent", "accent colour (yours; saved per user)",
@@ -1161,6 +1175,7 @@ static const purr_setting_t s_keys[] = {
     {"theme.link.reticulum", "colour of Reticulum messages", "#RRGGBB or a colour name", 0, link1_get, link1_set},
     {"theme.link.local", "colour of Wi-Fi and local messages", "#RRGGBB or a colour name", 0, link2_get, link2_set},
     {"theme.link.other", "colour of messages on any other link", "#RRGGBB or a colour name", 0, link3_get, link3_set},
+    {"theme.link.meshcore", "colour of MeshCore messages", "#RRGGBB or a colour name", 0, link4_get, link4_set},
 };
 
 void purr_theme_init(void)

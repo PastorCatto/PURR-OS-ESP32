@@ -118,33 +118,58 @@ NO_OPT static const char *base_of(const char *p)
     return b;
 }
 
-/* "12 KB" and the like */
-NO_OPT static void fmt_size(char *out, uint32_t b)
+NO_OPT static void append_num(char *out, uint32_t v, int cap)
 {
     char tmp[12];
     int t = 0;
-    uint32_t v = b;
-    const char *unit = " bytes";
-    if (b >= 1024 * 1024) {
-        v = b / (1024 * 1024);
-        unit = " MB";
-    } else if (b >= 1024) {
-        v = b / 1024;
-        unit = " KB";
-    }
-    if (v == 0) {
-        tmp[t++] = '0';
-    }
-    while (v > 0 && t < 10) {
+    do {
         tmp[t++] = (char)('0' + v % 10);
         v /= 10;
-    }
-    int o = 0;
-    while (t > 0) {
+    } while (v > 0 && t < 10);
+    int o = slen(out);
+    while (t > 0 && o < cap - 1) {
         out[o++] = tmp[--t];
     }
     out[o] = '\0';
-    append(out, unit, 24);
+}
+
+/* a number of tenths as "4.0", with its unit */
+NO_OPT static void append_tenths(char *out, uint32_t tenths, const char *unit, int cap)
+{
+    append_num(out, tenths / 10, cap);
+    append(out, ".", cap);
+    append_num(out, tenths % 10, cap);
+    append(out, unit, cap);
+}
+
+/* "212 bytes", "12 KB", "4.0 MB": out holds 24. Binary units, cut rather than rounded. No 64-bit division: there is no libgcc here. */
+NO_OPT static void fmt_size(char *out, uint32_t b)
+{
+    out[0] = '\0';
+    if (b >= 1024u * 1024u * 1024u) {
+        append_tenths(out, (b >> 20) * 10 / 1024, " GB", 24);
+    } else if (b >= 1024u * 1024u) {
+        append_tenths(out, (b >> 10) * 10 / 1024, " MB", 24);
+    } else if (b >= 1024u) {
+        append_num(out, b / 1024, 24);
+        append(out, " KB", 24);
+    } else {
+        append_num(out, b, 24);
+        append(out, " bytes", 24);
+    }
+}
+
+/* "28.9 GB free" */
+NO_OPT static void fmt_free(char *out, uint64_t bytes)
+{
+    uint32_t mib = (uint32_t)(bytes >> 20);
+    out[0] = '\0';
+    if (mib >= 1024) {
+        append_tenths(out, mib * 10 / 1024, " GB free", 24);
+    } else {
+        append_num(out, mib, 24);
+        append(out, " MB free", 24);
+    }
 }
 
 /* ---------------------------------------------------------------- listing */
@@ -196,8 +221,30 @@ NO_OPT static int load_dir(const char *path)
 
 /* ---------------------------------------------------------------- views */
 
+/* The card's row: 1 a card, 0 none, -1 no slot (or a system too old to say, or a user who may not see the card). free_bytes is 0 until the person has
+ * opened the card once and allowed it. */
+NO_OPT static int card_state(uint64_t *free_bytes)
+{
+    *free_bytes = 0;
+    if (!s_admin || fl->version < 3 || fl->card == NULL) {
+        return -1;
+    }
+    return fl->card(NULL, free_bytes);
+}
+
+NO_OPT static int places_count(void)
+{
+    uint64_t f;
+    return 1 + (card_state(&f) >= 0 ? 1 : 0) + (s_admin ? 1 : 0);
+}
+
 NO_OPT static int places_row(int index, char *out, uint32_t cap)
 {
+    uint64_t free_bytes;
+    int card = card_state(&free_bytes);
+    if (index > 0 && card < 0) {
+        index++;                                    /* no card row: the system files move up */
+    }
     out[0] = '\0';
     if (index == 0) {
         line(out, (int)cap, "name", "Home");
@@ -208,7 +255,21 @@ NO_OPT static int places_row(int index, char *out, uint32_t cap)
         line(out, (int)cap, "go", go);
         return slen(out);
     }
-    if (index == 1 && s_admin) {
+    if (index == 1) {
+        char sub[24];
+        if (card == 0) {
+            put(sub, "No card", sizeof(sub));
+        } else if (free_bytes > 0) {
+            fmt_free(sub, free_bytes);
+        } else {
+            put(sub, "In the slot", sizeof(sub));
+        }
+        line(out, (int)cap, "name", "SD card");
+        line(out, (int)cap, "sub", sub);
+        line(out, (int)cap, "go", card > 0 ? "open:card?path=/sd" : "");
+        return slen(out);
+    }
+    if (index == 2 && s_admin) {
         line(out, (int)cap, "name", "System files");
         line(out, (int)cap, "sub", "Read only");
         line(out, (int)cap, "go", "open:dir?path=/");
@@ -271,7 +332,6 @@ NO_OPT static int item_row(const char *args, char *out, uint32_t cap)
     put(go, is_dir ? "open:dir?path=" : "open:text?path=", sizeof(go));
     append(go, path, sizeof(go));
     line(out, (int)cap, "open", go);
-    line(out, (int)cap, "openlabel", is_dir ? "Open" : "View");
     return slen(out);
 }
 
@@ -341,7 +401,7 @@ static int on_view_count(const char *view, const char *args)
     if (!ask_permission()) {
         return 0;                                                /* the question is on the screen: nothing to show until it is answered */
     }
-    if (same(view, "places")) return s_admin ? 2 : 1;
+    if (same(view, "places")) return places_count();
     if (same(view, "dir")) return dir_count(args);
     if (same(view, "item")) return 1;
     if (same(view, "text")) return text_count(args);

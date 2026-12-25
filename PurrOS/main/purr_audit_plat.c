@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -150,6 +151,75 @@ size_t purr_audit_plat_report(char *out, size_t cap)
         n += snprintf(out + n, cap - n, "nothing unusual\n");
     }
     return n;
+}
+
+static int take(void) { return s_buf != NULL && xSemaphoreTake(s_lock, pdMS_TO_TICKS(200)) == pdTRUE; }
+
+int purr_audit_plat_findings(purr_audit_finding_t *out, int max)
+{
+    static const purr_audit_rules_t since = {.window_ms = 0x7FFFFFFF, .flood_calls = 0x7FFFFFFF, .denied_repeat = 3, .grant_use_ms = 0, .crash_repeat = 3};
+    static EXT_RAM_BSS_ATTR purr_audit_finding_t all[16], now[16];       /* not for the UI task's stack; used under the lock */
+    if (!take()) {
+        return 0;
+    }
+    uint32_t t = purr_audit_plat_ms();
+    int na = purr_audit_scan(&s_ring, t, &since, all, 16);
+    int nn = purr_audit_scan(&s_ring, t, &purr_audit_default_rules, now, 16);
+    int n = 0;
+    for (int i = 0; i < na && i < 16 && n < max; i++) {
+        if (all[i].rule != PURR_AUDIT_R_GRANT_THEN_USE && all[i].rule != PURR_AUDIT_R_CATCALL_FLOOD && all[i].app[0] != '\0') {
+            out[n++] = all[i];
+        }
+    }
+    for (int i = 0; i < nn && i < 16 && n < max; i++) {
+        if (now[i].rule == PURR_AUDIT_R_CATCALL_FLOOD && now[i].app[0] != '\0') {
+            out[n++] = now[i];
+        }
+    }
+    xSemaphoreGive(s_lock);
+    for (int i = 1; i < n; i++) {                                   /* newest first */
+        purr_audit_finding_t x = out[i];
+        int j = i - 1;
+        while (j >= 0 && (int32_t)(out[j].last_ms - x.last_ms) < 0) {
+            out[j + 1] = out[j];
+            j--;
+        }
+        out[j + 1] = x;
+    }
+    return n;
+}
+
+int purr_audit_plat_summary(purr_audit_use_t *out, int max)
+{
+    if (!take()) {
+        return 0;
+    }
+    int n = purr_audit_summary(&s_ring, out, max);
+    xSemaphoreGive(s_lock);
+    return n;
+}
+
+int purr_audit_plat_uses(const char *app, purr_audit_use_t *out, int max)
+{
+    if (!take()) {
+        return 0;
+    }
+    int n = purr_audit_uses(&s_ring, app, out, max);
+    xSemaphoreGive(s_lock);
+    return n;
+}
+
+uint32_t purr_audit_plat_since_ms(void)
+{
+    purr_audit_event_t e;
+    uint32_t at = 0;
+    if (take()) {
+        if (s_ring.dropped > 0 && purr_audit_ring_get(&s_ring, 0, &e) == 0) {
+            at = e.ms;
+        }
+        xSemaphoreGive(s_lock);
+    }
+    return at;
 }
 
 int purr_audit_plat_clear(void)

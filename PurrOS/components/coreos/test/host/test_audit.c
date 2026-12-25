@@ -258,6 +258,34 @@ int main(void)
     n = purr_audit_scan(&ring, 1000, rules, f, 16);
     CHECK(n == 1 && f[0].rule == PURR_AUDIT_R_DENIED_REPEATEDLY && f[0].count == 3 && f[0].last_ms == 300);
 
+    /* what the privacy screen reads: one line per app, the most telling thing first, then every permission of one app */
+    purr_audit_set(&ops);
+    purr_audit_ring_init(&ring, g_buf, 300, 0);
+    purr_audit_perm(100, "files", PURR_PERM_SHARED_STORAGE, PURR_PERM_YES, 0);
+    purr_audit_perm(150, "files", PURR_PERM_SHARED_STORAGE, PURR_PERM_YES, 0);                                   /* merged: counted twice */
+    purr_audit_perm(200, "rec", PURR_PERM_MIC, PURR_PERM_YES, 0);                                                /* the check is not the use */
+    purr_audit_mic(210, "rec", PURR_PERM_MIC, 1, PURR_AUDIT_F_SCREEN_OFF);
+    purr_audit_mic(300, "rec", PURR_PERM_MIC, 0, 0);                                                             /* closing is not a use */
+    purr_audit_mic(400, "rec", PURR_PERM_MIC, 1, PURR_AUDIT_F_SCREEN_OFF);
+    purr_audit_perm(500, "mesh", PURR_PERM_MESSAGING, PURR_PERM_YES, 0);
+    purr_audit_perm(600, "mesh", PURR_PERM_RADIO, PURR_PERM_YES, 0);
+    purr_audit_perm(700, "nope", PURR_PERM_NETWORK, PURR_PERM_NO, 0);                                            /* refused: it got nothing */
+    purr_audit_perm(800, NULL, PURR_PERM_RADIO, PURR_PERM_YES, 0);                                               /* the system itself */
+    purr_audit_use_t u[8];
+    int m = purr_audit_summary(&ring, u, 8);
+    CHECK_EQ(m, 3);
+    CHECK(m == 3 && strcmp(u[0].app, "mesh") == 0 && u[0].perm == PURR_PERM_RADIO && u[0].count == 1 && u[0].last_ms == 600);
+    CHECK(m == 3 && strcmp(u[1].app, "rec") == 0 && u[1].perm == PURR_PERM_MIC && u[1].count == 2 && u[1].last_ms == 400);
+    CHECK(m == 3 && strcmp(u[2].app, "files") == 0 && u[2].perm == PURR_PERM_SHARED_STORAGE && u[2].count == 2 && u[2].last_ms == 150);
+    m = purr_audit_uses(&ring, "mesh", u, 8);
+    CHECK(m == 2 && u[0].perm == PURR_PERM_RADIO && u[1].perm == PURR_PERM_MESSAGING);
+    CHECK_EQ(purr_audit_uses(&ring, "nope", u, 8), 0);
+    CHECK_EQ(purr_audit_summary(&ring, u, 1), 1);
+    static const purr_audit_rules_t since = {.window_ms = 0x7FFFFFFF, .flood_calls = 0x7FFFFFFF, .denied_repeat = 3, .grant_use_ms = 0, .crash_repeat = 3};
+    purr_audit_finding_t g[4];
+    m = purr_audit_scan(&ring, 10 * 60 * 1000, &since, g, 4);                                                    /* long after: still there */
+    CHECK(m == 1 && g[0].rule == PURR_AUDIT_R_MIC_BACKGROUND && g[0].count == 2 && g[0].last_ms == 400 && (g[0].flags & PURR_AUDIT_F_SCREEN_OFF));
+
     purr_audit_set(NULL);
     TK_DONE("test_audit");
 }

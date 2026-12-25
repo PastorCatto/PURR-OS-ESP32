@@ -1,10 +1,10 @@
 # What the Messages daemon serves, the same for every UI (plan6.md, "apps as daemons with a UI description"). The shell asks for these by name and paints the answer in its own look.
 
 [view.threads]
-fields = ["id", "name", "last", "unread", "when", "avatar"]
+fields = ["id", "name", "last", "unread", "when", "avatar", "svc"]
 
 [view.messages]
-args = ["thread"]
+args = ["thread", "name", "svc"]          # name and svc ride along for the title and the network pill
 fields = ["id", "from", "text", "when", "mine", "state", "link"]
 
 [view.message]
@@ -13,6 +13,9 @@ fields = ["from", "text", "when", "status"]
 
 [view.people]
 fields = ["svc", "addr", "name", "svcname"]
+
+[view.networks]
+fields = ["key", "name", "state", "max"]     # state: online, offline, or missing (not installed)
 
 [action.send]
 args = ["thread", "svc", "peer", "name", "text"]

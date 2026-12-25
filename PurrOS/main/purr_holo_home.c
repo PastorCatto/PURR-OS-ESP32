@@ -121,6 +121,14 @@ static void load_apps(void)
     snprintf(d->name, sizeof(d->name), "Settings");
     d->system = 1;
 
+    /* "Security" (what apps asked the system for) is for administrators: the log covers every app. */
+    if (purr_login_is_root() || purr_login_current()->role == PURR_ROLE_USER_ADMIN) {
+        d = &s_apps[s_napps++];
+        memset(d, 0, sizeof(*d));
+        snprintf(d->name, sizeof(d->name), "Security");
+        d->system = 3;
+    }
+
     memset(&reg, 0, sizeof(reg));
     if (purr_login_current()->name[0] != '\0') {
         purr_apps_scan_current_user(&reg);
@@ -136,7 +144,7 @@ static void load_apps(void)
     for (int i = 0; i < reg.count && s_napps < MAX_APPS; i++) {
         const purr_app_entry_t *a = &reg.apps[i];
         if (!a->chip_ok || !(a->verified || purr_security_unsigned_apps_allowed()) || strcmp(a->name, "Settings") == 0 ||
-            strcmp(a->name, "storesvc") == 0) {
+            strcmp(a->name, "Security") == 0 || strcmp(a->name, "storesvc") == 0) {
             continue;                                   /* storesvc is the Store's background companion, not something to open */
         }
         d = &s_apps[s_napps++];
@@ -367,6 +375,10 @@ void hl_open_app(const char *name, int system)
     }
     if (system == 1) {
         w10m_settings_open();
+        return;
+    }
+    if (system == 3) {
+        w10m_settings_open_page("activity");
         return;
     }
     open_job_t *j = malloc(sizeof(*j));

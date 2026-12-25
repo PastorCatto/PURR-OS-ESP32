@@ -9,12 +9,13 @@ row_sub = "{last}"
 row_badge = "{unread}"
 row_value = "{when}"
 row_icon = "{avatar}"
-tap = "open:thread?thread={id}"
+tap = "open:thread?thread={id}&svc={svc}&name={name}"
 links = ["New message|open:people"]
 
 [screen.thread]
 kind = "chat"
-title = "Conversation"
+title = "{name}"
+send = "send"                 # a shell that knows it pins the text box under the chat; an older one shows the Write link
 source = "messages"
 row_title = "{text}"
 row_sub = "{link}"
@@ -32,6 +33,7 @@ source = "message"
 [screen.people]
 kind = "list"
 title = "New message"
+send = "send"                 # with the text box under the list, a row is chosen rather than opened
 hint = "No one to write to yet. Connect a service first."
 source = "people"
 row_title = "{name}"

@@ -176,12 +176,13 @@ static void tally_add(tally_t *t, int *n, const char *app, int perm, int count, 
     (*n)++;
 }
 
-static void add_finding(purr_audit_finding_t *out, int *n, int max, int rule, int perm, const char *app, int count, uint32_t last)
+static void add_finding(purr_audit_finding_t *out, int *n, int max, int rule, int perm, const char *app, int count, uint32_t last, uint8_t flags)
 {
     for (int i = 0; i < *n && i < max; i++) {
         if (out[i].rule == rule && out[i].perm == perm && strncmp(out[i].app, app, PURR_AUDIT_APP_LEN) == 0) {
             out[i].count += count;
             out[i].last_ms = last;
+            out[i].flags |= flags;
             return;
         }
     }
@@ -190,6 +191,7 @@ static void add_finding(purr_audit_finding_t *out, int *n, int max, int rule, in
     }
     out[*n].rule = (uint8_t)rule;
     out[*n].perm = (uint8_t)perm;
+    out[*n].flags = flags;
     out[*n].count = count;
     out[*n].last_ms = last;
     memcpy(out[*n].app, app, PURR_AUDIT_APP_LEN);
@@ -213,7 +215,7 @@ int purr_audit_scan(const purr_audit_ring_t *r, uint32_t now_ms, const purr_audi
         switch (e.kind) {
         case PURR_AUDIT_MIC:
             if (e.result == 1 && (!(e.flags & PURR_AUDIT_F_FOREGROUND) || (e.flags & PURR_AUDIT_F_SCREEN_OFF))) {
-                add_finding(out, &n, max, PURR_AUDIT_R_MIC_BACKGROUND, e.perm, e.app, 1, e.ms);
+                add_finding(out, &n, max, PURR_AUDIT_R_MIC_BACKGROUND, e.perm, e.app, 1, e.ms, e.flags);
             }
             break;
         case PURR_AUDIT_CATCALL:
@@ -234,7 +236,7 @@ int purr_audit_scan(const purr_audit_ring_t *r, uint32_t now_ms, const purr_audi
                 const purr_audit_event_t *u = &r->buf[(r->head + j) % r->cap];
                 int used = (u->kind == PURR_AUDIT_PERM && u->result == PURR_PERM_YES) || (u->kind == PURR_AUDIT_MIC && u->result == 1);
                 if (used && u->perm == e.perm && strncmp(u->app, e.app, PURR_AUDIT_APP_LEN) == 0 && (uint32_t)(u->ms - e.ms) <= rules->grant_use_ms) {
-                    add_finding(out, &n, max, PURR_AUDIT_R_GRANT_THEN_USE, e.perm, e.app, 1, u->ms);
+                    add_finding(out, &n, max, PURR_AUDIT_R_GRANT_THEN_USE, e.perm, e.app, 1, u->ms, u->flags);
                     break;
                 }
             }
@@ -245,19 +247,110 @@ int purr_audit_scan(const purr_audit_ring_t *r, uint32_t now_ms, const purr_audi
     }
     for (int i = 0; i < nc; i++) {
         if (calls[i].count > rules->flood_calls) {
-            add_finding(out, &n, max, PURR_AUDIT_R_CATCALL_FLOOD, 0, calls[i].app, calls[i].count, calls[i].last);
+            add_finding(out, &n, max, PURR_AUDIT_R_CATCALL_FLOOD, 0, calls[i].app, calls[i].count, calls[i].last, 0);
         }
     }
     for (int i = 0; i < nd; i++) {
         if (denied[i].count >= rules->denied_repeat) {
-            add_finding(out, &n, max, PURR_AUDIT_R_DENIED_REPEATEDLY, denied[i].perm, denied[i].app, denied[i].count, denied[i].last);
+            add_finding(out, &n, max, PURR_AUDIT_R_DENIED_REPEATEDLY, denied[i].perm, denied[i].app, denied[i].count, denied[i].last, 0);
         }
     }
     for (int i = 0; i < nx; i++) {
         if (crashes[i].count >= rules->crash_repeat) {
-            add_finding(out, &n, max, PURR_AUDIT_R_CRASH_LOOP, 0, crashes[i].app, crashes[i].count, crashes[i].last);
+            add_finding(out, &n, max, PURR_AUDIT_R_CRASH_LOOP, 0, crashes[i].app, crashes[i].count, crashes[i].last, 0);
         }
     }
+    return n;
+}
+
+/* The order in which a permission says something about an app: the first of these it used is the one named on its line. */
+static int telling(int perm)
+{
+    static const uint8_t order[] = {PURR_PERM_MIC, PURR_PERM_LOCATION, PURR_PERM_NETWORK, PURR_PERM_CONTACTS, PURR_PERM_RADIO, PURR_PERM_MESSAGING,
+                                    PURR_PERM_SD_CARD, PURR_PERM_SHARED_STORAGE, PURR_PERM_SYSTEM_FILES, PURR_PERM_LINK, PURR_PERM_MANAGE_DEVICES,
+                                    PURR_PERM_INSTALL_APPS, PURR_PERM_AUDIO, PURR_PERM_WAKE_ALARM, PURR_PERM_KEEP_AWAKE};
+    for (int i = 0; i < (int)sizeof(order); i++) {
+        if (order[i] == perm) {
+            return i;
+        }
+    }
+    return (int)sizeof(order);
+}
+
+static void newest_first(purr_audit_use_t *u, int n)
+{
+    for (int i = 1; i < n; i++) {
+        purr_audit_use_t x = u[i];
+        int j = i - 1;
+        while (j >= 0 && (int32_t)(u[j].last_ms - x.last_ms) < 0) {
+            u[j + 1] = u[j];
+            j--;
+        }
+        u[j + 1] = x;
+    }
+}
+
+int purr_audit_uses(const purr_audit_ring_t *r, const char *app, purr_audit_use_t *out, int max)
+{
+    char key[PURR_AUDIT_APP_LEN];
+    copy_app(key, app);
+    int n = 0;
+    for (int i = 0; i < r->count; i++) {
+        const purr_audit_event_t *e = &r->buf[(r->head + i) % r->cap];
+        int used = (e->kind == PURR_AUDIT_MIC && e->result == 1) || (e->kind == PURR_AUDIT_PERM && e->result == PURR_PERM_YES && e->perm != PURR_PERM_MIC);
+        if (!used || e->app[0] == '\0' || (app != NULL && strncmp(e->app, key, PURR_AUDIT_APP_LEN) != 0)) {
+            continue;
+        }
+        int times = e->count > 1 ? e->count : 1;
+        uint32_t last = e->count > 1 ? e->last_ms : e->ms;
+        int k = 0;
+        while (k < n && !(out[k].perm == e->perm && strncmp(out[k].app, e->app, PURR_AUDIT_APP_LEN) == 0)) {
+            k++;
+        }
+        if (k < n) {
+            out[k].count += times;
+            out[k].last_ms = last;
+        } else if (n < max) {
+            memcpy(out[n].app, e->app, PURR_AUDIT_APP_LEN);
+            out[n].perm = e->perm;
+            out[n].count = times;
+            out[n].last_ms = last;
+            n++;
+        }
+    }
+    newest_first(out, n);
+    return n;
+}
+
+int purr_audit_summary(const purr_audit_ring_t *r, purr_audit_use_t *out, int max)
+{
+    int n = 0;
+    for (int i = 0; i < r->count; i++) {                        /* the apps, then each one's most telling line */
+        const purr_audit_event_t *e = &r->buf[(r->head + i) % r->cap];
+        if (e->app[0] == '\0') {
+            continue;
+        }
+        int k = 0;
+        while (k < n && strncmp(out[k].app, e->app, PURR_AUDIT_APP_LEN) != 0) {
+            k++;
+        }
+        if (k < n || n >= max) {
+            continue;
+        }
+        purr_audit_use_t of[PURR_PERM_COUNT];
+        int m = purr_audit_uses(r, e->app, of, PURR_PERM_COUNT);
+        if (m == 0) {
+            continue;
+        }
+        int best = 0;
+        for (int j = 1; j < m; j++) {
+            if (telling(of[j].perm) < telling(of[best].perm)) {
+                best = j;
+            }
+        }
+        out[n++] = of[best];
+    }
+    newest_first(out, n);
     return n;
 }
 

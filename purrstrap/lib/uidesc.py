@@ -45,6 +45,7 @@ BUTTON_STYLES = ("normal", "primary", "danger")
 SYS_KEY_PREFIX = "sys."          # a key the system serves (net.wifi.enabled, theme.look ...): not declared by the app, checked by the shell at run time
 
 # the twelve string fields of a screen record, in the order the reader expects them
+# row_icon = "none": a list without pictures or rules. links: "Label|tap" rows above the list; a label starting with "+" is a button under it.
 FIELDS = ("title", "source", "row_title", "row_sub", "row_badge", "row_icon", "row_value", "tap", "actions", "send", "hint", "back", "links")
 # The accent names a screen may ask for (`accent = "Teal"`): the order of the shell's accent table (purr_ui_theme.c), stored in the record's flags byte as index + 1 (0 = the system accent).
 ACCENTS = ("Lime", "Green", "Emerald", "Teal", "Cyan", "Cobalt", "Indigo", "Violet", "Pink", "Magenta", "Crimson", "Red", "Orange", "Amber", "Yellow", "Brown", "Olive", "Steel", "Mauve", "Taupe")

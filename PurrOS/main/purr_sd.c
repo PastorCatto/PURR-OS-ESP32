@@ -42,6 +42,8 @@ static void *s_handle;
 static purr_block_info_t s_info;
 static int64_t s_last_try_us = -RETRY_US;
 static int64_t s_last_check_us;
+static int s_ejected;                   /* the person ejected the card: left alone until they ask for it, or until it has been taken out */
+static volatile int s_formatting;       /* a format is running (it can take minutes): others are told there is no card rather than made to wait */
 
 static void lock(void)
 {
@@ -131,25 +133,45 @@ static void unmount_locked(void)
     s_handle = NULL;
 }
 
-/* The card driver and its card: sets s_ops, s_handle and s_info. */
-static int find_card_locked(char *why, size_t cap)
+/* The block driver of the card slot. 0 and the driver, or -1 when none is bound. */
+static int block_driver(const purr_block_ops_t **ops, void **handle)
 {
     purr_class_entry_t e[4];
     int n = purr_class_find(PURR_DRV_CLASS_BLOCK, e, 4);
-    int pick = -1;
     for (int i = 0; i < n && i < 4; i++) {
-        if (e[i].device != NULL && strcmp(e[i].device, SD_DEVICE) == 0) {
-            pick = i;
+        if (e[i].device != NULL && strcmp(e[i].device, SD_DEVICE) == 0 && e[i].ops != NULL) {
+            *ops = e[i].ops;
+            *handle = e[i].handle;
+            return 0;
         }
     }
-    if (pick < 0) {
+    return -1;
+}
+
+/* 1 if there is a card that answers a read, and what it is. The driver keeps what it learned about a card until a read fails, so the read is
+ * what notices a card that was taken out. */
+static int card_answers_locked(purr_block_info_t *info)
+{
+    const purr_block_ops_t *ops;
+    void *h;
+    uint8_t sec[512];
+    if (block_driver(&ops, &h) != 0 || ops->info == NULL || ops->info(h, info) != 0 || info->sector_size != 512) {
+        return 0;
+    }
+    return ops->read(h, 0, sec, 1) == 0 || ops->read(h, 0, sec, 1) == 0;
+}
+
+/* The card driver and its card: sets s_ops, s_handle and s_info. */
+static int find_card_locked(char *why, size_t cap)
+{
+    const purr_block_ops_t *ops;
+    void *h;
+    if (block_driver(&ops, &h) != 0) {
         say(why, cap, "There is no driver for the SD card yet (the \"sd-spi\" driver; Device Manager can fetch it).");
         return -1;
     }
-    const purr_block_ops_t *ops = e[pick].ops;
-    void *h = e[pick].handle;
     purr_block_info_t info;
-    if (ops == NULL || ops->info == NULL || ops->info(h, &info) != 0) {
+    if (ops->info == NULL || ops->info(h, &info) != 0) {
         say(why, cap, "There is no card in the slot, or it does not answer.");
         return -1;
     }
@@ -191,7 +213,7 @@ static int mount_locked(char *why, size_t cap)
         esp_vfs_fat_unregister_path(SD_BASE);
         ff_diskio_unregister(pdrv);
         s_ops = NULL;
-        say(why, cap, fr == FR_NO_FILESYSTEM ? "The card has no FAT file system (format it as FAT32 on a computer; exFAT is not supported)."
+        say(why, cap, fr == FR_NO_FILESYSTEM ? "The card has no FAT file system (exFAT is not supported). Format it here or on a computer."
                                              : "The card's file system could not be read.");
         return -1;
     }
@@ -242,7 +264,9 @@ static int mkfs_locked(char *why, size_t cap)
 
 int purr_sd_format(char *why, size_t cap)
 {
+    s_formatting = 1;
     lock();
+    s_ejected = 0;
     unmount_locked();
     int rc = mkfs_locked(why, cap);
     if (rc == 0) {
@@ -250,12 +274,14 @@ int purr_sd_format(char *why, size_t cap)
     }
     s_last_try_us = esp_timer_get_time();
     unlock();
+    s_formatting = 0;
     return rc;
 }
 
 int purr_sd_mount(char *why, size_t cap)
 {
     lock();
+    s_ejected = 0;
     int rc = mount_locked(why, cap);
     s_last_try_us = esp_timer_get_time();
     unlock();
@@ -266,11 +292,22 @@ void purr_sd_unmount(void)
 {
     lock();
     unmount_locked();
+    s_ejected = 1;
     unlock();
+}
+
+int purr_sd_driver(void)
+{
+    const purr_block_ops_t *ops;
+    void *h;
+    return block_driver(&ops, &h) == 0;
 }
 
 int purr_sd_present(void)
 {
+    if (s_formatting) {
+        return 0;
+    }
     int ok;
     lock();
     int64_t now = esp_timer_get_time();
@@ -283,7 +320,12 @@ int purr_sd_present(void)
             s_last_check_us = now;
         }
     } else if (now - s_last_try_us >= RETRY_US) {
-        mount_locked(NULL, 0);
+        if (s_ejected) {
+            purr_block_info_t info;
+            s_ejected = card_answers_locked(&info);             /* taken out: the next card is used as usual */
+        } else {
+            mount_locked(NULL, 0);
+        }
         s_last_try_us = now;
     }
     ok = s_mounted;
@@ -294,15 +336,19 @@ int purr_sd_present(void)
 void purr_sd_status(purr_sd_status_t *out)
 {
     memset(out, 0, sizeof(*out));
-    lock();
-    purr_class_entry_t e[4];
-    int n = purr_class_find(PURR_DRV_CLASS_BLOCK, e, 4);
-    for (int i = 0; i < n && i < 4; i++) {
-        if (e[i].device != NULL && strcmp(e[i].device, SD_DEVICE) == 0) {
-            out->driver = 1;
-        }
+    if (s_formatting) {
+        out->driver = 1;
+        out->formatting = 1;
+        snprintf(out->why, sizeof(out->why), "%s", "The card is being formatted.");
+        return;
     }
-    if (!s_mounted) {
+    lock();
+    out->driver = purr_sd_driver();
+    purr_block_info_t info;
+    if (!s_mounted && s_ejected) {
+        s_ejected = card_answers_locked(&info);
+    }
+    if (!s_mounted && !s_ejected) {
         mount_locked(out->why, sizeof(out->why));
         s_last_try_us = esp_timer_get_time();
     }
@@ -311,6 +357,13 @@ void purr_sd_status(purr_sd_status_t *out)
         out->card = s_info.card;
         out->sectors = s_info.sectors;
         esp_vfs_fat_info(SD_BASE, &out->total_bytes, &out->free_bytes);
+    } else if (card_answers_locked(&info)) {
+        out->card = info.card;
+        out->sectors = info.sectors;
+        if (s_ejected) {
+            out->ejected = 1;
+            snprintf(out->why, sizeof(out->why), "%s", "The card is ejected.");
+        }
     }
     unlock();
 }
@@ -490,6 +543,7 @@ int purr_sd_mount(char *why, size_t cap)
     return -1;
 }
 void purr_sd_unmount(void) {}
+int purr_sd_driver(void) { return 0; }
 int purr_sd_format(char *why, size_t cap)
 {
     if (why != NULL && cap > 0) {

@@ -525,8 +525,8 @@ static lv_obj_t *make_conv_row(win_t *w, const char *name, const char *snippet, 
         return make_conv_row_lumia(w, name, snippet, when, tag, flags);      /* elsewhere the row is flat and in the accent colour */
     }
     int unread = (flags & PURR_UI_CONV_UNREAD) != 0, failed = (flags & PURR_UI_CONV_FAILED) != 0;
-    int dark = 0;                                                           /* the Android shell draws a conversation list the way Android 2.2 does: a white list, whatever the base */
-    if (!w->light) {
+    int dark = purr_theme_holo();                                           /* 4.4 lists are dark; the older Android look draws a conversation list the way Android 2.2 does: white */
+    if (!dark && !w->light) {
         w->light = 1;
         lv_obj_set_style_bg_color(w->sheet, lv_color_white(), 0);
         lv_obj_set_style_bg_opa(w->sheet, LV_OPA_COVER, 0);

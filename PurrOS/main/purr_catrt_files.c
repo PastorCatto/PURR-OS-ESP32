@@ -322,8 +322,38 @@ static int cc_copy(const char *from, const char *to)
     return map(rc);
 }
 
+static int cc_card(uint64_t *total, uint64_t *free_bytes)
+{
+    if ((total != NULL && !purr_catrt_ptr_ok(total, sizeof(*total), 1)) || (free_bytes != NULL && !purr_catrt_ptr_ok(free_bytes, sizeof(*free_bytes), 1))) {
+        return PURR_FILES_BAD;
+    }
+    if (total != NULL) {
+        *total = 0;
+    }
+    if (free_bytes != NULL) {
+        *free_bytes = 0;
+    }
+    if (!purr_sd_driver()) {
+        return -1;
+    }
+    if (!purr_sd_present()) {
+        return 0;
+    }
+    if (is_admin_now() && purr_catrt_perm_granted(PURR_PERM_SD_CARD)) {        /* asked only when the card is opened */
+        purr_sd_status_t st;
+        purr_sd_status(&st);
+        if (total != NULL) {
+            *total = st.total_bytes;
+        }
+        if (free_bytes != NULL) {
+            *free_bytes = st.free_bytes;
+        }
+    }
+    return 1;
+}
+
 static const purr_cc_files_t s_cc_files = {
-    .version = 2,
+    .version = 3,
     .home = cc_home,
     .is_admin = cc_is_admin,
     .list = cc_list,
@@ -334,6 +364,7 @@ static const purr_cc_files_t s_cc_files = {
     .rename = cc_rename,
     .copy = cc_copy,
     .write = cc_write,
+    .card = cc_card,
 };
 
 void purr_catrt_files_init(void)
