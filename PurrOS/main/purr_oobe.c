@@ -829,6 +829,14 @@ static void account_check_cb(lv_event_t *e)
     set_next("Next", name_ok(n) && p[0] && strcmp(p, c) == 0);
 }
 
+/* Whether a paired administrator may sign in from elsewhere (purr_admin.c). Only setup can switch it on. */
+static void remote_admin_cb(lv_event_t *e)
+{
+    const char *v = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? "1" : "0";
+    purr_settings_kv_set("remote.admin", v);
+    purr_settings_kv_set("remote.admin.setup", v);
+}
+
 static void page_account(void)
 {
     purr_ui_title(s_body, "Let's set up your account");
@@ -840,6 +848,10 @@ static void page_account(void)
     lv_obj_add_event_cb(s_ta_confirm, account_check_cb, LV_EVENT_VALUE_CHANGED, NULL);
     make_status();
     purr_ui_dim(s_body, "You'll be the administrator, so you can add people and change security settings.");
+    purr_ui_space(s_body, 6);
+    purr_ui_switch(s_body, "Allow remote sign-in", purr_settings_kv_int("remote.admin", 0), remote_admin_cb);
+    purr_ui_dim(s_body, "A paired administrator can sign you out after a 30 second warning and use this device from elsewhere. "
+                        "You can turn this off later in Security.");
     set_next("Next", 0);
 }
 

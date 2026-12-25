@@ -63,6 +63,7 @@
 - `secdb` in the terminal (administrators) shows which copy is in use, checks for a newer one and turns the daily check on or off. The daily check is off by default; a later release turns it on.
 - `purrstrap secdb check|hash|package`, and `dev recovery --secdb` to publish.
 - The Security screen lists blocked apps under To check, has a Protection section (the database's date, the update switch, Check for updates) and a page for each blocked app with Remove.
+- Setup now asks "Allow remote sign-in" on the account page (off unless you switch it on). Until now nothing could turn the remote administrator on.
 
 ## Not started or not finished
 Waveshare audio and mic (bus ABI 9, catcalls `audio` 1.0 and `mic` 1.0 are decided), the SD card and Doom on the device, the Messages overhaul, the window server, UI packages, the Auditor, the no-PSRAM tiers. See plan1.md, D18 to D25.
