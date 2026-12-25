@@ -1,0 +1,6 @@
+# The security database built into PURR OS. A newer one can arrive over Wi-Fi as a signed image; the higher serial is used.
+# Format: PurrOS/components/coreos/include/purr_secdb.h. It can only block and report, never allow.
+# A new release raises the serial when this file changes (purrstrap secdb check).
+purrsecdb 1
+serial 1
+issued 2026-12-24

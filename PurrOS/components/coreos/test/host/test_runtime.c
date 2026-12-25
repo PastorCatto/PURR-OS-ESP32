@@ -102,6 +102,9 @@ static int fake_load(void *ctx, const char *name, purr_rt_app_t *out)
     if (strcmp(name, "rogue") == 0) {
         return PURR_RT_HOST_UNTRUSTED;        /* unsigned or tampered: the platform refuses it */
     }
+    if (strcmp(name, "listed") == 0) {
+        return PURR_RT_HOST_BLOCKED;          /* the security database names it */
+    }
     for (int i = 0; i < NAPPS; i++) {
         if (strcmp(s_apps[i].name, name) == 0) {
             memset(out, 0, sizeof(*out));
@@ -282,6 +285,8 @@ static void test_an_unsigned_app_never_runs(void)
     CHECK_EQ(purr_rt_count(&rt), 0);
     CHECK_EQ(s_used, 0);
     CHECK(saw_event("refused>>rogue,untrusted"));
+    CHECK_EQ(purr_rt_open(&rt, "listed"), PURR_RT_E_BLOCKED);
+    CHECK(saw_event("refused>>listed,blocked"));
     CHECK(!saw_event("openapp>>1,rogue"));
     CHECK_EQ(purr_rt_dispatch(&rt, "open rogue", out, sizeof(out)), -1);
     CHECK(strstr(out, "not signed by a trusted key") != NULL);

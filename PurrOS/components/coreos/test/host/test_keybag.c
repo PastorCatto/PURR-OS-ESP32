@@ -106,6 +106,12 @@ static void test_roles(void)
     CHECK(!purr_role_may_sign(PURR_ROLE_VENDOR, PURR_IMG_MODULE, PURR_MOD_UIASSETS));
     CHECK(!purr_role_may_sign(PURR_ROLE_OWNER, PURR_IMG_MODULE, PURR_MOD_UIASSETS));
     CHECK(!purr_role_may_sign(PURR_ROLE_SYSTEM, PURR_IMG_MODULE, PURR_MOD_KERNEL));
+    /* the security database says what must not run: the project's keys only */
+    CHECK(purr_role_may_sign(PURR_ROLE_BOOT, PURR_IMG_MODULE, PURR_MOD_SECDB));
+    CHECK(purr_role_may_sign(PURR_ROLE_SYSTEM, PURR_IMG_MODULE, PURR_MOD_SECDB));
+    CHECK(!purr_role_may_sign(PURR_ROLE_DEVELOPER, PURR_IMG_MODULE, PURR_MOD_SECDB));
+    CHECK(!purr_role_may_sign(PURR_ROLE_VENDOR, PURR_IMG_MODULE, PURR_MOD_SECDB));
+    CHECK(!purr_role_may_sign(PURR_ROLE_OWNER, PURR_IMG_MODULE, PURR_MOD_SECDB));
     /* a shell is native code in the kernel: signed like a driver, plus the boot key a dev server uses; never by no role at all */
     CHECK(purr_role_may_sign(PURR_ROLE_BOOT, PURR_IMG_MODULE, PURR_MOD_SHELL));
     CHECK(purr_role_may_sign(PURR_ROLE_SYSTEM, PURR_IMG_MODULE, PURR_MOD_SHELL));

@@ -32,6 +32,7 @@
 #include "login.h"
 #include "purr_app_abi.h"
 #include "purr_appmgr.h"
+#include "purr_secdb_plat.h"
 #include "purr_drvpart.h"
 #include "purr_drvpart_plat.h"
 #include "purr_kernel_table.h"   /* the prototype kernel<->CoreOS boundary -- see s_kernel_table */
@@ -573,7 +574,7 @@ static purr_appmgr_env_t apps_env(purr_cfg_t *cfg_out)
     os_cfg_view(cfg_out, cfg_out);
     static purr_keybag_t bag;
     purr_keybag_build(&bag, purr_default_keys, purr_default_keys_count, cfg_out);
-    purr_appmgr_env_t env = {NET_INSTALL_CHIP, &bag, &purr_crypto_mbedtls};
+    purr_appmgr_env_t env = {NET_INSTALL_CHIP, &bag, &purr_crypto_mbedtls, purr_secdb_plat_db()};
     return env;
 }
 
@@ -713,6 +714,34 @@ static int cmd_verifycache(purr_cli_t *cli, int argc, char **argv)
                     st > 0 ? "on" : (purr_secure_dev_locked() ? "off (locked device)" : "not in use this start"), hits, checked);
     return 0;
 }
+
+#if !CONFIG_PURR_PROFILE_RECOVERY
+/* secdb [update|auto on|off]: the security database (purr_secdb_plat.h). Admin only: switching its updates off weakens the device. */
+static int cmd_secdb(purr_cli_t *cli, int argc, char **argv)
+{
+    if (!require_admin(cli)) {
+        return 1;
+    }
+    if (argc == 2 && strcmp(argv[1], "update") == 0) {
+        char msg[96];
+        int r = purr_secdb_plat_update(1, msg, sizeof(msg));
+        purr_cli_printf(cli, "%s\n", msg);
+        return r < 0 ? 1 : 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "auto") == 0 && (strcmp(argv[2], "on") == 0 || strcmp(argv[2], "off") == 0)) {
+        purr_secdb_plat_set_auto(strcmp(argv[2], "on") == 0);
+    } else if (argc != 1) {
+        purr_cli_puts(cli, "usage: secdb [update|auto on|off]\n");
+        return 1;
+    }
+    char issued[PURR_SECDB_DATE_LEN];
+    int downloaded = purr_secdb_plat_info(issued, sizeof(issued));
+    const purr_secdb_t *db = purr_secdb_plat_db();
+    purr_cli_printf(cli, "security database: %u of %s, %s; %d block(s); updates over Wi-Fi %s\n", (unsigned)db->serial, issued,
+                    downloaded ? "downloaded" : "built into PURR OS", db->blocks, purr_secdb_plat_auto() ? "on" : "off");
+    return 0;
+}
+#endif
 
 /* approllback <app>: go back to the version an update replaced (the kept `<app>.prev`, appmgr). Admin only (the command table lists it); it is a second install, so the keys and floors apply again. */
 static int cmd_approllback(purr_cli_t *cli, int argc, char **argv)
@@ -884,6 +913,8 @@ int purr_apps_read_package(const char *name, uint8_t *buf, uint32_t cap, uint32_
     const purr_app_entry_t *e = purr_appmgr_find(&reg, name);
     if (e == NULL) {
         snprintf(why, wcap, "it is not installed");
+    } else if (e->blocked) {
+        snprintf(why, wcap, "the security database blocks it");
     } else if (!e->verified) {
         snprintf(why, wcap, "it is not signed by a trusted key, so the other device would refuse it");
     } else if (purr_appmgr_read(&s_appmgr_fs, root, e->name, buf, cap, len) != 0) {
@@ -1110,6 +1141,75 @@ int purr_apps_remove(const char *name)
     char root[64];
     user_apps_root(root, sizeof(root), purr_login_current()->name);
     return purr_appmgr_remove(&s_appmgr_fs, root, name) == 0 ? 0 : -1;
+}
+
+/* The apps of one folder that the security database blocks, added to out[n..]. The reason is read from the package again: a block by
+ * its hash does not show in the name. */
+static int blocked_in(const char *root, const purr_appmgr_env_t *env, purr_app_registry_t *reg, int removable, purr_blocked_app_t *out, int n,
+                      int max)
+{
+    apps_scan(root, env, reg);
+    for (int i = 0; i < reg->count && n < max; i++) {
+        const purr_app_entry_t *e = &reg->apps[i];
+        if (!e->blocked) {
+            continue;
+        }
+        purr_blocked_app_t *b = &out[n];
+        memset(b, 0, sizeof(*b));
+        snprintf(b->name, sizeof(b->name), "%s", e->name);
+        b->removable = removable;
+        uint8_t *pkg = heap_caps_malloc(e->size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        uint32_t len = 0;
+        if (pkg != NULL && purr_appmgr_read(&s_appmgr_fs, root, e->name, pkg, e->size, &len) == 0) {
+            purr_secdb_blocks_image(env->secdb, pkg, len, b->reason, sizeof(b->reason));
+        }
+        free(pkg);
+        n++;
+    }
+    return n;
+}
+
+int purr_apps_blocked(purr_blocked_app_t *out, int max)
+{
+    if (!purr_fs_mounted(&s_fs)) {
+        return 0;
+    }
+    SCRATCH_GUARD(s_install_lock);
+    static EXT_RAM_BSS_ATTR purr_app_registry_t reg;
+    purr_cfg_t cfg;
+    purr_appmgr_env_t env = apps_env(&cfg);
+    int n = 0;
+    if (purr_login_current()->name[0] != '\0') {
+        char root[64];
+        user_apps_root(root, sizeof(root), purr_login_current()->name);
+        n = blocked_in(root, &env, &reg, 1, out, n, max);
+    }
+    return blocked_in("/apps", &env, &reg, 0, out, n, max);
+}
+
+void purr_apps_enforce_secdb(void)
+{
+    purr_blocked_app_t *list = heap_caps_calloc(8, sizeof(*list), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (list == NULL) {
+        return;
+    }
+    int n = purr_apps_blocked(list, 8);
+    for (int i = 0; i < n; i++) {
+        if (purr_catrt_slot_of(list[i].name) >= 0) {
+            char line[48], reply[96];
+            snprintf(line, sizeof(line), "kill %s", list[i].name);
+            purr_catrt_dispatch(line, reply, sizeof(reply));
+        }
+#if CONFIG_PURR_BOARD_COLOR_LCD
+        char title[64];
+        snprintf(title, sizeof(title), "%s is blocked", list[i].name);
+        if (title[0] >= 'a' && title[0] <= 'z') {
+            title[0] = (char)(title[0] - 32);
+        }
+        purr_notify_add(title, "On the security database. It will not open.");
+#endif
+    }
+    free(list);
 }
 
 static int kernel_table_app_format(purr_cli_t *cli)
@@ -2998,6 +3098,9 @@ static const purr_cmd_t s_cmds[] = {
     {"trust", "trust apply <file>: apply a signed trust block (admin)", cmd_trust},
     {"approllback", "approllback <app>: back to the version before the last update (admin)", cmd_approllback},
     {"verifycache", "verifycache [status|clear]: the signature cache that makes restarts quick", cmd_verifycache},
+#if !CONFIG_PURR_PROFILE_RECOVERY
+    {"secdb", "secdb [update|auto on|off]: the security database: which apps must not run", cmd_secdb},
+#endif
     {"settings", "settings [list] | get <key> | set <key> <value>: the same settings as the Settings app",
      purr_settings_cmd},
     {"perms", "perms [app | reset <app>]: what apps are allowed to do (admin to change)", purr_perms_cmd},
@@ -3448,6 +3551,7 @@ typedef enum {
     PURR_LOAD_OK = 0,
     PURR_LOAD_TRANSIENT,    /* OOM, mmu-map failure: not the file's fault, retry next boot */
     PURR_LOAD_UNTRUSTED,    /* bad signature, bad layout, too big: quarantine, don't retry */
+    PURR_LOAD_BLOCKED,      /* an app the security database blocks */
 } purr_load_result_t;
 
 /* Only an app in a user's own folder, /home/<name>/apps/<app>/package.cat or the developer folder
@@ -3606,6 +3710,15 @@ static purr_load_result_t load_relocatable_image_ex(uint8_t *rb, size_t len, con
         ESP_LOGW(log_tag, "%s: payload runs past the file", path);
         load_temp_free(rb);
         return PURR_LOAD_UNTRUSTED;
+    }
+    /* Signed or not, however it got here: an app the security database names does not run. */
+    if (expected_image_type == PURR_IMG_APP) {
+        char why[96];
+        if (purr_secdb_blocks_image(purr_secdb_plat_db(), rb, len, why, sizeof(why))) {
+            ESP_LOGW(log_tag, "%s: blocked by the security database: %s", path, why);
+            load_temp_free(rb);
+            return PURR_LOAD_BLOCKED;
+        }
     }
 
     if (pkg != NULL) {                              /* what the permission gate needs to know (purr_catrt_power.c) */
@@ -4397,6 +4510,9 @@ static int catrt_try_load(const char *path, const purr_app_table_t **table, void
         ESP_LOGW("apprt", "%s: refused (not signed by a trusted key, or altered)", path);
         return PURR_RT_HOST_UNTRUSTED;
     }
+    if (r == PURR_LOAD_BLOCKED) {
+        return PURR_RT_HOST_BLOCKED;
+    }
     if (r != PURR_LOAD_OK) {
         return -1;
     }
@@ -4439,14 +4555,14 @@ static int catrt_platform_load(const char *name, const purr_app_table_t **table,
          * installed app of the same name (the installed one is untouched on disk) */
         snprintf(path, sizeof(path), "/home/%s/devapps/%s/package.cat", u->name, name);
         int r = catrt_try_load(path, table, handle);
-        if (r == 0 || r == PURR_RT_HOST_UNTRUSTED) {
+        if (r == 0 || r == PURR_RT_HOST_UNTRUSTED || r == PURR_RT_HOST_BLOCKED) {
             return r;
         }
     }
     if (u != NULL && u->name[0] != '\0') {
         snprintf(path, sizeof(path), "/home/%s/apps/%s/package.cat", u->name, name);
         int r = catrt_try_load(path, table, handle);
-        if (r == 0 || r == PURR_RT_HOST_UNTRUSTED) {
+        if (r == 0 || r == PURR_RT_HOST_UNTRUSTED || r == PURR_RT_HOST_BLOCKED) {
             return r;
         }
     }
@@ -5384,7 +5500,7 @@ int purr_loader_load_drivers(void)
 }
 
 /* The commands that only an administrator may run, checked before the handler (purr_cli.h); each of these also checks inside, and tools/check_commands.py fails when a name here has no check inside. */
-static const char *const s_admin_cmds[] = {"grant", "revoke", "trust", "approllback", "verifycache"};
+static const char *const s_admin_cmds[] = {"grant", "revoke", "trust", "approllback", "verifycache", "secdb"};
 
 const purr_cmd_t *purr_commands(int *count)
 {

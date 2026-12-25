@@ -45,8 +45,10 @@ purr_verify_result_t purr_image_verify(const purr_verify_env_t *env,
     if (hdr.image_type < PURR_IMG_OS || hdr.image_type > PURR_IMG_APP) {
         return PURR_V_BAD_TYPE;
     }
+    /* Code is built for one chip. An app package and the security database (text) may be for any. */
     if (hdr.chip_id != env->chip_id &&
-        !(hdr.chip_id == PURR_CHIP_ANY && hdr.image_type == PURR_IMG_APP)) {
+        !(hdr.chip_id == PURR_CHIP_ANY &&
+          (hdr.image_type == PURR_IMG_APP || (hdr.image_type == PURR_IMG_MODULE && PURR_FLAGS_SUBTYPE(hdr.flags) == PURR_MOD_SECDB)))) {
         return PURR_V_BAD_CHIP;
     }
 

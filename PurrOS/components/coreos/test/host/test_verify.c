@@ -196,6 +196,13 @@ static void test_header_checks(void)
     s.chip = PURR_CHIP_ANY;
     n = build(&s, img);
     CHECK_EQ(VERIFY(e, img, n, NULL), PURR_V_BAD_CHIP);
+    /* ... and for the security database, which is text and the same for every chip; no other module */
+    spec_t db = {PURR_CHIP_ANY, PURR_IMG_MODULE, K_SYSTEM, PURR_MOD_SECDB, "1.0.0", "", 64};
+    n = build(&db, img);
+    CHECK_EQ(VERIFY(e, img, n, NULL), PURR_V_OK);
+    db.subtype = PURR_MOD_UIASSETS;
+    n = build(&db, img);
+    CHECK_EQ(VERIFY(e, img, n, NULL), PURR_V_BAD_CHIP);
 }
 
 static void test_versions(void)

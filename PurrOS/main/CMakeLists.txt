@@ -1,4 +1,4 @@
-set(main_srcs "main.c" "purr_mem_plat.c" "purr_audit_plat.c" "commands.c" "services/accounts.c" "services/bootswap.c" "services/drvguard.c" "services/netinstall.c" "recovery_loader.c" "purr_tui_dev.c" "purr_drvpart_plat.c" "recovery_screen.c" "login.c" "purr_slot_trailer.c" "purr_trust_os.c" "purr_resetnote_os.c"
+set(main_srcs "main.c" "purr_mem_plat.c" "purr_audit_plat.c" "purr_secdb_plat.c" "commands.c" "services/accounts.c" "services/bootswap.c" "services/drvguard.c" "services/netinstall.c" "recovery_loader.c" "purr_tui_dev.c" "purr_drvpart_plat.c" "recovery_screen.c" "login.c" "purr_slot_trailer.c" "purr_trust_os.c" "purr_resetnote_os.c"
               "purr_catrt.c" "purr_catrt_storage.c" "purr_settings.c" "purr_power_plat.c" "purr_catrt_power.c" "purr_catrt_audio.c" "purr_catrt_media.c" "purr_catrt_radio.c" "purr_catrt_files.c" "purr_catrt_net.c" "purr_catrt_location.c" "purr_netguard.c" "purr_battery.c" "purr_radio_bars.c" "purr_clock.c" "purr_bootupdate.c" "purr_kbdlight.c"
               "oobe_job.c" "oobe_ui.c" "recovery_app.c" "recovery_tui.c" "purr_hwscan_plat.c" "purr_hwsetup.c" "purr_netsettle.c" "purr_sysupdate.c" "oobe_firstboot.c" "purr_lan_discover.c" "purr_recovery_src.c" "purr_drvcmds.c" "purr_catrt_devices.c" "purr_store.c" "purr_builtin_apps.c" "purr_sd.c")
 set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
@@ -87,6 +87,8 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
 endif()
 
 idf_component_register(SRCS ${main_srcs} REQUIRES ${main_reqs})
+# The built-in security database (purr_secdb_plat.c): inside the signed kernel, so it is trusted as much as the code.
+target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_LIST_DIR}/secdb/default.secdb" TEXT)
 # The git id of a beta build (Kconfig PURR_BETA_BUILD): the short commit id, with -dirty for uncommitted changes. PURR_GIT_ID in the environment wins (a source
 # copy with no .git); with neither it stays empty and the build says "unknown".
 if(CONFIG_PURR_BETA_BUILD)

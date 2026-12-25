@@ -58,5 +58,11 @@
 - **Settings:** themes under Shells and themes, a Licences page, storage and Developer options in About; the sign-in screen names the build.
 - **Store:** a withdrawn version is never offered and an installed copy of it is flagged; after an OS update the built-in Store replaces an older copy.
 
+## The security database, 2026-12-24 (host-tested, screens checked in the PC renderer; not built as firmware or run on a device)
+- A list of apps that must not run, by name and version or by the hash of their code, built into the kernel and updated over Wi-Fi as a signed image (boot or system key). Blocked apps cannot be installed or opened; a running one is closed. It can only block and report.
+- `secdb` in the terminal (administrators) shows which copy is in use, checks for a newer one and turns the daily check on or off. The daily check is off by default; a later release turns it on.
+- `purrstrap secdb check|hash|package`, and `dev recovery --secdb` to publish.
+- The Security screen lists blocked apps under To check, has a Protection section (the database's date, the update switch, Check for updates) and a page for each blocked app with Remove.
+
 ## Not started or not finished
 Waveshare audio and mic (bus ABI 9, catcalls `audio` 1.0 and `mic` 1.0 are decided), the SD card and Doom on the device, the Messages overhaul, the window server, UI packages, the Auditor, the no-PSRAM tiers. See plan1.md, D18 to D25.

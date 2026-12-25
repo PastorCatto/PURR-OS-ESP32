@@ -28,6 +28,7 @@
 #include "purr_trust_os.h"
 #include "purr_store.h"
 #include "purr_clock.h"
+#include "purr_secdb_plat.h"
 #include "purr_kbdlight.h"
 #include "login.h"
 #include "purr_link.h"
@@ -262,6 +263,10 @@ void app_main(void)
 #endif
     purr_settings_setup();              /* /etc/system.conf: time zone, clock format; before any UI reads them */
     purr_heap_step("after settings setup");
+#if !CONFIG_PURR_PROFILE_RECOVERY
+    purr_secdb_plat_init();             /* the security database, before anything opens an app; after the settings, which hold its rollback floor */
+    purr_secdb_plat_watch();            /* and the daily check for a newer one, once there is a network */
+#endif
     purr_clock_boot();                  /* the last known time back, and SNTP once there is a network */
     purr_kbdlight_boot();               /* the saved keyboard backlight level, now that the drivers and the settings are up */
     purr_power_sys_start();             /* screen timeout and wake locks; reads its settings from system.conf */

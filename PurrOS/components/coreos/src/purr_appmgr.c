@@ -27,6 +27,7 @@ const char *purr_app_result_name(purr_app_result_t r)
     case PURR_APP_EXISTS_NEWER:    return "an equal or newer version is already installed";
     case PURR_APP_REGISTRY_FULL:   return "too many apps installed";
     case PURR_APP_IO_ERROR:        return "filesystem error";
+    case PURR_APP_BLOCKED:         return "blocked by the security database";
     }
     return "unknown";
 }
@@ -265,6 +266,7 @@ void purr_appmgr_scan(const purr_appmgr_fs_t *fs, const char *root, const purr_a
             e->signer_role = key->role;
         }
         e->verified = (vr == PURR_V_OK);
+        e->blocked = (uint8_t)purr_secdb_blocks_image(env->secdb, scratch, a.len, NULL, 0);
     }
 }
 
@@ -307,6 +309,10 @@ static purr_app_result_t check_package(const purr_appmgr_env_t *env, const purr_
      * only rules that out the same way it does for account names. */
     if (!purr_name_is_safe(hdr.name, sizeof(hdr.name))) {
         return PURR_APP_BAD_NAME;
+    }
+    /* Signed or not: an app the security database names is never installed. */
+    if (purr_secdb_blocks_image(env->secdb, data, len, NULL, 0)) {
+        return PURR_APP_BLOCKED;
     }
 
     const purr_app_entry_t *existing = purr_appmgr_find(reg, hdr.name);

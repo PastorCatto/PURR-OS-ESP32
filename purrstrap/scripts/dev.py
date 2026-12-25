@@ -52,7 +52,7 @@ MAX_PACKAGE = 512 * 1024
 MAX_THEME_PACKAGE = 1024 * 1024                 # PURR_REPO_MAX_SHELL: a theme is a shell module with its own pictures
 RECOVERY_DIR = "recovery"
 RECOVERY_VM_DIR = "recovery-vm"                  # the same files built for the emulator (the VM flavor's recovery URL points here)
-RECOVERY_COMPONENTS = ("kernel", "kittenos", "loader", "bootpkg", "bootloader", "drivers", "ui_w10m", "ui_android")      # the files the loader and KittenOS fetch by name
+RECOVERY_COMPONENTS = ("kernel", "kittenos", "loader", "bootpkg", "bootloader", "drivers", "ui_w10m", "ui_android", "secdb")      # the files a device fetches by name
 SYSTEM_KEY_COMPONENTS = ("ui_w10m", "ui_android")      # signed by the release's system key, not the boot key
 DEVELOPER_KEY_COMPONENTS = ("drivers",)                              # a bundle of driver modules: each is signed by the developer key, and checked when it loads
 RECOVERY_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")    # a plain file name: no slash, so no way out of the folder
@@ -468,7 +468,8 @@ BOARD_SLOT_BYTES = {"waveshare154": {"kernel": 0x180000, "kittenos": 0x160000, "
                     "heltec_v3": {"kernel": 0x180000, "kittenos": 0x160000, "loader": 0x160000}}
 
 
-def recovery(ctx, dir, board, kernel, kittenos, loader, bootpkg, legal, modules, bootloader="", ui_w10m="", ui_android="", drivers="", drivers_abi=0):
+def recovery(ctx, dir, board, kernel, kittenos, loader, bootpkg, legal, modules, bootloader="", ui_w10m="", ui_android="", drivers="", drivers_abi=0,
+             secdb=""):
     rdir = _recovery_dir(dir)
     os.makedirs(rdir, exist_ok=True)
     if drivers:
@@ -516,6 +517,18 @@ def recovery(ctx, dir, board, kernel, kittenos, loader, bootpkg, legal, modules,
             return 1
         _atomic_copy(src, os.path.join(rdir, "%s-%s.cat" % (name, board)))
         ctx.ok("module %s -> recovery/%s-%s.cat" % (name, name, board))
+    if secdb:                                        # the security database: one for every board
+        with open(secdb, "rb") as fh:
+            head = fh.read(pimg.HEADER_SIZE)
+        f = pimg.header_fields(pimg.parse_header(head)) if pimg.is_purr_image(head) and len(head) == pimg.HEADER_SIZE else None
+        if f is None or f["image_type"] != pimg.IMG_MODULE or f["flags"] & 0xFF != pimg.MOD_SECDB:
+            ctx.error("%s: not a security database image (purrstrap secdb package)" % secdb)
+            return 1
+        if not f["signature"].strip(b"\0"):
+            ctx.error("%s: not signed: devices would refuse it" % secdb)
+            return 1
+        _atomic_copy(secdb, os.path.join(rdir, "secdb-any.cat"))
+        ctx.ok("security database %s -> recovery/secdb-any.cat" % f["version"])
     if legal:
         _atomic_copy(legal, os.path.join(rdir, "legal.txt"))
         ctx.ok("legal text -> recovery/legal.txt")
@@ -1012,6 +1025,7 @@ SCRIPT = Script(
                        Param("drivers", "path", default="", help="the drivers partition image (drivers-<board>.bin from `drvpart pack` or the image maker): the drivers a board cannot start without, installed before KittenOS and after the kernel"),
                        Param("drivers_abi", "int", default=0, help="the driver bus ABI those drivers need (default: the one of this source tree)"),
                        Param("legal", "path", default="", help="the legal and credits text file"),
+                       Param("secdb", "path", default="", help="the signed security database (.cat from `secdb package`), for every board"),
                        Param("modules", "str", default="", help="module images to host, comma separated"))),
         Action("withdraw", "Withdraw a version", withdraw,
                help="mark a recovery version as bad: devices stop offering and installing it, and one running it is told",

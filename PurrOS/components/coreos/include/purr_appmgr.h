@@ -18,6 +18,7 @@
 #include "purr_abi.h"
 #include "purr_cfg.h"
 #include "purr_fs.h"
+#include "purr_secdb.h"
 #include "purr_verify.h"
 
 #ifdef __cplusplus
@@ -34,6 +35,7 @@ typedef struct {
     uint8_t chip_ok;               /* its chip_id matches this device, or PURR_CHIP_ANY */
     uint8_t signer_role;           /* PURR_ROLE_*, or PURR_ROLE_NONE if unsigned */
     uint8_t verified;              /* passed purr_image_verify */
+    uint8_t blocked;               /* the security database blocks it: it will not open */
 } purr_app_entry_t;
 
 typedef struct {
@@ -48,6 +50,7 @@ typedef struct {
     uint16_t chip_id;
     const purr_keybag_t *bag;
     const purr_crypto_t *crypto;
+    const purr_secdb_t *secdb;   /* apps it blocks are refused and marked (purr_secdb.h); NULL = none */
 } purr_appmgr_env_t;
 
 typedef enum {
@@ -61,6 +64,7 @@ typedef enum {
     PURR_APP_EXISTS_NEWER,         /* already installed at this version or newer */
     PURR_APP_REGISTRY_FULL,
     PURR_APP_IO_ERROR,
+    PURR_APP_BLOCKED,              /* the security database names it (purr_secdb.h) */
 } purr_app_result_t;
 
 const char *purr_app_result_name(purr_app_result_t r);

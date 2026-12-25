@@ -271,6 +271,30 @@ build just for this. `purrstrap modules index --modules-dir <dir> --kernelmods-d
 already-built, already-signed `.cat` files, reading each one's own header for its name and
 version.
 
+## 6.2 The security database (2026-12-24)
+
+A short text file naming the apps a device must not run, and optionally the audit's limits. It can
+only block and report; nothing in it grants anything. Format and parser:
+`PurrOS/components/coreos/include/purr_secdb.h`.
+
+- **One copy is built into the kernel** (`PurrOS/main/secdb/default.secdb`, covered by the kernel's
+  signature). KittenOS does not open apps and does not update it.
+- **Updates are signed images:** `PURR_IMG_MODULE`, subtype `secdb` (12), chip `any`, signed by the
+  boot or system key only (`purr_role_may_sign`). `purrstrap secdb package`, then `keys sign`, then
+  `dev recovery --secdb`, which lists it in `recovery.manifest` as component `secdb`, board `any`.
+- **Which copy is used:** the higher serial of the built-in one and the downloaded one
+  (`/etc/security/secdb.cat`). A downloaded one older than the newest ever taken (`secdb.serial`) is
+  ignored, so an old file cannot be replayed to unblock an app.
+- **When the device asks:** when told to (Security > Check for updates, or `secdb update`, which ask the developer server too), or by
+  itself when "Update it over Wi-Fi" is on: two minutes after the network comes up, then once a day, the official server only. That is
+  **off by default** (owner, 2026-12-24): a later release turns it on over the air (`AUTO_DEFAULT` in `purr_secdb_plat.c`), and a switch
+  someone turned stays as they left it. The file is named next to the manifest (no other address), and its size, hash and signature are
+  all checked.
+- **What it does:** a blocked app is refused at install, also with unsigned apps allowed, and at
+  launch; a running one is closed when a new database arrives. A `blockhash` entry matches the SHA-256
+  of the image's payload, so a renamed or re-signed copy is still caught.
+- **Older devices** ignore the `secdb` component: the updater asks only for the names it knows.
+
 ## 7. Shell commands (placeholders)
 
 - `update check`: fetch the manifest and list what is newer

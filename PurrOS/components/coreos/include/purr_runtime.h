@@ -88,12 +88,13 @@ typedef struct {
 } purr_rt_app_t;
 
 #define PURR_RT_HOST_UNTRUSTED (-2)
+#define PURR_RT_HOST_BLOCKED   (-3)    /* the security database names it (purr_secdb.h) */
 
 typedef struct {
     void *ctx;
     /* Find, verify and load an app by name. 0 on success; PURR_RT_HOST_UNTRUSTED if the image is
      * unsigned, tampered with, or signed by a key that may not sign apps (an app that is not
-     * signed never runs, in any secure mode); any other negative value for "not found". */
+     * signed never runs, in any secure mode); PURR_RT_HOST_BLOCKED if the security database blocks it; any other negative value for "not found". */
     int  (*load)(void *ctx, const char *name, purr_rt_app_t *out);
     void (*unload)(void *ctx, uint32_t handle);
     /* Run one event on the app's own task and wait for it to return (the device layer posts to
@@ -217,6 +218,7 @@ int purr_rt_invoke(const purr_rt_app_t *app, const purr_rt_event_t *ev);
 #define PURR_RT_E_UNTRUSTED (-8)   /* refused: not signed by a trusted key (see host.load) */
 #define PURR_RT_E_SERVICES  (-9)   /* every service slot is taken (cfg.max_services) */
 #define PURR_RT_E_INTERNAL  (-10)  /* not enough internal RAM for another app, and none that may be closed to make room */
+#define PURR_RT_E_BLOCKED   (-11)  /* refused: the security database blocks it */
 int purr_rt_open(purr_rt_t *rt, const char *name);
 
 /* Stops an instance. `reason` is PURR_APP_DESTROY_*. */

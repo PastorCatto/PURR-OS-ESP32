@@ -2,6 +2,7 @@
  * a ring in PSRAM, a lock, the clock, and the foreground/screen/hardened flags. It records and reports: it
  * never blocks an app. (Acting on a finding is a separate, opt-in step, and only on a hardened device.) */
 #include "purr_audit_plat.h"
+#include "purr_secdb_plat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -139,10 +140,12 @@ size_t purr_audit_plat_report(char *out, size_t cap)
     if (out == NULL || cap == 0) {
         return 0;
     }
+    purr_audit_rules_t rules;
+    purr_secdb_plat_rules(&rules);
     if (s_buf == NULL || xSemaphoreTake(s_lock, pdMS_TO_TICKS(200)) != pdTRUE) {
         return snprintf(out, cap, "the audit log is off (no PSRAM)\n");
     }
-    int got = purr_audit_scan(&s_ring, purr_audit_plat_ms(), &purr_audit_default_rules, f, 8);
+    int got = purr_audit_scan(&s_ring, purr_audit_plat_ms(), &rules, f, 8);
     xSemaphoreGive(s_lock);
     for (int i = 0; i < got && n + 80 < cap; i++) {
         n += snprintf(out + n, cap - n, "%-14s %s x%d\n", f[i].app, f[i].rule < 6 ? rule[f[i].rule] : "?", f[i].count);
@@ -157,14 +160,16 @@ static int take(void) { return s_buf != NULL && xSemaphoreTake(s_lock, pdMS_TO_T
 
 int purr_audit_plat_findings(purr_audit_finding_t *out, int max)
 {
-    static const purr_audit_rules_t since = {.window_ms = 0x7FFFFFFF, .flood_calls = 0x7FFFFFFF, .denied_repeat = 3, .grant_use_ms = 0, .crash_repeat = 3};
+    purr_audit_rules_t rules;                                /* the security database may set the limits */
+    purr_secdb_plat_rules(&rules);
+    purr_audit_rules_t since = {.window_ms = 0x7FFFFFFF, .flood_calls = 0x7FFFFFFF, .denied_repeat = rules.denied_repeat, .grant_use_ms = 0, .crash_repeat = 3};
     static EXT_RAM_BSS_ATTR purr_audit_finding_t all[16], now[16];       /* not for the UI task's stack; used under the lock */
     if (!take()) {
         return 0;
     }
     uint32_t t = purr_audit_plat_ms();
     int na = purr_audit_scan(&s_ring, t, &since, all, 16);
-    int nn = purr_audit_scan(&s_ring, t, &purr_audit_default_rules, now, 16);
+    int nn = purr_audit_scan(&s_ring, t, &rules, now, 16);
     int n = 0;
     for (int i = 0; i < na && i < 16 && n < max; i++) {
         if (all[i].rule != PURR_AUDIT_R_GRANT_THEN_USE && all[i].rule != PURR_AUDIT_R_CATCALL_FLOOD && all[i].app[0] != '\0') {

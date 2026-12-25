@@ -90,7 +90,7 @@ static void setup_keys(void)
 
 static purr_appmgr_env_t env_for(uint16_t chip)
 {
-    purr_appmgr_env_t e = {chip, &g_bag, &purr_crypto_uecc};
+    purr_appmgr_env_t e = {chip, &g_bag, &purr_crypto_uecc, NULL};
     return e;
 }
 
@@ -170,6 +170,45 @@ static void test_add_then_scan(void)
     CHECK_EQ(purr_appmgr_read(&s_test_fs, "/", "nope", back, sizeof(back), &got), -1);
     CHECK_EQ(purr_appmgr_read(&s_test_fs, "/", "../paint", back, sizeof(back), &got), -1);
     CHECK_EQ(purr_appmgr_read(&s_test_fs, "/", "", back, sizeof(back), &got), -1);
+}
+
+static void test_the_security_database_blocks_an_app(void)
+{
+    fresh_fs();
+    purr_appmgr_env_t env = env_for(PURR_CHIP_ESP32S3);
+    purr_cfg_t cfg;
+    purr_cfg_defaults(&cfg);
+    static const char DB[] = "purrsecdb 1\nserial 1\nissued 2026-12-24\nblock spy * Watches you.\n";
+    purr_secdb_t db;
+    char why[64];
+    CHECK_EQ(purr_secdb_parse(&db, DB, strlen(DB), why, sizeof(why)), 0);
+
+    appspec_t spy = {"spy", "1.0.0", PURR_CHIP_ESP32S3, 200, K_SYS};
+    uint32_t len = build_app(&spy, s_img);
+    purr_app_registry_t reg;
+    memset(&reg, 0, sizeof(reg));
+    /* installed before the database knew about it: it stays, and the scan marks it */
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len), PURR_APP_OK);
+    env.secdb = &db;
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    const purr_app_entry_t *e = purr_appmgr_find(&reg, "spy");
+    CHECK(e != NULL && e->blocked == 1 && e->verified == 1);
+
+    /* a newer copy is refused, and so is it on a device that allows unsigned apps */
+    appspec_t newer = {"spy", "2.0.0", PURR_CHIP_ESP32S3, 200, K_SYS};
+    len = build_app(&newer, s_img);
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len), PURR_APP_BLOCKED);
+    purr_app_entry_t seen;
+    CHECK_EQ(purr_appmgr_inspect(&env, &cfg, &reg, s_img, len, &seen), PURR_APP_BLOCKED);
+    cfg.secure_mode = PURR_SECURE_OFF;
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len), PURR_APP_BLOCKED);
+
+    appspec_t other = {"paint", "1.0.0", PURR_CHIP_ESP32S3, 200, K_SYS};
+    len = build_app(&other, s_img);
+    CHECK_EQ(purr_appmgr_add(&s_test_fs, "/", &env, &cfg, &reg, s_img, len), PURR_APP_OK);
+    purr_appmgr_scan(&s_test_fs, "/", &env, s_scratch, sizeof(s_scratch), &reg);
+    e = purr_appmgr_find(&reg, "paint");
+    CHECK(e != NULL && e->blocked == 0);
 }
 
 static void test_add_rejects_bad_magic(void)
@@ -838,6 +877,7 @@ int main(void)
     test_a_full_folder_with_leftovers_loses_nothing();
     test_a_listing_that_overflows_is_reported();
     test_add_then_scan();
+    test_the_security_database_blocks_an_app();
     test_add_rejects_bad_magic();
     test_add_rejects_wrong_type();
     test_add_rejects_wrong_chip();

@@ -24,6 +24,16 @@ void purr_fs_setup(purr_cli_t *cli);
 
 /* Mount the apps filesystem and say how it went. */
 void purr_apps_setup(purr_cli_t *cli);
+/* Installed apps (the signed-in user's and the system's) that the security database blocks, with its reason: how many, at most max.
+ * removable = a user's own copy, which purr_apps_remove() takes away. */
+typedef struct {
+    char name[32];
+    char reason[96];
+    int removable;
+} purr_blocked_app_t;
+int purr_apps_blocked(purr_blocked_app_t *out, int max);
+/* After a newer security database: closes any running app it blocks, and says so. */
+void purr_apps_enforce_secdb(void);
 
 /* Install (from a file on the device or an http(s) address) and remove, for the signed-in user, without
  * a prompt: what the Settings app calls. 0 on success; msg says what happened. Worker task only, one at

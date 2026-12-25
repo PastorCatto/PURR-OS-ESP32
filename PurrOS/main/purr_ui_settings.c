@@ -46,6 +46,7 @@
 #include "purr_ui_assets.h"
 #include "purr_appmgr.h"
 #include "purr_audit_plat.h"
+#include "purr_secdb_plat.h"
 #include "purr_catrt.h"
 #include "purr_battery.h"
 #include "purr_clock.h"
@@ -809,6 +810,10 @@ static char s_act_app[PURR_AUDIT_APP_LEN];      /* the app PAGE_ACTIVITY_APP is 
 static int s_act_rule;                          /* the finding it was opened from (a purr_audit_rule_t), or 0: everything the app used */
 static purr_audit_finding_t s_act_found;
 static int s_sec_from_activity;                 /* Security was opened from the "Security settings" row: Back returns there */
+#define ACT_BLOCKED (-1)                        /* s_act_rule for a blocked app's page; the audit's rules are positive */
+static EXT_RAM_BSS_ATTR purr_blocked_app_t s_act_blocked[8];
+static int s_act_nblocked;
+static purr_blocked_app_t s_act_block;          /* the one whose page is open */
 
 static const struct { const char *name, *what; } k_act_perm[PURR_PERM_COUNT] = {
     [PURR_PERM_KEEP_AWAKE] = {"Staying awake", "keeping the device awake"}, [PURR_PERM_WAKE_ALARM] = {"Wake-ups", "waking the device"},
@@ -927,6 +932,81 @@ static void act_settings_cb(lv_event_t *e)
     show_page(PAGE_SECURITY);
 }
 
+static void act_blocked_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i >= 0 && i < s_act_nblocked) {
+        s_act_block = s_act_blocked[i];
+        s_act_rule = ACT_BLOCKED;
+        snprintf(s_act_app, sizeof(s_act_app), "%s", s_act_block.name);
+        show_page(PAGE_ACTIVITY_APP);
+    }
+}
+
+/* "2026-12-24" -> "24 December" */
+static void act_date(const char *ymd, char *out, size_t cap)
+{
+    static const char *const MONTH[12] = {"January", "February", "March",     "April",   "May",      "June",
+                                          "July",    "August",   "September", "October", "November", "December"};
+    int y, m, d;
+    if (sscanf(ymd, "%d-%d-%d", &y, &m, &d) == 3 && m >= 1 && m <= 12) {
+        snprintf(out, cap, "%d %s", d, MONTH[m - 1]);
+    } else {
+        snprintf(out, cap, "%s", ymd);
+    }
+}
+
+static void secdb_auto_cb(lv_event_t *e)
+{
+    if (acting_admin()) {
+        purr_secdb_plat_set_auto(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    }
+}
+
+static int secdb_check_run(job_t *j)
+{
+    j->flag = purr_secdb_plat_update(1, j->msg, sizeof(j->msg));
+    return j->flag >= 0 ? 0 : -1;
+}
+
+static void secdb_check_done(job_t *j)
+{
+    if (j->flag == 1) {
+        show_page(PAGE_ACTIVITY);               /* the new date, and anything the newer one blocks */
+    }
+    say(j->msg, j->rc == 0);
+}
+
+static void secdb_check_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!acting_admin()) {
+        say("Only an administrator can check for updates.", 0);
+        return;
+    }
+    job_t *j = job_new(secdb_check_run, secdb_check_done);
+    if (j == NULL) {
+        say("Out of memory.", 0);
+        return;
+    }
+    j->stack = 10240;
+    say("Checking...", 1);
+    job_start(j);
+}
+
+/* The security database: which copy is in use, whether it updates itself, and a look for a newer one now. */
+static void act_protection(void)
+{
+    section_caption("Protection");
+    char issued[PURR_SECDB_DATE_LEN], day[24], sub[64];
+    int downloaded = purr_secdb_plat_info(issued, sizeof(issued));
+    act_date(issued, day, sizeof(day));
+    snprintf(sub, sizeof(sub), downloaded ? "Updated %s" : "Built in with PURR OS, %s", day);
+    act_row("Security database", sub, NULL, 0);
+    cm_switch(s_body, "Update it over Wi-Fi", purr_secdb_plat_auto(), secdb_auto_cb);
+    cm_button(s_body, "Check for updates", secdb_check_cb, NULL);
+}
+
 static void page_activity(void)
 {
     if (!acting_admin()) {
@@ -935,12 +1015,17 @@ static void page_activity(void)
     }
     cm_space(s_body, 0);                /* the designed top margin */
     section_caption("To check");
+    s_act_nblocked = purr_apps_blocked(s_act_blocked, 8);
+    for (int i = 0; i < s_act_nblocked; i++) {
+        char app[PURR_AUDIT_APP_LEN], title[64];
+        act_title(s_act_blocked[i].name, app, sizeof(app));
+        snprintf(title, sizeof(title), "%s is blocked", app);
+        act_row(title, "On the security database. It will not open.", act_blocked_cb, i);
+    }
     s_act_nfound = purr_audit_plat_findings(s_act_list, 8);
     if (!purr_audit_active()) {
         act_note("Nothing is recorded on this device (it needs PSRAM).");
-        return;
-    }
-    if (s_act_nfound == 0) {
+    } else if (s_act_nfound == 0 && s_act_nblocked == 0) {
         char since[16], line[96];
         act_time(purr_audit_plat_since_ms(), since, sizeof(since));
         cm_text(s_body, "Nothing unusual");
@@ -952,7 +1037,9 @@ static void page_activity(void)
         act_line(&s_act_list[i], title, sizeof(title), sub, sizeof(sub));
         act_row(title, sub, act_finding_cb, i);
     }
-    section_caption("Since start");
+    if (purr_audit_active()) {
+        section_caption("Since start");
+    }
     s_act_nuses = purr_audit_plat_summary(s_act_uses, 16);
     for (int i = 0; i < s_act_nuses; i++) {
         const purr_audit_use_t *u = &s_act_uses[i];
@@ -966,6 +1053,7 @@ static void page_activity(void)
         }
         act_row(title, sub, act_app_cb, i);
     }
+    act_protection();
     act_row("Security settings", "Boot checks, developer options", act_settings_cb, 0);
     act_note("This shows what apps asked the system for. It cannot see memory an app reads by itself.");
 }
@@ -1023,6 +1111,58 @@ static void act_perm_block(int perm, const char *extra, int never)
     }
 }
 
+static int act_remove_run(job_t *j)
+{
+    char line[48], out[96] = "";
+    snprintf(line, sizeof(line), "close %s", j->a);        /* it cannot be running, but if it is */
+    purr_catrt_dispatch(line, out, sizeof(out));
+    return purr_apps_remove(j->a) == 0 ? 0 : -1;
+}
+
+static void act_remove_done(job_t *j)
+{
+    char app[PURR_AUDIT_APP_LEN], msg[64];
+    act_title(j->a, app, sizeof(app));
+    if (j->rc == 0) {
+        w10m_apps_changed();
+        show_page(PAGE_ACTIVITY);
+        snprintf(msg, sizeof(msg), "%s removed.", app);
+    } else {
+        snprintf(msg, sizeof(msg), "Could not remove %s.", app);
+    }
+    say(msg, j->rc == 0);
+}
+
+static void act_remove_cb(lv_event_t *e)
+{
+    (void)e;
+    job_t *j = acting_admin() ? job_new(act_remove_run, act_remove_done) : NULL;
+    if (j != NULL) {
+        snprintf(j->a, sizeof(j->a), "%s", s_act_block.name);
+        job_start(j);
+    }
+}
+
+/* An app the security database blocks: why, and taking it off the device. */
+static void act_blocked_page(void)
+{
+    lv_obj_t *h = cm_text(s_body, "Blocked by the security database");
+    lv_obj_set_width(h, w10m_disp_w() - 14);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    char body[176];
+    size_t n = strlen(s_act_block.reason);
+    const char *stop = n > 0 && strchr(".!?", s_act_block.reason[n - 1]) != NULL ? " " : n > 0 ? ". " : "";
+    snprintf(body, sizeof(body), "%s%sIt will not open and cannot be installed again.", s_act_block.reason, stop);
+    act_note(body);
+    if (s_act_block.removable) {
+        char app[PURR_AUDIT_APP_LEN], label[48];
+        act_title(s_act_block.name, app, sizeof(app));
+        snprintf(label, sizeof(label), "Remove %s", app);
+        cm_space(s_body, 4);
+        cm_button(s_body, label, act_remove_cb, NULL);
+    }
+}
+
 static void page_activity_app(void)
 {
     if (!acting_admin()) {
@@ -1030,6 +1170,10 @@ static void page_activity_app(void)
         return;
     }
     cm_space(s_body, 0);                /* the designed top margin */
+    if (s_act_rule == ACT_BLOCKED) {
+        act_blocked_page();
+        return;
+    }
     char app[PURR_AUDIT_APP_LEN], at[16], head[64], body[160];
     act_title(s_act_app, app, sizeof(app));
     act_time(s_act_found.last_ms, at, sizeof(at));

@@ -91,7 +91,7 @@ static void setup_keys(void)
 
 static purr_appmgr_env_t env_for(uint16_t chip)
 {
-    purr_appmgr_env_t e = {chip, &g_bag, &purr_crypto_uecc};
+    purr_appmgr_env_t e = {chip, &g_bag, &purr_crypto_uecc, NULL};
     return e;
 }
 

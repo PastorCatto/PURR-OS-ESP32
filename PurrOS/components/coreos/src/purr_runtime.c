@@ -686,6 +686,10 @@ int purr_rt_open(purr_rt_t *rt, const char *name)
         emitf(rt, "refused", "%s,untrusted", name);
         return PURR_RT_E_UNTRUSTED;
     }
+    if (lr == PURR_RT_HOST_BLOCKED) {
+        emitf(rt, "refused", "%s,blocked", name);
+        return PURR_RT_E_BLOCKED;
+    }
     if (lr != 0) {
         return PURR_RT_E_LOAD;
     }
@@ -1242,6 +1246,7 @@ static const char *error_text(int e)
     case PURR_RT_E_STATE:  return "not allowed in the app's state";
     case PURR_RT_E_ARG:    return "bad argument";
     case PURR_RT_E_UNTRUSTED: return "refused: the app is not signed by a trusted key";
+    case PURR_RT_E_BLOCKED: return "blocked by the security database";
     }
     return "error";
 }
