@@ -58,6 +58,10 @@ static const purr_epd_cfg_t s_epd_cfg = {
 static const purr_kv_cfg_t s_codec_cfg = {.count = 12, .kv = {{"sda", 47}, {"scl", 48}, {"addr", 24}, {"i2s", 0}, {"mclk", 14}, {"bclk", 15},
                                                              {"ws", 38}, {"dout", 45}, {"din", 16}, {"pa", 46}, {"pwr", 42}, {"pwron", 0}}};
 
+/* The card slot: SDMMC with one data line, pins as the vendor's own SD card examples have them (waveshareteam/ESP32-S3-ePaper-1.54, 02_Example, 04_SD_Card:
+ * sdcard_bsp; the ESP-IDF V1 and V2 copies and the Arduino one agree). No card power switch in them. The driver is the kernel's own (main/purr_sdmmc.c). */
+static const purr_kv_cfg_t s_card_cfg = {.count = 3, .kv = {{"clk", 39}, {"cmd", 41}, {"d0", 40}}};
+
 static const purr_device_t s_devices[] = {
     {
         .name = "display", .compatible = "epd1in54", .priority = PURR_PRI_REQUIRED,
@@ -71,6 +75,11 @@ static const purr_device_t s_devices[] = {
         .name = "codec0", .compatible = "es8311", .priority = PURR_PRI_OPTIONAL,
         .extra_pins = {14, 15, 38, 45, 16, 46},
         .cfg = &s_codec_cfg,
+    },
+    {
+        .name = "sd0", .compatible = "sdmmc", .priority = PURR_PRI_OPTIONAL,
+        .extra_pins = {39, 41, 40, PURR_PIN_NONE, PURR_PIN_NONE, PURR_PIN_NONE},
+        .cfg = &s_card_cfg,
     },
 };
 

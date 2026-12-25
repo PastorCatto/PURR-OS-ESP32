@@ -41,7 +41,7 @@ waveshare154)
     PARTS=${PARTS_DIR:-$HOME/p-private/waveshare-test}
     PX_FLAGS="-DPURR_PX_MODULE_CLASS=PURR_PX_CLASS_S3 -DPURR_PX_MODULE_CAPS=PURR_PX_CAP_SHARE"
     PX_NAME=proximity-epd.cat
-    DRIVERS="" ;;                                        # its drivers partition stays blank (sdk/purrsdk/drivers.py)
+    DRIVERS="es8311:Modules/drivers/es8311_module.c:es8311_entry" ;;   # sound and microphone; the card slot's driver is in the kernel
 *)
     echo "usage: $0 heltec_v3|waveshare154"; exit 2 ;;
 esac

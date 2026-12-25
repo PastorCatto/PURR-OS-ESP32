@@ -32,6 +32,7 @@
 #include "login.h"
 #include "purr_link.h"
 #include "purr_node_update.h"
+#include "purr_sdmmc.h"
 void purr_heap_step(const char *where);
 #if !CONFIG_PURR_BOARD_COLOR_LCD
 void purr_node_logo(int progress, const char *line);
@@ -217,6 +218,9 @@ void app_main(void)
     purr_swap_setup(&boot_cli);
 #endif
     purr_modules_setup(&boot_cli);   /* loads/registers display (+ keyboard/touch) from here */
+#if CONFIG_PURR_BOARD_WAVESHARE154
+    purr_sdmmc_register();           /* the card slot */
+#endif
     purr_heap_step("after modules setup");
     purr_boot_fast_clear();          /* Fast startup is not allowed for now: a device that still has it on loses it here, so the next start shows the boot screens */
 

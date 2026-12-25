@@ -3,7 +3,7 @@ set(main_srcs "main.c" "purr_mem_plat.c" "purr_audit_plat.c" "commands.c" "servi
               "oobe_job.c" "oobe_ui.c" "recovery_app.c" "recovery_tui.c" "purr_hwscan_plat.c" "purr_hwsetup.c" "purr_netsettle.c" "purr_sysupdate.c" "oobe_firstboot.c" "purr_lan_discover.c" "purr_recovery_src.c" "purr_drvcmds.c" "purr_catrt_devices.c" "purr_store.c" "purr_builtin_apps.c" "purr_sd.c")
 set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
              mbedtls esp_http_client app_update heap esp_mm
-             esp_driver_usb_serial_jtag vfs fatfs)
+             esp_driver_usb_serial_jtag vfs fatfs esp_driver_sdmmc sdmmc)
 
 # LVGL (purr_lvgl.c, proof-of-life chunk): color-LCD T-Deck boards only for now -- their
 # 16 MB flash has room for it (purros.bin: ~1.09 -> ~1.28 MB), waveshare154's 8 MB layout
@@ -14,6 +14,10 @@ set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
 if(NOT CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_PROFILE_FULL)
     # boards without a colour screen: the hooks of the shell/UI/Store the shared code still names (purr_headless.c)
     list(APPEND main_srcs "purr_headless.c" "purr_link.c")
+    # its card slot is on the SDMMC host, which a driver module cannot reach
+    if(CONFIG_PURR_BOARD_WAVESHARE154)
+        list(APPEND main_srcs "purr_sdmmc.c")
+    endif()
     # the Waveshare e-paper board's home: its own screen code on the Mini's drawing code (small, no LVGL) and the two buttons
     if(CONFIG_PURR_EPD_FAST)
         list(APPEND main_srcs "purr_epd_home.c" "purr_epd_home_task.c" "../../PurrOSMini/main/mini_gfx.c" "../../PurrOSMini/main/mini_fonts.c")
