@@ -136,9 +136,53 @@ emulator, reached through a QEMU user-network port forward (a local patch to the
 1. **Mirror** (built, in use): the host's own screen drawn on the client, the client's touches and keys going back. Everything in sections 3 and 4.
 2. **Extend**: the client is a **second display** of the host. The host adds a second LVGL display (LVGL 9 supports several) whose flush callback is the session's frame sender; the shells draw on the first display only, so the first content of an extended display is a **companion screen** the host chooses (clock, notifications, now playing, a launcher) and, later, a window the person moves onto it. The host handles it: **Settings, Display** lists the connected extended displays, their size, which side of the host's screen they sit on, and which companion or windows show there; losing the client takes the windows back. Input from the client goes to the second display's own pointer device.
    **First version (2026-12-23, `PurrOS/main/purr_rd_extend.c`):** sizes from 160 x 120 to 800 x 480; the companion screen is a large clock (12 or 24 hour as set), the date, battery and Wi-Fi, the newest five notifications (their text hidden while the host is locked or signed out) and "Clear notifications". No Settings page, window moving or side placement yet.
+   **Games (2026-12-24, not run on hardware):** with `remote.game on` (off by default; an administrator's setting), a game that draws through its `game` surface shows on the second screen while one is connected, placed by that screen's size; the host's panel goes black and its keyboard stays the controller; touches from the second screen are ignored while the game is there; when the game ends the companion screen draws again, and when the connection drops the game is back on the panel. Buttons from the second screen are not sent to games.
 3. **Secondary GPU**: the client behaves as the **GPU** and the host as the **CPU**. The host runs the apps and their logic; what it sends is **not pixels but a description of the screen** (a tree of widgets, or lists of draw commands with bitmaps cached on the client, section 5), the client rasterises it locally and sends back **events** (taps, keys), not pictures. This is the mode that fits a slow link: a transport that cannot carry frames (ESP-NOW, and LoRa to the extent of commands only) carries commands and small updates, and the apps appear rendered locally on the second device. It is also the base of the **second-screen apps** (an app chosen on the host drawn and used on another device) and of the limit of the server login on LoRa (plan1.md "Pivot"). Needs a design page of its own (the widget set, the update messages, the cache, the signing of what the client may run); **nothing of it is built**.
 
 The Mini's VirtualGPU screen offers the three: Mirror and Extend run, Secondary GPU says "Coming soon". A computer can be the client of either (`tools/purrlink`, a browser window).
+
+## 7c. Secondary GPU: the description protocol (first version built 2026-12-24; PC-tested, not run on hardware)
+
+The client is the GPU, the host the CPU. The host keeps running its apps and its LVGL second display (the one Extend uses, so no shell changes); instead of its
+pixels it sends **the widget tree of that display**, and later only what changed in it. The client draws it with its own renderer and sends events back (INPUT,
+as in the other modes).
+
+**A tree, not draw commands.** A changed label costs a few tens of bytes, a reconnect is "send the tree again", and the client may draw at its own resolution.
+Draw commands would have to be replayed frame by frame and could not be compared with what is already there.
+
+**A node** is: id (`u16`), parent (`u16`, 0 = the screen), place among its siblings (`u16`, the drawing order), kind (`u8`: box, label, image, bar, switch,
+checkbox, slider, bitmap), rectangle (`i16` x, y, w, h, on the screen), flags (hidden, clickable, checked, scrolls), background (RGB565 + opacity), text colour, radius,
+border (colour, width), font (`u8`: size in pixels, bit 7 bold), value (`u16`, bar and slider, 0 to 1000), text (`u16` length, UTF-8, at most 512 bytes), image (`u32`
+content hash). Anything LVGL draws in its own way (a game surface, a map, a chart) is a bitmap node with its pixels sent as an image.
+
+| Type | Name | From | Payload |
+|---|---|---|---|
+| 0x60 | SCENE | host | `u16` width, height: start over, the client drops every node |
+| 0x61 | NODE | host | one node record: it is made, or replaces the node with that id |
+| 0x62 | DROP | host | `u16` id: that node and what is inside it |
+| 0x63 | IMAGE | host | `u32` hash, `u16` width, height, `u8` format, `u32` offset, then a piece of the pixels |
+| 0x64 | NEED | client | `u32` hash: an image it was told of and does not have |
+| 0x65 | COMMIT | host | `u32` frame id: draw now (ACK and the window work as for PRESENT) |
+
+**Host.** After a refresh of the second display the host walks its tree, compares each node with what it last sent (a hash per node) and sends the NODE and DROP
+records that differ, then COMMIT. Images go only when the client asks (NEED), so a slow link shows text and boxes first.
+
+**Client.** Keeps the tree and an image cache by hash, redraws on COMMIT, limits everything: at most 512 nodes, 512 bytes of text a node, 320 x 240 pixels an
+image, 512 KB of cache. `purrlink` draws it on a browser canvas.
+
+**Built (2026-12-24):** the records (`Modules/vdisplay/purr_rdscene.{h,c}`, `test_rdscene`), the host (`purr_rd_extend_describe()` walks the second screen every
+150 ms and sends only what changed; `purr_rd_host.c` accepts mode 2 with the sizes Extend takes), and `purrlink screen NAME --gpu` (its page draws the tree at
+three times the size in the browser's own font, one-line labels fitted to their boxes). Checked on a PC: the real walk on real LVGL, then the page in Chrome,
+matches LVGL's own picture, and a locked device hides notification text. **Not built:** IMAGE and NEED (an image or bitmap node shows as a box), the Mini as a
+client, games (they stay on the host's panel for a secondary GPU client).
+
+**Security.** Nothing the host sends is run: it is a description, so there is nothing to sign. Pairing, the host's question and the sealed stream are those of
+section 4, and a locked host describes what it would show: the same rule as Extend for hidden notification text.
+
+**Links.** TCP over Wi-Fi first. The same records can later travel the proximity link (ESP-NOW), with images only on request. Not LoRa: that carries commands.
+
+A host that does not know mode 2 answers ERROR `mode` and the client takes Extend (section 7b). Protocol core and tests first, then the host's walk, then
+purrlink's canvas.
 
 ## 8. Open
 

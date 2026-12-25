@@ -1,7 +1,7 @@
 /* purr_surface.h - the full-screen draw surface of an app (plan6.md, "Full-screen apps and games"). The OS owns a frame buffer (RGB565, in PSRAM); the app draws into it with whatever engine it brings (Doom, an
  * emulator, a custom UI) and calls present() with the rectangle that changed. Where the picture goes is the OS's business, not the app's: the panel of this device (centred, or scaled down by two for a
- * source up to twice the panel), or a second display (VirtualGPU), which always gets the WHOLE buffer so that moving a game there changes nothing in the game. This file is the plain-C part: the placement
- * and the copy, with the panel behind a function, so it is tested on the computer (test_surface.c). */
+ * source up to twice the panel), or a second display (VirtualGPU), placed the same way for its own size, so that moving a game there changes nothing in the game. This file is the plain-C part: the placement
+ * and the copy, with the display behind a function, so it is tested on the computer (test_surface.c). */
 #ifndef PURR_SURFACE_H
 #define PURR_SURFACE_H
 
@@ -37,6 +37,9 @@ typedef int (*purr_surface_blit_fn)(void *ctx, int x, int y, int w, int h, const
 /* Copies the surface rectangle x, y, w, h (surface pixels, clipped to the surface) to the display through blit(), in blocks of as many rows as the scratch buffer holds. Returns the number of blocks
  * written (0 when the rectangle falls outside the display), or a PURR_SURFACE_* error. */
 int purr_surface_present(const purr_surface_t *s, const purr_surface_view_t *v, int x, int y, int w, int h, uint16_t *scratch, size_t scratch_px, purr_surface_blit_fn blit, void *ctx);
+
+/* Paints a dw by dh display black, in blocks of as many rows as the scratch buffer holds. The same results as purr_surface_present(). */
+int purr_surface_blank(int dw, int dh, uint16_t *scratch, size_t scratch_px, purr_surface_blit_fn blit, void *ctx);
 
 #ifdef __cplusplus
 }

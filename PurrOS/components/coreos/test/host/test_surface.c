@@ -100,5 +100,21 @@ int main(void)
     /* nothing to draw from */
     CHECK_EQ(purr_surface_present(NULL, &v, 0, 0, 1, 1, scratch, 1000, sink, NULL), PURR_SURFACE_BAD);
     CHECK_EQ(purr_surface_present(&s, &v, 0, 0, 0, 5, scratch, 1000, sink, NULL), PURR_SURFACE_BAD);
+
+    /* blanking a display: every pixel, once, in blocks of as many rows as the scratch holds */
+    memset(panel, 0xFF, sizeof(panel));
+    blits = 0;
+    CHECK_EQ(purr_surface_blank(PW, PH, scratch, sizeof(scratch) / sizeof(scratch[0]), sink, NULL), 15);      /* 240 rows, 16 at a time */
+    CHECK_EQ(blits, 15);
+    int lit = 0;
+    for (int i = 0; i < PW * PH; i++) lit += panel[i] != 0;
+    CHECK_EQ(lit, 0);
+    CHECK_EQ(purr_surface_blank(PW, 5, scratch, sizeof(scratch) / sizeof(scratch[0]), sink, NULL), 1);       /* shorter than one block */
+    CHECK_EQ(purr_surface_blank(PW, PH, scratch, PW - 1, sink, NULL), PURR_SURFACE_SCRATCH);                /* not even one row */
+    CHECK_EQ(purr_surface_blank(0, PH, scratch, 1000, sink, NULL), PURR_SURFACE_BAD);
+    fail_at = 2;
+    blits = 0;
+    CHECK_EQ(purr_surface_blank(PW, PH, scratch, sizeof(scratch) / sizeof(scratch[0]), sink, &fail_at), PURR_SURFACE_SINK);
+    CHECK_EQ(blits, 2);
     TK_DONE("surface");
 }

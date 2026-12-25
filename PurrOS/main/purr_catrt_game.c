@@ -39,16 +39,17 @@ static int s_raw;                               /* the keyboard is in raw mode *
 static int s_menu_ms;
 static esp_timer_handle_t s_watch;
 static purr_surface_t s_surf;                   /* the game's frame buffer (PSRAM), px == NULL when it has none */
-static purr_surface_view_t s_view;
-static uint16_t *s_scratch;                     /* blocks of the picture on their way to the panel */
+static uint16_t *s_scratch;                     /* blocks of the picture on their way to the display */
 #define SCRATCH_PX (320 * 12)
-static int (*s_remote)(const uint16_t *px, int w, int h);
-static int s_remote_on;
+static volatile purr_surface_blit_fn s_remote;  /* a second display that takes the game's picture, or NULL */
+static volatile int s_rw, s_rh;                 /* and its size */
+static void (*volatile s_left)(void);           /* told when a game that drew there gives the screen back */
+static volatile uint32_t s_gen = 1;             /* counts changes of display */
 static int s_surf_slot = -1;                    /* the game the buffer belongs to: it lives as long as that game does, not while it is in front */
 static void *s_mem;                             /* a game's working memory (memory(), version 3): the same lifetime as its buffer */
 static uint32_t s_mem_len;
 static int s_mem_slot = -1;
-static int s_letterboxed;                       /* the bars around a picture smaller than the panel were blacked out for this turn in front */
+static uint32_t s_boxed;                        /* the display (s_gen) whose bars were blacked out for this turn in front, 0 none */
 static int s_pw, s_ph;                          /* the panel, read once at init */
 
 /* The T-Deck and the T-Deck Plus: which bit of the keyboard controller's raw bitmap is which button (from sdk/boards/tdeck_plus.toml [game.keys]; Retro-Go's target
@@ -150,10 +151,14 @@ static void release(void)
         s_raw = 0;
     }
     int was = s_owner;
+    int was_far = s_remote != NULL && s_boxed == s_gen;
     s_owner = -1;
-    s_letterboxed = 0;
+    s_boxed = 0;
     purr_power_sys_release(was, PURR_WAKE_SCREEN);
     purr_ui_service_pause(0);
+    if (was_far && s_left != NULL) {
+        s_left();                                        /* the second display shows what it showed before */
+    }
     ESP_LOGI(TAG, "slot %d gave the screen back", was);
 }
 
@@ -254,8 +259,9 @@ static uint16_t *cc_surface(int w, int h)
     s_surf.w = w;
     s_surf.h = h;
     s_surf_slot = me;
-    purr_surface_view(&s_view, w, h, s_pw, s_ph);
-    ESP_LOGI(TAG, "surface %dx%d, shown %s on a %dx%d panel", w, h, s_view.scale_down == 2 ? "halved" : "one to one", s_pw, s_ph);
+    purr_surface_view_t view;
+    purr_surface_view(&view, w, h, s_pw, s_ph);
+    ESP_LOGI(TAG, "surface %dx%d, shown %s on a %dx%d panel", w, h, view.scale_down == 2 ? "halved" : "one to one", s_pw, s_ph);
     return s_surf.px;
 }
 
@@ -264,33 +270,52 @@ static int cc_present(int x, int y, int w, int h)
     if (purr_catrt_caller(NULL, 0) != s_owner || s_owner < 0 || s_surf.px == NULL) {
         return -1;
     }
-    if (s_remote != NULL && s_remote_on) {
-        return s_remote(s_surf.px, s_surf.w, s_surf.h) == 0 ? 0 : -1;  /* a second display always gets the whole buffer */
+    uint32_t gen = s_gen;                                /* read before the display: a change made meanwhile is picked up by the next frame */
+    purr_surface_blit_fn blit = s_remote;
+    int tw = s_rw, th = s_rh;
+    if (blit == NULL) {
+        blit = panel_blit;
+        tw = s_pw;
+        th = s_ph;
     }
-    if (!s_letterboxed) {                                              /* the game owns the whole panel: what the shell left around its picture goes black */
-        memset(s_scratch, 0, SCRATCH_PX * sizeof(uint16_t));
-        for (int y = 0; y < s_ph; y += 12) {
-            int h = s_ph - y < 12 ? s_ph - y : 12;
-            panel_blit(NULL, 0, y, s_pw < 320 ? s_pw : 320, h, s_scratch);
+    if (s_boxed != gen) {                                /* the game owns this whole display: what was on it around the picture goes black */
+        if (blit != panel_blit) {
+            purr_surface_blank(s_pw, s_ph, s_scratch, SCRATCH_PX, panel_blit, NULL);   /* the picture is not on this panel now */
         }
-        s_letterboxed = 1;
+        purr_surface_blank(tw, th, s_scratch, SCRATCH_PX, blit, NULL);
+        s_boxed = gen;
         x = 0;
         y = 0;
         w = s_surf.w;
-        h = s_surf.h;                                                  /* and the first frame goes whole */
+        h = s_surf.h;                                    /* and the first frame goes whole */
     }
-    return purr_surface_present(&s_surf, &s_view, x, y, w, h, s_scratch, SCRATCH_PX, panel_blit, NULL) >= 0 ? 0 : -1;
+    purr_surface_view_t view;
+    purr_surface_view(&view, s_surf.w, s_surf.h, tw, th);
+    if (purr_surface_present(&s_surf, &view, x, y, w, h, s_scratch, SCRATCH_PX, blit, NULL) < 0) {
+        s_boxed = 0;                                     /* a piece did not arrive: the whole picture goes again with the next frame */
+        return -1;
+    }
+    return 0;
 }
 
 static int cc_display(void)
 {
-    return s_remote != NULL && s_remote_on ? 1 : 0;
+    return s_remote != NULL ? 1 : 0;
 }
 
-void purr_catrt_game_set_remote(int (*sink)(const uint16_t *px, int w, int h))
+void purr_catrt_game_set_remote(purr_surface_blit_fn blit, int width, int height, void (*left)(void))
 {
-    s_remote = sink;
-    s_remote_on = sink != NULL;
+    s_remote = NULL;                                     /* a reader sees no second display, or a complete one */
+    s_rw = width;
+    s_rh = height;
+    s_left = left;
+    s_remote = blit;
+    s_gen++;
+}
+
+int purr_catrt_game_on_remote(void)
+{
+    return s_owner >= 0 && s_remote != NULL;
 }
 
 static uint64_t cc_ticks_us(void)

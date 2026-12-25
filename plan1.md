@@ -521,6 +521,8 @@ Mini PDA now opens a desktop (teal, three icons, a taskbar with Menu): **Remote 
 
 **VirtualGPU modes (owner, 2026-11-26):** one name, three modes, in this order: **1 Mirror** (built; the host's screen on the client), **2 Extend** (a virtual secondary display; the host handles it: a second LVGL display, a companion screen, Settings > Display for the arrangement), **3 Secondary GPU** (the client is the GPU, the host the CPU: the host sends a description of the screen, the client draws it and sends events back; the base of the second-screen apps and of the LoRa limit of the server login). Written up in RemoteDisplay/SPEC.md section 7b (a `mode` byte in HELLO, planned). The Mini's VirtualGPU screen shows the three: Mirror runs, Extend and Secondary GPU say "Coming soon". The old "Second display" and "Mirrored apps" rows are gone. **Extend is the next one to build** (host side first: the second display and its frame sender; then the HELLO `mode`).
 
+**Status 2026-12-24:** Extend is built (the companion screen; RemoteDisplay/SPEC.md 7b), games can be shown on it (`remote.game`, off by default; plan6.md "Full-screen apps and games"), and a first Secondary GPU mode is built for a computer (`purrlink screen NAME --gpu`; SPEC.md 7c). Not run on hardware. Still open: Settings, Display for the arrangement and moving a window there (screens wait for the owner's approval of the mock-ups), and the Mini as a Secondary GPU client.
+
 **Touch filter result (2026-11-26, owner):** with the glitch filter in `mini_touch.c` flashed, the CYD's random touches stopped ("that seems to have fixed it"). The panel is still worn, so the filter stays in; the Touch test (Settings) is the check if it comes back.
 
 ## Status 2026-12-23: the remote process (built overnight; host-tested, compiled, screen/pairing/setup/shell run in the emulator; NOT run on a device)
@@ -561,7 +563,9 @@ The owner asked for "the full communication, the display over WiFi, the remote s
 - Seen in the emulator (2026-12-24): a connected screen's "Install" refused while the device stayed responsive; installed from the device; sent back to `purrlink receive` byte for byte; "Forget" cut the connected screen's view at once.
 
 **Not built (why):**
-- The Android companion app, host access-point mode, the remote-admin desktop with forced logout, the secondary GPU mode: not started.
+- The Android companion app and host access-point mode: not wanted for now (owner, 2026-12-24).
+- The remote-admin desktop with forced logout: decided and the rules built 2026-12-24 (plan9.md, "Forced logout"); its screens wait for the owner's approval of the mock-ups.
+- The secondary GPU mode: a first version built 2026-12-24 (RemoteDisplay/SPEC.md 7c).
 
 ## Mini iPod Video Mini: the drafts drawn for real (2026-11-27, built and rendered on the host, NOT flashed)
 The Mini's home is the Mini 1 board now: rows with a name and a chevron and **no summary line** (owner), the chosen row in the accent gradient, a dark gradient **preview pane** on the right with the picture (a rounded square in the item's colour with its letter) of the chosen row; a first tap on a row chooses it and shows its picture, a tap on the chosen row or on the pane opens it. The accent is the draft's blue (`MINI_ACCENT*` in `mini_gfx.h`; was orange). Rows: Virtual display, Images, Music, Video, Server Tools (only with a host), Settings, Mini PDA. Settings and the other lists lost their summary lines too. Checked with the new **host renderer** (`tools/mini/hostrender/`: the real drawing code, a frame buffer, a script of taps, PNG out): home, no host, Settings, Pair. **Not built for the Mini:** the lock screen and the password screen of the Mini drafts (the CYD has no accounts to lock; a PIN for the Mini is a decision for the owner), the accent from an account (blue is fixed), the per-app colours.

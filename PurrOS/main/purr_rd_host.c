@@ -25,6 +25,7 @@
 #include "purr_net.h"
 #include "purr_power_plat.h"
 #include "purr_rd_extend.h"
+#include "purr_catrt_game.h"
 #include "purr_rdisp.h"
 #include "purr_rdterm.h"
 #include "purr_rdview.h"
@@ -43,6 +44,8 @@ static const char *TAG = "rd-host";
 #define MAX_PX 4096
 #define WINDOW 3
 #define FRAME_MS 25                      /* at least this long between frames: redraws that come close together go out as one */
+#define SCENE_BATCH (16 * 1024)          /* the records of one walk of the second screen; what does not fit goes with the next */
+#define SCENE_WALK_MS 150                /* a secondary GPU's screen is looked at this often */
 
 static SemaphoreHandle_t s_mu;
 static volatile int s_active;            /* a client is connected: the flush hook copies */
@@ -51,6 +54,7 @@ static int s_w, s_h;
 static purr_rd_damage_t s_dmg;
 static volatile int s_need_full;         /* a rectangle could not be copied in time: the screen is drawn again */
 static volatile int s_extend;            /* this session shows a second screen (purr_rd_extend.c), not the device's own */
+static volatile int s_gpu;               /* and describes it instead of sending its pixels (the secondary GPU) */
 static QueueHandle_t s_keys;             /* typed on a remote screen, waiting for the keypad to take them */
 #define EXT_MIN_W 160
 #define EXT_MIN_H 120
@@ -153,15 +157,11 @@ static const purr_setting_t s_shell_setting = {"remote.shell", "let a paired dev
 
 /* ---------------------------------------------------------------- the flush hook */
 
-/* One drawn rectangle into the shadow of whichever screen this session shows. */
-static void push_rect(int x, int y, int w, int h, const uint16_t *px)
+/* One drawn rectangle into the shadow of whichever screen this session shows. -1 when there is no session, or the sender held the shadow too long. */
+static int shadow_put(int x, int y, int w, int h, const uint16_t *px, uint32_t wait_ms)
 {
-    if (!s_active || s_mu == NULL) {
-        return;
-    }
-    if (xSemaphoreTake(s_mu, pdMS_TO_TICKS(20)) != pdTRUE) {
-        s_need_full = 1;                                         /* the sender is busy copying: do not hold the UI, send everything next time */
-        return;
+    if (!s_active || s_mu == NULL || xSemaphoreTake(s_mu, pdMS_TO_TICKS(wait_ms)) != pdTRUE) {
+        return -1;
     }
     if (s_fb != NULL && x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= s_w && y + h <= s_h) {
         for (int r = 0; r < h; r++) {
@@ -170,7 +170,73 @@ static void push_rect(int x, int y, int w, int h, const uint16_t *px)
         purr_rd_damage_add(&s_dmg, x, y, w, h);
     }
     xSemaphoreGive(s_mu);
+    return 0;
 }
+
+static void push_rect(int x, int y, int w, int h, const uint16_t *px)
+{
+    if (s_active && s_mu != NULL && shadow_put(x, y, w, h, px, 20) != 0) {
+        s_need_full = 1;                                         /* the sender is busy copying: do not hold the UI, send everything next time */
+    }
+}
+
+/* ---------------------------------------------------------------- a game on the second screen */
+
+static int game_blit(void *ctx, int x, int y, int w, int h, const uint16_t *px)
+{
+    (void)ctx;
+    return shadow_put(x, y, w, h, px, 100);                      /* a game's own task may wait a little: a lost piece of its picture is not drawn again */
+}
+
+/* Where a running game draws: on the second screen while one is connected and remote.game is on, else on this panel. */
+static void game_screen(void)
+{
+    xSemaphoreTake(s_mu, portMAX_DELAY);
+    int on = s_active && s_extend && !s_gpu && purr_settings_kv_int("remote.game", 0);      /* pixels, so not for a client that takes descriptions */
+    purr_catrt_game_set_remote(on ? game_blit : NULL, on ? s_w : 0, on ? s_h : 0, on ? purr_rd_extend_redraw : NULL);
+    xSemaphoreGive(s_mu);
+}
+
+/* ---------------------------------------------------------------- a secondary GPU: the records of one walk, gathered on the UI task and sent from the session's */
+
+typedef struct {
+    uint8_t *buf;
+    int used;
+} batch_t;
+
+static int batch_emit(void *ctx, uint8_t type, const uint8_t *p, int len)
+{
+    batch_t *b = ctx;
+    if (b->used + 3 + len > SCENE_BATCH) {
+        return -1;
+    }
+    b->buf[b->used] = type;
+    b->buf[b->used + 1] = (uint8_t)len;
+    b->buf[b->used + 2] = (uint8_t)(len >> 8);
+    memcpy(b->buf + b->used + 3, p, (size_t)len);
+    b->used += 3 + len;
+    return 0;
+}
+
+static int gm_get(char *out, size_t cap)
+{
+    snprintf(out, cap, "%s", purr_settings_kv_int("remote.game", 0) ? "on" : "off");
+    return 0;
+}
+
+static int gm_set(const char *v, char *e, size_t c)
+{
+    int on;
+    if (purr_settings_parse_bool(v, &on) != 0) {
+        snprintf(e, c, "on or off");
+        return -1;
+    }
+    int r = purr_settings_kv_set("remote.game", on ? "1" : "0");
+    game_screen();
+    return r;
+}
+
+static const purr_setting_t s_game_setting = {"remote.game", "while a second screen is connected (Extend), a running game draws there and this device is its controller", "on|off", 1, gm_get, gm_set};
 
 void purr_rd_host_flush(int x, int y, int w, int h, const uint16_t *px)
 {
@@ -609,12 +675,12 @@ static void session_inner(int cs)
         return;
     }
     int mode = h.len > PURR_RD_HELLO_LEN && !(hello.caps & PURR_RD_CAP_SHELLONLY) ? body[PURR_RD_HELLO_LEN] : PURR_RD_MODE_MIRROR;
-    if (mode != PURR_RD_MODE_MIRROR && mode != PURR_RD_MODE_EXTEND) {
+    if (mode != PURR_RD_MODE_MIRROR && mode != PURR_RD_MODE_EXTEND && mode != PURR_RD_MODE_GPU) {
         const uint8_t err[] = {4, 'm', 'o', 'd', 'e'};
         send_msg(cs, PURR_RD_T_ERROR, err, sizeof(err));
         return;
     }
-    if (mode == PURR_RD_MODE_EXTEND && hello.width >= EXT_MIN_W && hello.width <= EXT_MAX_W && hello.height >= EXT_MIN_H && hello.height <= EXT_MAX_H) {
+    if (mode != PURR_RD_MODE_MIRROR && hello.width >= EXT_MIN_W && hello.width <= EXT_MAX_W && hello.height >= EXT_MIN_H && hello.height <= EXT_MAX_H) {
         s_w = hello.width;                                       /* a second screen takes the viewer's size */
         s_h = hello.height;
     }
@@ -646,7 +712,7 @@ static void session_inner(int cs)
     }
     unsigned codecs = (hello.codecs & 7u) | PURR_RD_CODEC_BIT(PURR_RD_CODEC_RAW);
     int max_px = hello.max_px < MAX_PX ? hello.max_px : MAX_PX;
-    ESP_LOGI(TAG, "display '%.15s' %dx%d%s, codecs %u, up to %d pixels a piece", hello.board, hello.width, hello.height, mode == PURR_RD_MODE_EXTEND ? " (second screen)" : "", codecs, max_px);
+    ESP_LOGI(TAG, "display '%.15s' %dx%d%s, codecs %u, up to %d pixels a piece", hello.board, hello.width, hello.height, mode == PURR_RD_MODE_EXTEND ? " (second screen)" : mode == PURR_RD_MODE_GPU ? " (secondary GPU)" : "", codecs, max_px);
 
     purr_rd_welcome_t wel = {PURR_RD_MAJOR, PURR_RD_MINOR, PURR_RD_FMT_RGB565, (uint8_t)codecs, (uint16_t)s_w, (uint16_t)s_h, (uint16_t)max_px, WINDOW, (uint8_t)mode, esp_random()};
     uint8_t wb[PURR_RD_WELCOME_LEN];
@@ -659,6 +725,9 @@ static void session_inner(int cs)
     uint8_t *out = heap_caps_malloc(PURR_RD_HDR_LEN + PURR_RD_RECT_HEAD + MAX_PX * 2 + 16, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     uint16_t *table = heap_caps_malloc(PURR_RD_LZ4_TABLE * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     uint16_t *fb = heap_caps_malloc((size_t)s_w * s_h * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    purr_scene_host_t *scene = NULL;                             /* a secondary GPU: what the client has, and the next records for it */
+    batch_t batch = {NULL, 0};
+    int64_t walked = 0;
     if (raw == NULL || out == NULL || table == NULL || fb == NULL) {
         ESP_LOGW(TAG, "no memory for a session");
         goto done;
@@ -668,7 +737,8 @@ static void session_inner(int cs)
     memset(fb, 0xFF, (size_t)s_w * s_h * 2);
     s_fb = fb;
     s_need_full = 0;
-    s_extend = mode == PURR_RD_MODE_EXTEND;                      /* before s_active: the device's own screen must never be copied into a second screen's picture */
+    s_gpu = mode == PURR_RD_MODE_GPU;
+    s_extend = mode != PURR_RD_MODE_MIRROR;                      /* before s_active: the device's own screen must never be copied into a second screen's picture */
     s_active = 1;
     xSemaphoreGive(s_mu);
     if (strcmp(s_viewer, s_told) != 0 || (uint32_t)(esp_timer_get_time() / 1000) - s_left_ms > 60000u) {     /* a connection that drops and returns is not told twice */
@@ -676,9 +746,18 @@ static void session_inner(int cs)
         snprintf(s_told, sizeof(s_told), "%s", s_viewer);
     }
     if (s_extend) {
-        if (purr_rd_extend_start(s_w, s_h, push_rect) != 0) {
+        if (purr_rd_extend_start(s_w, s_h, s_gpu ? NULL : push_rect) != 0) {
             ESP_LOGW(TAG, "no memory for a second screen");
             goto done;
+        }
+        game_screen();
+        if (s_gpu) {
+            scene = heap_caps_calloc(1, sizeof(*scene), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            batch.buf = heap_caps_malloc(SCENE_BATCH, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            uint8_t size[4] = {(uint8_t)s_w, (uint8_t)(s_w >> 8), (uint8_t)s_h, (uint8_t)(s_h >> 8)};
+            if (scene == NULL || batch.buf == NULL || send_msg(cs, PURR_RD_T_SCENE, size, sizeof(size)) != 0) {
+                goto done;
+            }
         }
     } else {
         purr_ui_service_run(make_indev, NULL, NULL);
@@ -711,7 +790,7 @@ static void session_inner(int cs)
                 if (purr_rd_input_get(body, (int)h.len, &in) >= 0) {
                     int x = in.x < s_w ? in.x : s_w - 1, y = in.y < s_h ? in.y : s_h - 1;
                     if (s_extend) {                                  /* the second screen: its own finger, and nothing to type into */
-                        if (in.kind <= PURR_RD_IN_TOUCH_UP) {
+                        if (in.kind <= PURR_RD_IN_TOUCH_UP && !purr_catrt_game_on_remote()) {     /* under a game, the screen's own buttons are not there to press */
                             purr_rd_extend_touch(in.kind != PURR_RD_IN_TOUCH_UP, x, y);
                         }
                     } else if (in.kind == PURR_RD_IN_TOUCH_DOWN) {
@@ -751,6 +830,32 @@ static void session_inner(int cs)
             continue;
         }
         if ((esp_timer_get_time() - last_frame) / 1000 < FRAME_MS) {
+            continue;
+        }
+        if (s_gpu) {                                             /* what changed on the second screen, then draw */
+            if ((esp_timer_get_time() - walked) / 1000 < SCENE_WALK_MS) {
+                continue;
+            }
+            walked = esp_timer_get_time();
+            batch.used = 0;
+            if (purr_rd_extend_describe(scene, batch_emit, &batch) != 0 || batch.used == 0) {
+                continue;
+            }
+            int bad = 0;
+            for (int at = 0; at < batch.used && !bad;) {
+                int len = batch.buf[at + 1] | (batch.buf[at + 2] << 8);
+                bad = send_msg(cs, batch.buf[at], batch.buf + at + 3, len) != 0;
+                st_bytes += (uint32_t)(PURR_RD_HDR_LEN + len);
+                at += 3 + len;
+            }
+            uint8_t cf[4] = {(uint8_t)frame, (uint8_t)(frame >> 8), (uint8_t)(frame >> 16), (uint8_t)(frame >> 24)};
+            frame++;
+            if (bad || send_msg(cs, PURR_RD_T_COMMIT, cf, 4) != 0) {
+                break;
+            }
+            inflight++;
+            st_frames++;
+            last_frame = esp_timer_get_time();
             continue;
         }
         purr_rd_rect_t rects[PURR_RD_DAMAGE_MAX];
@@ -834,9 +939,13 @@ done:
     }
     s_active = 0;
     s_touch.down = 0;
+    heap_caps_free(scene);
+    heap_caps_free(batch.buf);
     if (s_extend) {
+        game_screen();                                           /* a game that was there comes back to the panel */
         purr_rd_extend_stop();
         s_extend = 0;
+        s_gpu = 0;
     }
     xQueueReset(s_keys);
     xSemaphoreTake(s_mu, portMAX_DELAY);
@@ -954,6 +1063,7 @@ void purr_rd_host_start(void)
     s_keys = xQueueCreate(32, sizeof(uint16_t));
     purr_settings_register(&s_setting);
     purr_settings_register(&s_shell_setting);
+    purr_settings_register(&s_game_setting);
     if (xTaskCreateWithCaps(host_task, "rd-host", 8192, NULL, 3, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
         ESP_LOGW(TAG, "the service task did not start");
     }

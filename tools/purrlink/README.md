@@ -34,6 +34,7 @@ python3 tools/purrlink/purrlink.py screen "PURR ab12"  # prints a link to open i
 | `wait [--seconds N]` | Wait for a device to ask to pair (you start it on the device) |
 | `screen NAME\|IP` | The device's screen in your browser, with touch and keys |
 | `screen ... --extend [--size 480x320]` | A second screen (clock and notifications) instead of a mirror |
+| `screen ... --gpu` | The same second screen, sent as a description and drawn here: far less data than pixels |
 | `screen ... --shot a.png [--tap X,Y]` | Save one picture and exit; `--tap` presses there first (repeatable) |
 | `shell NAME\|IP [--user NAME]` | The device's command line (asks for the account password) |
 | `setup NAME` | Set up a new node that asks for it: name, account, Wi-Fi |

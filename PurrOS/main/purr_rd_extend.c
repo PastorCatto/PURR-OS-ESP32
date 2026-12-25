@@ -284,6 +284,136 @@ static void *invalidate(void *arg)
     return NULL;
 }
 
+/* ---------------------------------------------------------------- the second screen as a description (the secondary GPU) */
+
+static uint8_t font_code(const lv_font_t *f)
+{
+    if (f == &lv_font_montserrat_12) {
+        return 12;
+    }
+    if (f == &lv_font_montserrat_14) {
+        return 14;
+    }
+#if LV_FONT_MONTSERRAT_28
+    if (f == &lv_font_montserrat_28) {
+        return 28;
+    }
+#endif
+#if LV_FONT_MONTSERRAT_40
+    if (f == &lv_font_montserrat_40) {
+        return 40;
+    }
+#endif
+    int size = f != NULL ? f->line_height * 7 / 8 : 14;
+    return (uint8_t)(size < 8 ? 8 : size > 127 ? 127 : size);
+}
+
+typedef struct {
+    purr_scene_host_t *h;
+    purr_scene_emit_fn emit;
+    void *ctx;
+} walk_t;
+
+static void set_text(purr_scene_node_t *n, const char *t)
+{
+    size_t len = t != NULL ? strlen(t) : 0;
+    n->text = t;
+    n->text_len = (uint16_t)(len > PURR_SCENE_MAX_TEXT ? PURR_SCENE_MAX_TEXT : len);
+}
+
+static void walk_obj(walk_t *w, lv_obj_t *obj, uint16_t parent, uint32_t place, int depth)
+{
+    if (depth > 12 || lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) || lv_obj_get_style_opa(obj, LV_PART_MAIN) == LV_OPA_TRANSP) {
+        return;
+    }
+    purr_scene_node_t n;
+    memset(&n, 0, sizeof(n));
+    n.id = purr_scene_id(w->h, (uintptr_t)obj);
+    if (n.id == 0) {
+        return;                                          /* more than the protocol carries */
+    }
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    n.parent = parent;
+    n.place = (uint16_t)place;
+    n.kind = PURR_SCENE_BOX;
+    n.x = (int16_t)a.x1;
+    n.y = (int16_t)a.y1;
+    n.w = (int16_t)lv_area_get_width(&a);
+    n.h = (int16_t)lv_area_get_height(&a);
+    n.bg = lv_color_to_u16(lv_obj_get_style_bg_color(obj, LV_PART_MAIN));
+    n.bg_opa = lv_obj_get_style_bg_opa(obj, LV_PART_MAIN);
+    int32_t radius = lv_obj_get_style_radius(obj, LV_PART_MAIN);
+    n.radius = (uint8_t)(radius < 0 ? 0 : radius > 255 ? 255 : radius);
+    int32_t border = lv_obj_get_style_border_width(obj, LV_PART_MAIN);
+    if (border > 0 && lv_obj_get_style_border_opa(obj, LV_PART_MAIN) != LV_OPA_TRANSP) {
+        n.border_w = (uint8_t)(border > 255 ? 255 : border);
+        n.border = lv_color_to_u16(lv_obj_get_style_border_color(obj, LV_PART_MAIN));
+    }
+    n.fg = lv_color_to_u16(lv_obj_get_style_text_color(obj, LV_PART_MAIN));
+    n.font = font_code(lv_obj_get_style_text_font(obj, LV_PART_MAIN));
+    if (lv_obj_check_type(obj, &lv_label_class)) {
+        n.kind = PURR_SCENE_LABEL;
+        set_text(&n, lv_label_get_text(obj));
+    } else if (lv_obj_check_type(obj, &lv_image_class)) {
+        n.kind = PURR_SCENE_IMAGE;                       /* pictures are not sent yet: the client shows the box */
+    } else if (lv_obj_check_type(obj, &lv_button_class)) {
+        n.flags |= PURR_SCENE_CLICKABLE;
+#if LV_USE_CHECKBOX
+    } else if (lv_obj_check_type(obj, &lv_checkbox_class)) {
+        n.kind = PURR_SCENE_CHECKBOX;
+        n.flags |= PURR_SCENE_CLICKABLE;
+        set_text(&n, lv_checkbox_get_text(obj));
+#endif
+#if LV_USE_SWITCH
+    } else if (lv_obj_check_type(obj, &lv_switch_class)) {
+        n.kind = PURR_SCENE_SWITCH;
+        n.flags |= PURR_SCENE_CLICKABLE;
+#endif
+#if LV_USE_SLIDER
+    } else if (lv_obj_check_type(obj, &lv_slider_class)) {
+        n.kind = PURR_SCENE_SLIDER;
+        n.flags |= PURR_SCENE_CLICKABLE;
+        int32_t lo = lv_slider_get_min_value(obj), hi = lv_slider_get_max_value(obj);
+        n.value = hi > lo ? (uint16_t)((lv_slider_get_value(obj) - lo) * 1000 / (hi - lo)) : 0;
+#endif
+#if LV_USE_BAR
+    } else if (lv_obj_check_type(obj, &lv_bar_class)) {
+        n.kind = PURR_SCENE_BAR;
+        int32_t lo = lv_bar_get_min_value(obj), hi = lv_bar_get_max_value(obj);
+        n.value = hi > lo ? (uint16_t)((lv_bar_get_value(obj) - lo) * 1000 / (hi - lo)) : 0;
+#endif
+    }
+    if (lv_obj_has_state(obj, LV_STATE_CHECKED)) {
+        n.flags |= PURR_SCENE_CHECKED;
+    }
+    (void)purr_scene_update(w->h, &n, w->emit, w->ctx);  /* before the children: a client has a node's parent first */
+    uint32_t count = lv_obj_get_child_count(obj);
+    for (uint32_t i = 0; i < count; i++) {
+        walk_obj(w, lv_obj_get_child(obj, (int32_t)i), n.id, i, depth + 1);
+    }
+}
+
+static void *describe_cb(void *arg)
+{
+    walk_t *w = arg;
+    if (s_x.disp == NULL) {
+        return NULL;
+    }
+    lv_obj_t *scr = lv_display_get_screen_active(s_x.disp);
+    lv_obj_update_layout(scr);
+    purr_scene_begin(w->h);
+    walk_obj(w, scr, 0, 0, 0);
+    (void)purr_scene_end(w->h, w->emit, w->ctx);
+    return NULL;
+}
+
+int purr_rd_extend_describe(purr_scene_host_t *h, purr_scene_emit_fn emit, void *ctx)
+{
+    walk_t w = {h, emit, ctx};
+    return s_x.disp != NULL && purr_ui_service_run(describe_cb, &w, NULL) == ESP_OK ? 0 : -1;      /* runs before it returns: `w` may live here */
+}
+
 void purr_rd_extend_redraw(void)
 {
     purr_ui_service_run(invalidate, NULL, NULL);

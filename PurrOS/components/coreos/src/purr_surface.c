@@ -1,6 +1,8 @@
 /* purr_surface.c - see purr_surface.h. */
 #include "purr_surface.h"
 
+#include <string.h>
+
 void purr_surface_view(purr_surface_view_t *v, int sw, int sh, int pw, int ph)
 {
     v->pw = pw;
@@ -70,6 +72,30 @@ int purr_surface_present(const purr_surface_t *s, const purr_surface_view_t *v, 
         }
         blocks++;
         dy += n;
+    }
+    return blocks;
+}
+
+int purr_surface_blank(int dw, int dh, uint16_t *scratch, size_t scratch_px, purr_surface_blit_fn blit, void *ctx)
+{
+    if (scratch == NULL || blit == NULL || dw <= 0 || dh <= 0) {
+        return PURR_SURFACE_BAD;
+    }
+    size_t rows = scratch_px / (size_t)dw;
+    if (rows == 0) {
+        return PURR_SURFACE_SCRATCH;
+    }
+    if (rows > (size_t)dh) {
+        rows = (size_t)dh;
+    }
+    memset(scratch, 0, rows * (size_t)dw * sizeof(*scratch));
+    int blocks = 0;
+    for (int y = 0; y < dh; y += (int)rows) {
+        int n = (int)rows < dh - y ? (int)rows : dh - y;
+        if (blit(ctx, 0, y, dw, n, scratch) != 0) {
+            return PURR_SURFACE_SINK;
+        }
+        blocks++;
     }
     return blocks;
 }

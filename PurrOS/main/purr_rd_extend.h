@@ -5,6 +5,8 @@
 
 #include <stdint.h>
 
+#include "purr_rdscene.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -17,6 +19,10 @@ int purr_rd_extend_start(int width, int height, purr_rd_push_fn push);
 void purr_rd_extend_stop(void);
 /* Draws the whole second screen again (from another task). */
 void purr_rd_extend_redraw(void);
+
+/* The secondary GPU (RemoteDisplay/SPEC.md 7c): walks the second screen on the UI task and hands `emit` what changed since the last walk (NODE and DROP records). 0 on
+ * success. */
+int purr_rd_extend_describe(purr_scene_host_t *h, purr_scene_emit_fn emit, void *ctx);
 
 /* The viewer's finger. Safe from any task. */
 void purr_rd_extend_touch(int down, int x, int y);

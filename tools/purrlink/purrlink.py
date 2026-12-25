@@ -63,6 +63,10 @@ T_HELLO, T_WELCOME, T_RECT, T_PRESENT, T_FILL, T_INPUT, T_ACK, T_SHELL = 0x01, 0
 T_PING, T_PONG, T_BYE, T_ERROR = 0x30, 0x31, 0x3F, 0x7F
 CAP_FILL, CAP_TOUCH, CAP_KEYS, CAP_SHELLONLY = 1, 8, 16, 32
 IN_DOWN, IN_MOVE, IN_UP, IN_KEY = 0, 1, 2, 3
+T_SCENE, T_NODE, T_DROP, T_COMMIT = 0x60, 0x61, 0x62, 0x65          # the secondary GPU (RemoteDisplay/SPEC.md 7c)
+MODE_EXTEND, MODE_GPU = 1, 2
+SCENE_NODE = struct.Struct("<HHHBBhhhhHBBHHBBIHH")               # purr_rdscene.h's node record, its 34 fixed bytes
+SCENE_MAX_NODES = SCENE_MAX_TEXT = 512
 
 
 class Fail(Exception):
@@ -339,6 +343,36 @@ def device_error(body):
     return Fail("the device refused: " + ERRORS.get(body[0] if body else 0, "error %r" % body))
 
 
+def scene_node(body):
+    """One NODE record, checked as the device's own decoder checks it (purr_rdscene.c)."""
+    if len(body) < SCENE_NODE.size:
+        raise ConnectionError("a short node record")
+    (ident, parent, place, kind, flags, x, y, w, h, bg, opa, radius, fg, border, border_w, font, _image, value, length) = SCENE_NODE.unpack_from(body)
+    if (not 1 <= ident <= SCENE_MAX_NODES or parent > SCENE_MAX_NODES or parent == ident or kind > 7 or flags & ~0x0F or value > 1000
+            or length > SCENE_MAX_TEXT or len(body) != SCENE_NODE.size + length):
+        raise ConnectionError("a bad node record")
+    try:
+        text = body[SCENE_NODE.size:].decode("utf-8")
+    except UnicodeDecodeError:
+        raise ConnectionError("a node whose text is not UTF-8") from None
+    if "\0" in text:
+        raise ConnectionError("a node whose text has a zero in it")
+    return [ident, parent, place, kind, flags, x, y, w, h, bg, opa, radius, fg, border, border_w, font, value, text]
+
+
+def drop_node(nodes, ident):
+    """Removes a node and everything inside it. A loop of parents cannot keep this going: each node is taken once."""
+    gone, more = {ident}, True
+    while more:
+        more = False
+        for i, n in nodes.items():
+            if i not in gone and n[1] in gone:
+                gone.add(i)
+                more = True
+    for i in gone:
+        nodes.pop(i, None)
+
+
 class Screen:
     """The device's screen, kept up to date by a thread; touches and keys go back."""
 
@@ -346,6 +380,7 @@ class Screen:
         self.link, self.host, self.port, self.peer = link, host, port, peer
         self.width, self.height, self.mode = width, height, mode
         self.fb = bytearray(width * height * 2)
+        self.nodes = {}                             # the secondary GPU's tree, by id; changed under `changed`
         self.version = 0
         self.status = "connecting"
         self.changed = threading.Condition()
@@ -371,7 +406,7 @@ class Screen:
         if (w["width"], w["height"]) != (self.width, self.height):
             raise Fail("the device's screen is %dx%d (use --size)" % (w["width"], w["height"]))
         if self.mode and w["mode"] != self.mode:
-            raise Fail("this device's software has no second-screen mode yet (it would mirror instead)")
+            raise Fail("this device's software has no %s mode yet (it would mirror instead)" % ("secondary GPU" if self.mode == MODE_GPU else "second-screen"))
         self._note("connected")
 
     def _note(self, status):
@@ -403,7 +438,21 @@ class Screen:
         elif typ == T_FILL:
             x, y, w, h, colour = struct.unpack("<HHHHH", body[:10])
             self._blit(x, y, w, h, struct.pack("<H", colour) * (w * h))
-        elif typ == T_PRESENT:
+        elif typ == T_SCENE and self.mode == MODE_GPU:
+            if len(body) != 4 or struct.unpack("<HH", body) != (self.width, self.height):
+                raise ConnectionError("a scene of another size")
+            with self.changed:
+                self.nodes.clear()
+        elif typ == T_NODE and self.mode == MODE_GPU:
+            node = scene_node(body)
+            with self.changed:
+                self.nodes[node[0]] = node
+        elif typ == T_DROP and self.mode == MODE_GPU:
+            if len(body) != 2:
+                raise ConnectionError("a bad drop")
+            with self.changed:
+                drop_node(self.nodes, struct.unpack("<H", body)[0])
+        elif typ in (T_PRESENT, T_COMMIT):
             self.stream.send(T_ACK, body[:4])
             self.frames += 1
             with self.changed:
@@ -461,6 +510,12 @@ class Screen:
     def stop(self):
         self._stop.set()
 
+    def picture(self):
+        """What a viewer draws: the pixels, or the tree. Called under `changed`."""
+        if self.mode == MODE_GPU:
+            return "application/json", json.dumps({"nodes": list(self.nodes.values())}).encode()
+        return "application/octet-stream", bytes(self.fb)
+
     def png(self):
         return png(bytes(self.fb), self.width, self.height)
 
@@ -492,6 +547,39 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>PURR OS screen</title>
 <div>Click or drag to touch. Click the screen, then type: keys go to the device.</div>
 <script>
 const W=__W__,H=__H__,T="__TOKEN__",c=document.getElementById("c"),s=document.getElementById("s"),g=c.getContext("2d"),img=g.createImageData(W,H);
+const rgb=v=>{const R=v>>11,G=v>>5&63,B=v&31;return "rgb("+(R<<3|R>>2)+","+(G<<2|G>>4)+","+(B<<3|B>>2)+")"};
+function lines(text,width){const out=[];for(const part of text.split("\\n")){let line="";for(const word of part.split(" ")){const next=line?line+" "+word:word;if(line&&g.measureText(next).width>width){out.push(line);line=word}else line=next}out.push(line)}return out}
+function box(x,y,w,h,r){g.beginPath();g.roundRect(x,y,Math.max(0,w),Math.max(0,h),Math.max(0,Math.min(r,w/2,h/2)))}
+function scene(nodes){
+  if(c.width!==W*3){c.width=W*3;c.height=H*3;c.style.imageRendering="auto"}
+  g.setTransform(3,0,0,3,0,0);g.fillStyle="#000";g.fillRect(0,0,W,H);
+  const kids=new Map();
+  for(const n of nodes){if(!kids.has(n[1]))kids.set(n[1],[]);kids.get(n[1]).push(n)}
+  for(const l of kids.values())l.sort((a,b)=>a[2]-b[2]);
+  const draw=(n,depth)=>{
+    const[id,parent,place,kind,flags,x,y,w,h,bg,opa,radius,fg,edge,edgew,font,value,text]=n;
+    if(depth>16||flags&1)return;
+    g.save();
+    if(opa){box(x,y,w,h,radius);g.globalAlpha=opa/255;g.fillStyle=rgb(bg);g.fill();g.globalAlpha=1}
+    if(edgew){box(x,y,w,h,radius);g.strokeStyle=rgb(edge);g.lineWidth=edgew;g.stroke()}
+    g.beginPath();g.rect(x,y,w,h);g.clip();
+    const size=font&127;
+    g.font=(font&128?"bold ":"")+size+"px system-ui,sans-serif";g.textBaseline="top";g.fillStyle=rgb(fg);
+    if(kind===1&&h<size*1.9&&text.indexOf("\\n")<0){
+      // one line: the browser's font is not the device's, so a box that was sized to its text is filled, and a longer text is squeezed into it
+      const m=g.measureText(text).width;
+      if(m>w*.75&&m<w*1.34){g.save();g.translate(x,y);g.scale(w/m,1);g.fillText(text,0,0);g.restore()}else g.fillText(text,x,y,Math.max(1,w));
+    }
+    else if(kind===1)lines(text,w+1).forEach((l,i)=>g.fillText(l,x,y+i*size*1.2));
+    else if(kind===5){g.strokeStyle=rgb(fg);g.lineWidth=1;g.strokeRect(x+1,y+(h-12)/2,12,12);if(flags&4)g.fillRect(x+4,y+(h-12)/2+3,6,6);g.fillText(text,x+18,y+(h-size)/2)}
+    else if(kind===4){box(x,y,w,h,h/2);g.fillStyle=flags&4?"#33b5e5":"#555c66";g.fill();g.beginPath();g.arc(flags&4?x+w-h/2:x+h/2,y+h/2,h/2-2,0,7);g.fillStyle="#fff";g.fill()}
+    else if(kind===3||kind===6){box(x,y,w*value/1000,h,radius);g.fillStyle="#33b5e5";g.fill()}
+    else if(kind===2||kind===7){g.strokeStyle="#7f8a99";g.lineWidth=1;g.strokeRect(x+.5,y+.5,w-1,h-1);g.beginPath();g.moveTo(x,y);g.lineTo(x+w,y+h);g.stroke()}
+    for(const k of kids.get(id)||[])draw(k,depth+1);
+    g.restore();
+  };
+  for(const n of kids.get(0)||[])draw(n,0);
+}
 let v=-1,down=false,last=0;
 async function frames(){
   for(;;){
@@ -499,7 +587,8 @@ async function frames(){
       const r=await fetch("/frame?t="+T+"&v="+v,{cache:"no-store"});
       if(r.status===403){s.textContent="this page is from an earlier run: open the new address";return}
       v=+r.headers.get("X-Version");s.textContent=r.headers.get("X-Status");
-      if(r.status===200){
+      if(r.status===200&&(r.headers.get("Content-Type")||"").startsWith("application/json"))scene((await r.json()).nodes);
+      else if(r.status===200){
         const b=new Uint16Array(await r.arrayBuffer()),d=img.data;
         for(let i=0;i<b.length;i++){const p=b[i],R=p>>11,G=p>>5&63,B=p&31;d[i*4]=R<<3|R>>2;d[i*4+1]=G<<2|G>>4;d[i*4+2]=B<<3|B>>2;d[i*4+3]=255}
         g.putImageData(img,0,0)
@@ -562,9 +651,10 @@ def web_server(screen, port, token):
                 with screen.changed:
                     if screen.version == seen:
                         screen.changed.wait(1.0)
-                    version, status, data = screen.version, screen.status, bytes(screen.fb)
+                    version, status = screen.version, screen.status
+                    ctype, data = screen.picture()
                 head = [("X-Version", str(version)), ("X-Status", status.encode("ascii", "replace").decode()[:200])]
-                return self.reply(200 if version != seen else 204, data if version != seen else b"", "application/octet-stream", head)
+                return self.reply(200 if version != seen else 204, data if version != seen else b"", ctype, head)
             return self.reply(404)
 
         def do_POST(self):
@@ -752,7 +842,9 @@ def cmd_screen(link, a):
     if peer is None and not a.plain:
         raise Fail("this computer is not paired with %s, and a device shows its screen only to paired ones: purrlink pair %s" % (a.who, a.who))
     w, h = parse_size(a.size)
-    screen = Screen(link, host, port, peer, w, h, mode=1 if a.extend else 0)
+    if a.gpu and a.extend:
+        raise Fail("--extend or --gpu, not both")
+    screen = Screen(link, host, port, peer, w, h, mode=MODE_GPU if a.gpu else MODE_EXTEND if a.extend else 0)
     screen.open()
     print("Connected to %s:%d%s." % (host, port, " (encrypted)" if peer else " (not encrypted: this computer is not paired with it)"))
     if a.shot:
@@ -766,7 +858,7 @@ def cmd_screen(link, a):
             screen.tap(x, y)
             settle(a.seconds)
         with open(a.shot, "wb") as f:
-            f.write(screen.png())
+            f.write(screen.picture()[1] if a.gpu else screen.png())      # a secondary GPU's picture is its tree, saved as JSON
         print("Saved %s after %d frames." % (a.shot, screen.frames))
         screen.stream.send(T_BYE, b"\0")
         screen.stream.close()
@@ -1373,7 +1465,8 @@ def main(argv=None):
     s = sub.add_parser("pair"); s.add_argument("who"); s.add_argument("--seconds", type=float, default=8); s.add_argument("--yes", action="store_true", default=None, help="accept without asking (tests)"); s.set_defaults(fn=cmd_pair)
     s = sub.add_parser("wait"); s.add_argument("--seconds", type=float, default=120); s.add_argument("--yes", action="store_true", default=None, help="accept without asking (tests)"); s.set_defaults(fn=cmd_wait)
     s = sub.add_parser("screen"); s.add_argument("who"); s.add_argument("--port", type=int, default=8787); s.add_argument("--size", default="320x240")
-    s.add_argument("--extend", action="store_true", help="a second screen instead of a mirror"); s.add_argument("--plain", action="store_true", help="do not use pairing (only an emulator with nothing paired accepts this)")
+    s.add_argument("--extend", action="store_true", help="a second screen instead of a mirror");
+    s.add_argument("--gpu", action="store_true", help="a second screen drawn here from its description, not from pixels"); s.add_argument("--plain", action="store_true", help="do not use pairing (only an emulator with nothing paired accepts this)")
     s.add_argument("--shot", metavar="FILE.png"); s.add_argument("--tap", action="append", metavar="X,Y"); s.add_argument("--seconds", type=float, default=3); s.set_defaults(fn=cmd_screen)
     s = sub.add_parser("shell"); s.add_argument("who"); s.add_argument("--user"); s.set_defaults(fn=cmd_shell)
     s = sub.add_parser("setup"); s.add_argument("who"); s.set_defaults(fn=cmd_setup)

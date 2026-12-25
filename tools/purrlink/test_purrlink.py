@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """test_purrlink.py - two copies of the program on this computer: they pair (six digits), reconnect, and hand a Wi-Fi network over the encrypted session.
 Nothing is sent to the network: both only announce themselves to each other on 127.0.0.1. Run: python3 tools/purrlink/test_purrlink.py"""
+import ctypes
+import json
+import struct
+import subprocess
 import os
 import shutil
 import sys
@@ -29,6 +33,86 @@ def wait_for(cond, seconds=8.0):
             return got
         time.sleep(0.05)
     return cond()
+
+
+class SceneNodeT(ctypes.Structure):
+    _fields_ = [("id", ctypes.c_uint16), ("parent", ctypes.c_uint16), ("place", ctypes.c_uint16), ("kind", ctypes.c_uint8), ("flags", ctypes.c_uint8),
+                ("x", ctypes.c_int16), ("y", ctypes.c_int16), ("w", ctypes.c_int16), ("h", ctypes.c_int16), ("bg", ctypes.c_uint16), ("bg_opa", ctypes.c_uint8),
+                ("radius", ctypes.c_uint8), ("fg", ctypes.c_uint16), ("border", ctypes.c_uint16), ("border_w", ctypes.c_uint8), ("font", ctypes.c_uint8),
+                ("image", ctypes.c_uint32), ("value", ctypes.c_uint16), ("text_len", ctypes.c_uint16), ("text", ctypes.c_char_p)]
+
+
+def scene_tests(d):
+    """The secondary GPU's tree: records written by the device's own code (purr_rdscene.c), read by purrlink."""
+    so = os.path.join(d, "rdscene.so")
+    source = os.path.join(purrlink.ROOT, "Modules", "vdisplay", "purr_rdscene.c")
+    subprocess.run([os.environ.get("CC", "gcc"), "-shared", "-fPIC", "-Wall", "-Werror", source, "-o", so], check=True)
+    c = ctypes.CDLL(so)
+
+    def record(ident, parent, text, **more):
+        n = SceneNodeT(id=ident, parent=parent, kind=1, x=-3, y=7, w=100, h=16, bg=0x1234, bg_opa=255, fg=0xFFFF, font=14, value=250, **more)
+        raw = text.encode()
+        n.text, n.text_len = raw, len(raw)
+        out = ctypes.create_string_buffer(546)
+        got = c.purr_scene_node_put(ctypes.byref(n), out, 546)
+        assert got > 0
+        return out.raw[:got]
+
+    class Sent:
+        def __init__(self):
+            self.messages = []
+
+        def send(self, typ, body):
+            self.messages.append((typ, body))
+
+    screen = purrlink.Screen(None, "host", 1, width=480, height=272, mode=purrlink.MODE_GPU)
+    screen.stream = Sent()
+    screen.handle(purrlink.T_SCENE, struct.pack("<HH", 480, 272))
+    screen.handle(purrlink.T_NODE, record(1, 0, ""))
+    screen.handle(purrlink.T_NODE, record(2, 1, "Wi-Fi \u00e9t\u00e9", radius=6, border_w=1))
+    screen.handle(purrlink.T_NODE, record(3, 2, "inside"))
+    screen.handle(purrlink.T_COMMIT, struct.pack("<I", 5))
+    check(screen.stream.messages == [(purrlink.T_ACK, struct.pack("<I", 5))] and screen.frames == 1, "a commit is acknowledged")
+    two = screen.nodes[2]
+    check(two[:9] == [2, 1, 0, 1, 0, -3, 7, 100, 16] and two[9:] == [0x1234, 255, 6, 0xFFFF, 0, 1, 14, 250, "Wi-Fi \u00e9t\u00e9"], "a record from the device reads back")
+    ctype, data = screen.picture()
+    check(ctype == "application/json" and len(json.loads(data)["nodes"]) == 3, "the page is given the tree")
+    screen.handle(purrlink.T_DROP, struct.pack("<H", 2))
+    check(sorted(screen.nodes) == [1], "a drop takes what is inside with it")
+    screen.handle(purrlink.T_NODE, record(4, 5, "x"))
+    screen.handle(purrlink.T_NODE, record(5, 4, "y"))
+    screen.handle(purrlink.T_DROP, struct.pack("<H", 4))
+    check(sorted(screen.nodes) == [1], "a loop of parents is dropped and ends")
+
+    good = record(1, 0, "ok")
+    bad = [good[:-1], good + b"x", good[:33], b"\0\0" + good[2:], struct.pack("<H", 513) + good[2:], good[:2] + struct.pack("<H", 1) + good[4:],
+           good[:6] + b"\x08" + good[7:], good[:7] + b"\x10" + good[8:], good[:34] + b"\xff\xfe", good[:34] + b"a\0"]
+    refused = 0
+    for body in bad:
+        try:
+            screen.handle(purrlink.T_NODE, body)
+        except ConnectionError:
+            refused += 1
+    check(refused == len(bad), "records that are not records end the session (%d of %d)" % (refused, len(bad)))
+    try:
+        screen.handle(purrlink.T_SCENE, struct.pack("<HH", 320, 240))
+        check(False, "a scene of another size")
+    except ConnectionError:
+        check(True, "a scene of another size")
+    screen.handle(purrlink.T_SCENE, struct.pack("<HH", 480, 272))
+    check(screen.nodes == {}, "a new scene starts over")
+
+    browser = shutil.which("google-chrome") or shutil.which("chromium")
+    if browser:                                  # the page draws a tree: run it as the browser would, with the server stood in for
+        page = purrlink.PAGE.replace("__W3__", "960").replace("__W__", "320").replace("__H__", "240").replace("__TOKEN__", "t")
+        tree = json.dumps({"nodes": [[1, 0, 0, 0, 0, 0, 0, 320, 240, 0, 255, 0, 0xFFFF, 0, 0, 14, 0, ""], [2, 1, 0, 1, 0, 8, 8, 200, 40, 0, 0, 0, 0xFFFF, 0, 0, 14, 0, "two\nlines"]]})
+        fake = ('<script>let served=false;window.fetch=()=>{if(served)return new Promise(()=>{});served=true;return Promise.resolve({status:200,headers:{get:n=>'
+                'n==="X-Version"?"1":n==="X-Status"?"drawn":n==="Content-Type"?"application/json":null},json:()=>Promise.resolve(%s)})};</script>' % tree)
+        with open(os.path.join(d, "page.html"), "w") as f:
+            f.write(page.replace("<canvas", fake + "<canvas", 1))
+        r = subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + os.path.join(d, "chrome"), "--enable-logging=stderr",
+                            "--virtual-time-budget=2000", "--dump-dom", "file://" + os.path.join(d, "page.html")], capture_output=True, text=True, timeout=90)
+        check('<div id="s">drawn</div>' in r.stdout and "Uncaught" not in r.stderr, "the page draws a tree without a script error")
 
 
 def main():
@@ -215,6 +299,7 @@ def main():
 
         check(a.call("pxs_forget", bid) == 1 and not a.paired(), "forget")
         check(os.stat(os.path.join(d, "a", "identity")).st_mode & 0o77 == 0, "the key file is private")
+        scene_tests(d)
     finally:
         for link in (a, b):
             if link is not None:
