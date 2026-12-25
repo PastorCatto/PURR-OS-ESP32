@@ -1,0 +1,71 @@
+# PURR Studio: the host helper and its protocol (version 1)
+
+The plan and the reasons are in plan5.md ("PURR Studio on an emulated device"). The host side is built (tools/studio/); the Studio app and the OS's helper service are not.
+
+## Who connects to whom
+
+The Studio device dials the computer it runs on: under QEMU's user network that is `10.0.2.2`, which arrives at the computer's `127.0.0.1`. The helper listens there only,
+port **47810**: UDP for pairing (the PURR link), TCP for the session. Nothing needs forwarding into the virtual machine.
+
+    purrstrap studio pair       once: shows six digits, to compare with the Studio's
+    purrstrap studio serve      answers the paired Studio until stopped
+    purrstrap studio devices | forget --name NAME
+
+`serve` takes `--dir` (the dev server folder publishing goes to, default rel/devrepo) and `--keys` (default signing_keys/new, else signing_keys).
+
+**For the OS side:** the emulator's network does not carry broadcasts both ways, so the Studio's link must send its beacons to `10.0.2.2:47810` itself (as `pxs_add_address`
+does on a computer). That is part of building the OS's helper.
+
+## The session
+
+A secure stream as the remote display's (RemoteDisplay/SPEC.md): `PRS1`, the link's HELLO1 (152 bytes), the reply (144 bytes), then records of `u16 length` + sealed bytes.
+A sealed message is `u8 type, u8 flags, u16 seq, u32 length, payload`; the payload is one JSON object. Flag 1 (MORE) means the object goes on in the next record (3000
+bytes of it per record). At most 16 KB from the Studio and 256 KB from the helper.
+
+| type | from | object |
+| --- | --- | --- |
+| 1 HELLO | Studio | `{"proto": 1}`, the first message |
+| 2 WELCOME | helper | `{"proto": 1, "host": "linux"}` |
+| 3 REQUEST | Studio | `{"id": n, "action": "...", "args": {...}}` |
+| 4 REPLY | helper | `{"id": n, "ok": true, "data": {...}}` or `{"id": n, "ok": false, "error": "why"}` |
+| 5 OUTPUT | helper | `{"job": j, "lines": [...], "skipped": k}`: the running job's output; `skipped` lines were lost (only the newest 2000 are kept) |
+| 6 DONE | helper | `{"job": j, "title", "state": "done", "failed" or "cancelled", "rc", "tail": [], "artifact": {...}}` |
+| 7 PING, 8 PONG | either | the Studio pings every 20 s; after 90 s of silence the helper hangs up |
+
+One Studio at a time: a new session replaces the old one. A job goes on if the session drops; `status` then shows it with its last lines.
+
+## Actions
+
+| action | arguments (`[]` optional) | what runs |
+| --- | --- | --- |
+| `status` | | branch and commit, boards, apps, key names with ids and roles, built files, the current job |
+| `source.pull` | | `git pull --ff-only` |
+| `system.build` | `board`, [`profile`], [`flavor`] | `purrstrap coreos build`; gives a `system` file |
+| `app.build` | `app`, [`board`] | the app's `tools/<app>/build.sh`, else `uidesc build` (if it has a ui folder) and `modules build`; gives an `app` file |
+| `app.sign` | `artifact`, `key`, `password` | `purrstrap keys sign`; gives a signed `app` file |
+| `app.publish` | `artifact` | `purrstrap dev publish` to the dev server folder |
+| `system.publish` | `artifact`, `version`, `key`, `password` | `purrstrap dev ota`: wraps, signs and publishes to the dev server folder |
+| `job.cancel` | `job` | stops the job and what it started |
+
+A job's REPLY is `{"job": j, "title": "..."}`; one job runs at a time ("busy" otherwise). Jobs run at low priority and leave one processor core free.
+
+A built file is known by its number (`artifact`), with its name, board, size, SHA-256 and the commit it was built from. **The Studio never sends or receives a path.**
+
+## Security
+
+- Listens on this computer only. Pairing happens only while `studio pair` is waiting, with the six digits confirmed on both sides; the helper's list of paired devices is
+  its own (`~/.config/purr-studio`), not purrlink's.
+- Only the actions above exist. Every name is checked against the helper's own lists, and programs get argument lists, never a shell command line.
+- Keys stay in the keys folder. The Studio learns names, ids and roles. The boot key signs systems and nothing else; only a key the built system trusts is used.
+- A passphrase crosses the sealed link, is put in the environment of the one signing program, and is not printed, logged or kept. Output lines are scrubbed of it.
+- The virtual machine can reach anything listening on this computer's 127.0.0.1, as any local program can. The Studio device runs first-party code only.
+- `source.pull` trusts the repository's configured remote: commits are not signature-checked. Signing is where you decide what you trust.
+
+## Not here yet
+
+Publishing to the public channels (that is a commit and a push, which stay yours), installing on a device over its developer session (step 4), and macOS and Windows
+(step 5). Publishing an app lists it in the Store; the system apps a fresh install gets are still added with `purrstrap dev recovery`.
+
+## Tests
+
+`python3 tools/studio/test_studio.py`: a stand-in Studio pairs over loopback and drives the helper with keys made for the test (the app build needs the Xtensa compiler).

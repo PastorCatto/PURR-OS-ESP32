@@ -351,6 +351,13 @@ Studio app; (4) the developer session on the T-Deck; (5) macOS and Windows helpe
 **Step 1, the OS half (2026-12-25):** done, in a test image with throwaway keys in the emulator window. Board `studio` (PurrOS/components/kernel/boards/studio.c,
 sdkconfig.board.studio, partitions/studio.csv: the T-Deck Plus's layout for now) and driver `rgbfb` (Modules/drivers/rgbfb_module.c: one whole frame in the screen's
 video memory, no waiting). It boots to the Holo shell at 720x1280; 50 full redraws of the home screen took 20 ms each (the emulator's clock), so no scaled fallback
-is needed. Today's emulator caps the screen at 600 rows and shows nothing in its window (a screendump over QEMU's control socket shows it); the draw buffers are an
-eighth of the screen on screens this big. **Left for step 1:** the emulator half (720x1280 screen, its picture in the window, the board file `purr-studio`).
+is needed. The draw buffers are an eighth of the screen on screens this big.
+
+**Step 1, the emulator half (2026-12-25, the emulator session; its report, not re-checked from here):** the picture shows in the window at 720x1280, scaled to the
+desktop, touch works on both axes, the same 20 ms a redraw; board file boards/purr-studio.toml. Not committed yet in ESP32-Emulator.
+
+**Step 2, the host helper (2026-12-25):** done. `purrstrap studio` (tools/studio/, purrstrap/scripts/studio.py; protocol and safety rules in Studio/SPEC.md) listens on
+this computer only, answers only a Studio paired with six digits, and does a fixed list: pull, build system or app, sign, publish to the dev server, cancel. Tested on
+the computer with a stand-in Studio and throwaway keys (tools/studio/test_studio.py). Nothing on the OS side talks to it yet: step 3's helper service must send its
+link beacons to 10.0.2.2:47810 itself. Installing on a real device waits for step 4.
 

@@ -28,6 +28,7 @@ static uint16_t s_bind_port;                 /* 0: any free port */
 static struct { uint32_t ip; uint16_t port; } s_extra[8];
 static int s_nextra;
 static int s_broadcast = 1;                  /* 0: "everyone" is only the addresses named on the command line */
+static int s_local_only;                     /* 1: the socket is on this computer only (PURR Studio's helper) */
 static struct { char ssid[33]; char pass[65]; } s_offer;          /* the network this computer offers to hand over */
 static struct { char ssid[33]; char pass[65]; int new_one; } s_got;  /* the one a device handed to us */
 
@@ -81,8 +82,12 @@ static int udp_open(uint16_t port)
     memset(&a, 0, sizeof(a));
     a.sin_family = AF_INET;
     a.sin_port = htons(s_bind_port);
-    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_addr.s_addr = htonl(s_local_only ? INADDR_LOOPBACK : INADDR_ANY);
     if (bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0) {
+        if (s_local_only) {                   /* the other side dials this port: no other will do */
+            close(fd);
+            return -1;
+        }
         a.sin_port = 0;                       /* taken (another purrlink, or an emulator forward): any port does for a computer */
         if (bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0) {
             close(fd);
@@ -239,11 +244,19 @@ API int pxs_add_address(const char *ip, int port)
 }
 
 API void pxs_broadcast(int on) { s_broadcast = on; }
+/* before pxs_open */
+API void pxs_local_only(int on) { s_local_only = on; }
+API int pxs_has_udp(void) { return s_open && s_link.udp > 0; }
 
 #define H (&s_link)
 #define OPS purr_pxl_ops
 
 API void pxs_tick(void) { OPS.tick(H, (uint32_t)(now_us() / 1000u)); }
+/* the server side of a secure stream: a handle, < 0 for a device that is not paired */
+API int pxs_stream_accept(const uint8_t *hello1, size_t n, uint8_t *hello2, size_t cap, uint8_t peer_id[8])
+{
+    return s_open ? purr_pxl_stream_accept(&s_link, hello1, n, hello2, cap, peer_id) : -1;
+}
 API int pxs_self(uint8_t id[8], char name[17]) { return OPS.self(H, id, name); }
 API int pxs_nearby(purr_link_peer_t *out, int max) { return OPS.nearby(H, out, max); }
 API int pxs_paired(purr_link_peer_t *out, int max) { return OPS.paired(H, out, max); }

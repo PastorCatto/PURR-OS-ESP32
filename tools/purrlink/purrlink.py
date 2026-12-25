@@ -129,7 +129,7 @@ def default_state_dir():
 class Link:
     """One link device in this process. The C code is not thread-safe, so every call is made under one lock, and a thread pumps it."""
 
-    def __init__(self, state_dir=None, bind_port=LINK_PORT, addresses=(), library=None, name="PC", broadcast=True):
+    def __init__(self, state_dir=None, bind_port=LINK_PORT, addresses=(), library=None, name="PC", broadcast=True, local_only=False):
         state_dir = state_dir or default_state_dir()
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
         os.chmod(state_dir, 0o700)
@@ -151,6 +151,7 @@ class Link:
         lib.pxs_stream_open.argtypes = [ctypes.c_int, u8p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.pxs_stream_close.argtypes = [ctypes.c_int]
         lib.purr_rd_decode.argtypes = [ctypes.c_int, u8p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+        lib.pxs_stream_accept.argtypes = [u8p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p]
         if lib.pxs_sizeof_peer() != ctypes.sizeof(Peer) or lib.pxs_sizeof_prompt() != ctypes.sizeof(Prompt):
             raise Fail("the link library does not match this program (rebuild: remove ~/.cache/purrlink)")
         self.lib = lib
@@ -158,6 +159,7 @@ class Link:
         self.extra_addresses = list(addresses)
         self.broadcast = broadcast
         lib.pxs_broadcast(1 if broadcast else 0)
+        lib.pxs_local_only(1 if local_only else 0)
         path = os.path.join(state_dir, "identity")
         if lib.pxs_open(path.encode(), name.encode(), bind_port) != 0:
             raise Fail("the link did not start (no network, or %s cannot be written)" % path)
@@ -236,6 +238,13 @@ class Link:
     def send(self, ident, channel, data):
         with self.lock:
             return self.lib.pxs_send(ident, channel, data, len(data))
+
+    def accept(self, hello1):
+        """The server side of a secure stream: (handle, the reply to send, the peer's id), or None for a device that is not paired."""
+        reply, ident = ctypes.create_string_buffer(144), ctypes.create_string_buffer(8)
+        with self.lock:
+            handle = self.lib.pxs_stream_accept(hello1, len(hello1), reply, len(reply), ident)
+        return (handle, reply.raw, ident.raw) if handle >= 1 else None
 
     def connect(self, ident, seconds=6.0):
         """A secure datagram session with a paired device."""
