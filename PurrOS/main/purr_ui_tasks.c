@@ -20,6 +20,7 @@
 #include "purr_ui_icons.h"
 #include "purr_ui_metrics.h"
 #include "purr_ui_theme.h"
+#include "purr_ui_move.h"
 
 #define ROW_H 40
 #define ROW_GAP 5
@@ -51,6 +52,7 @@ int w10m_tasks_is_open(void)
 
 void w10m_tasks_close(void)
 {
+    purr_ui_move_menu_close();
     if (s_view != NULL) {
         lv_obj_add_flag(s_view, LV_OBJ_FLAG_HIDDEN);
     }
@@ -70,6 +72,17 @@ static void row_clicked(lv_event_t *e)
     w10m_tasks_close();
     if (purr_catrt_slot_info(slot, &si) == 0 && purr_catrt_serves_views(si.name)) {
         purr_appscreen_open(si.name);                               /* a view-serving app has no window: its screens are painted by the shell */
+    }
+}
+
+/* A long press on an app: show it on the second screen (or bring it back), its info, close. */
+static void row_held(lv_event_t *e)
+{
+    int slot = (int)(intptr_t)lv_event_get_user_data(e);
+    purr_catrt_slot_info_t si;
+    lv_indev_wait_release(lv_indev_active());                       /* the release does not also open the app */
+    if (s_view != NULL && purr_catrt_slot_info(slot, &si) == 0) {
+        purr_ui_move_menu(s_view, si.name, si.kind == PURR_APP_KIND_GAME);
     }
 }
 
@@ -183,6 +196,7 @@ static void make_card(const purr_catrt_task_t *t, lv_obj_t *strip, int cw, int c
     if (has_screen(t)) {
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, row_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)t->slot);
+        lv_obj_add_event_cb(c, row_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)t->slot);
     }
     lv_obj_t *bar = lv_obj_create(c);
     lv_obj_remove_style_all(bar);
@@ -219,6 +233,7 @@ static void make_row(const purr_catrt_task_t *t, int w)
     if (!t->service) {                                              /* a service has no screen to bring forward */
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)t->slot);
+        lv_obj_add_event_cb(row, row_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)t->slot);
     }
     if (t->foreground) {
         lv_obj_set_style_outline_width(row, 2, 0);

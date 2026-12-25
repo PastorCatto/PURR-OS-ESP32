@@ -15,8 +15,13 @@
 #include "purr_net.h"
 #include "purr_notify.h"
 #include "purr_settings.h"
+#include "purr_rdisp.h"
 #include "purr_ui_core.h"
+#include "purr_ui_move.h"
 #include "purr_ui_service.h"
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 
 #define ROWS_PER_BUFFER 40
 #define NOTES_MAX 5
@@ -31,7 +36,14 @@ static struct {
     lv_obj_t *time, *date, *status, *list, *clear;
     uint32_t shown;                  /* what the notification list was built from, so that it is only rebuilt when that changes */
     int built;
+    purr_rd_build_fn custom;         /* the session draws its own screen (the remote administrator's desktop) */
+    lv_indev_t *keys_in;
+    lv_group_t *keys;
+    uint32_t key;
+    int key_down;
 } s_x;
+
+static QueueHandle_t s_key_q;        /* keys from the viewer (the host's task fills it) */
 
 static struct {
     volatile uint8_t down;
@@ -56,7 +68,42 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     seen = presses;
     data->point.x = s_touch.x;
     data->point.y = s_touch.y;
-    data->state = pressed && !w10m_is_locked() ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;      /* a locked device: look, do not touch */
+    /* A locked device: look, do not touch. A screen of the session's own (the administrator signed in on it) is not the locked one. */
+    data->state = pressed && (s_x.custom != NULL || !w10m_is_locked()) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static uint32_t lv_key_of(uint16_t k)
+{
+    switch (k) {
+    case PURR_RD_KEY_UP:    return LV_KEY_UP;
+    case PURR_RD_KEY_DOWN:  return LV_KEY_DOWN;
+    case PURR_RD_KEY_LEFT:  return LV_KEY_LEFT;
+    case PURR_RD_KEY_RIGHT: return LV_KEY_RIGHT;
+    case PURR_RD_KEY_HOME:  return LV_KEY_HOME;
+    case '\r': case '\n':   return LV_KEY_ENTER;
+    case 8: case 127:       return LV_KEY_BACKSPACE;
+    case 27:                return LV_KEY_ESC;
+    case '\t':              return LV_KEY_NEXT;
+    default:                return k;
+    }
+}
+
+static void key_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    uint16_t k;
+    data->state = LV_INDEV_STATE_RELEASED;
+    data->key = s_x.key;
+    if (s_x.key_down) {                                /* each key is a press, then a release */
+        s_x.key_down = 0;
+        return;
+    }
+    if (s_key_q != NULL && xQueueReceive(s_key_q, &k, 0) == pdTRUE && (s_x.custom != NULL || !w10m_is_locked())) {
+        s_x.key = lv_key_of(k);
+        s_x.key_down = 1;
+        data->key = s_x.key;
+        data->state = LV_INDEV_STATE_PRESSED;
+    }
 }
 
 static lv_obj_t *box(lv_obj_t *parent)
@@ -221,6 +268,20 @@ static void *build(void *arg)
     lv_obj_remove_style_all(scr);
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0B0F14), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    s_x.indev = lv_indev_create();
+    lv_indev_set_type(s_x.indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(s_x.indev, touch_read_cb);
+    lv_indev_set_display(s_x.indev, s_x.disp);
+    s_x.keys = lv_group_create();
+    s_x.keys_in = lv_indev_create();
+    lv_indev_set_type(s_x.keys_in, LV_INDEV_TYPE_KEYPAD);
+    lv_indev_set_read_cb(s_x.keys_in, key_read_cb);
+    lv_indev_set_display(s_x.keys_in, s_x.disp);
+    lv_indev_set_group(s_x.keys_in, s_x.keys);
+    if (s_x.custom != NULL) {
+        s_x.custom(scr, s_x.keys);
+        return s_x.disp;
+    }
     lv_obj_set_style_pad_all(scr, 8, 0);
     lv_obj_set_style_pad_row(scr, 2, 0);
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
@@ -249,11 +310,6 @@ static void *build(void *arg)
     lv_obj_center(cl);
     lv_obj_add_flag(s_x.clear, LV_OBJ_FLAG_HIDDEN);
 
-    s_x.indev = lv_indev_create();
-    lv_indev_set_type(s_x.indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(s_x.indev, touch_read_cb);
-    lv_indev_set_display(s_x.indev, s_x.disp);
-
     s_x.built = 0;
     refresh(NULL);
     s_x.timer = lv_timer_create(refresh, 1000, NULL);
@@ -263,14 +319,21 @@ static void *build(void *arg)
 static void *unbuild(void *arg)
 {
     (void)arg;
+    purr_ui_move_return();                             /* an app shown here goes back to the device */
     if (s_x.timer != NULL) {
         lv_timer_delete(s_x.timer);
     }
     if (s_x.indev != NULL) {
         lv_indev_delete(s_x.indev);
     }
+    if (s_x.keys_in != NULL) {
+        lv_indev_delete(s_x.keys_in);
+    }
     if (s_x.disp != NULL) {
         lv_display_delete(s_x.disp);
+    }
+    if (s_x.keys != NULL) {
+        lv_group_delete(s_x.keys);
     }
     return NULL;
 }
@@ -419,13 +482,43 @@ void purr_rd_extend_redraw(void)
     purr_ui_service_run(invalidate, NULL, NULL);
 }
 
+lv_obj_t *purr_rd_extend_screen(void)
+{
+    return s_x.disp != NULL && s_x.custom == NULL ? lv_display_get_screen_active(s_x.disp) : NULL;
+}
+
+void purr_rd_extend_set_keys(lv_group_t *group)
+{
+    if (s_x.keys_in != NULL) {
+        lv_indev_set_group(s_x.keys_in, group != NULL ? group : s_x.keys);
+    }
+}
+
+void purr_rd_extend_key(uint16_t key)
+{
+    if (s_key_q != NULL) {
+        (void)xQueueSend(s_key_q, &key, 0);            /* typed faster than it is read: dropped */
+    }
+}
+
 int purr_rd_extend_start(int width, int height, purr_rd_push_fn push)
 {
+    return purr_rd_extend_start_with(width, height, push, NULL);
+}
+
+int purr_rd_extend_start_with(int width, int height, purr_rd_push_fn push, purr_rd_build_fn custom)
+{
+    if (s_key_q == NULL) {
+        s_key_q = xQueueCreate(32, sizeof(uint16_t));
+    } else {
+        xQueueReset(s_key_q);
+    }
     memset(&s_x, 0, sizeof(s_x));
     s_touch.down = 0;
     s_x.w = width;
     s_x.h = height;
     s_x.push = push;
+    s_x.custom = custom;
     s_x.buf = heap_caps_malloc((size_t)width * ROWS_PER_BUFFER * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (s_x.buf == NULL) {
         return -1;

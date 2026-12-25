@@ -7,6 +7,7 @@
 #ifndef PURR_RD_HOST_H
 #define PURR_RD_HOST_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "sdkconfig.h"
@@ -27,6 +28,12 @@ int purr_rd_host_key(char *c, uint32_t *lv_key);
 int purr_rd_host_enabled(void);
 int purr_rd_shell_enabled(void);                     /* remote.shell: may a paired device open a shell here (the network's and the link's) */
 void purr_rd_host_set_enabled(int on);
+
+/* The second screen connected now (not a remote administrator's): 1, or 2 when it takes descriptions rather than pixels (no game can show
+ * there), with its name and size; 0 when there is none. */
+int purr_rd_host_screen(char *name, size_t cap, int *w, int *h);
+/* "Show on ..." for a game: it draws on the second screen once, though remote.game is off; its buttons stay here. */
+void purr_rd_host_show_game(void);
 
 /* Registers the setting and starts the service task (its stack in PSRAM). Safe to call once, after the display is up. */
 void purr_rd_host_start(void);

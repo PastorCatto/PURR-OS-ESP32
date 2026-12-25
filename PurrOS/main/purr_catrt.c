@@ -273,7 +273,7 @@ static rtdev_t *cur_dev(void)
 
 typedef enum {
     R_DISPATCH, R_QUERY, R_KEY, R_RELOAD, R_OPEN_BOOT, R_OPEN_EXEC, R_EMIT, R_POST, R_SUB, R_UNSUB, R_CLOSE,
-    R_FOCUS,
+    R_FOCUS, R_AWAY, R_BACK,
 } req_kind_t;
 
 typedef struct {
@@ -1225,6 +1225,13 @@ void purr_catrt_home(void)
     post_async(R_DISPATCH, "background active", NULL, 0);
 }
 
+void purr_catrt_away(int slot, int on)
+{
+    if (slot >= 0 && slot < PURR_RT_MAX_APPS && s_dev[slot].in_use && !s_dev[slot].closing) {
+        post_async(on ? R_AWAY : R_BACK, NULL, NULL, s_dev[slot].id);
+    }
+}
+
 void purr_catrt_focus_slot(int slot)
 {
     if (slot >= 0 && slot < PURR_RT_MAX_APPS && s_dev[slot].in_use && !s_dev[slot].closing) {
@@ -1648,6 +1655,8 @@ static void manager_task(void *arg)
             case R_UNSUB:     purr_rt_unsubscribe(&s_rt, r->id, r->line); break;
             case R_CLOSE:     r->rc = purr_rt_stop(&s_rt, r->id, PURR_APP_DESTROY_USER); break;
             case R_FOCUS:     r->rc = purr_rt_focus(&s_rt, r->id); break;
+            case R_AWAY:      r->rc = purr_rt_away(&s_rt, r->id, 1); break;
+            case R_BACK:      r->rc = purr_rt_away(&s_rt, r->id, 0); break;
             }
             uint32_t took = host_now(NULL) - began;
             if (took >= 1000) {

@@ -330,3 +330,66 @@ lv_obj_t *purr_ui_row(lv_obj_t *parent, const char *title, const char *sub, int 
     }
     return row;
 }
+
+/* A full-screen page: a title (with a back arrow when `back` is given, and an optional word at the right), a blue rule, then a column that scrolls.
+ * Returns the column; its parent is the page, which covers what is beneath it and takes its touches. */
+lv_obj_t *purr_ui_page(lv_obj_t *parent, const char *title, const char *right, lv_obj_t **right_out, lv_event_cb_t back)
+{
+    lv_obj_t *root = lv_obj_create(parent);
+    lv_obj_remove_style_all(root);
+    purr_theme_apply(root, PURR_TH_SHEET);
+    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
+    lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
+    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+
+    lv_obj_t *head = lv_obj_create(root);
+    lv_obj_remove_style_all(head);
+    lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(head, LV_PCT(100), 32);
+    int x = 10;
+    if (back != NULL) {
+        lv_obj_add_flag(head, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(head, back, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *arrow = lv_label_create(head);
+        lv_label_set_text(arrow, LV_SYMBOL_LEFT);
+        purr_theme_apply(arrow, PURR_TH_TEXT);
+        lv_obj_align(arrow, LV_ALIGN_LEFT_MID, 8, 0);
+        x = 28;
+    }
+    lv_obj_t *t = lv_label_create(head);
+    lv_obj_set_style_text_font(t, &lv_font_montserrat_16, 0);
+    purr_theme_apply(t, PURR_TH_TEXT);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(t, LV_PCT(70), lv_font_montserrat_16.line_height);
+    lv_label_set_text(t, title);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, x, 0);
+    if (right != NULL) {
+        lv_obj_t *r = lv_label_create(head);
+        lv_obj_set_style_text_font(r, &lv_font_montserrat_16, 0);
+        purr_theme_apply(r, PURR_TH_TEXT);
+        lv_label_set_text(r, right);
+        lv_obj_align(r, LV_ALIGN_RIGHT_MID, -8, 0);
+        if (right_out != NULL) {
+            *right_out = r;
+        }
+    }
+    lv_obj_t *rule = lv_obj_create(root);
+    lv_obj_remove_style_all(rule);
+    lv_obj_set_size(rule, LV_PCT(100), 2);
+    lv_obj_set_style_bg_color(rule, purr_theme_accent_color(), 0);
+    lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+
+    lv_obj_t *body = lv_obj_create(root);
+    lv_obj_remove_style_all(body);
+    lv_obj_set_width(body, LV_PCT(100));
+    lv_obj_set_flex_grow(body, 1);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(body, 8, 0);
+    lv_obj_set_style_pad_top(body, 2, 0);
+    lv_obj_set_style_pad_bottom(body, 6, 0);
+    lv_obj_set_style_pad_row(body, 4, 0);
+    lv_obj_set_scroll_dir(body, LV_DIR_VER);
+    return body;
+}

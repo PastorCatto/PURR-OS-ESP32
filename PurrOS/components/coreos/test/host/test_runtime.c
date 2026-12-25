@@ -1151,6 +1151,31 @@ static void test_internal_ram_emergency_closes_one_app_per_tick(void)
     CHECK(saw_event("evicted>>1,notes"));
 }
 
+/* An app shown on another display keeps running: no pause when it leaves the front, no suspend, resumed if it had been stopped. */
+static void test_an_app_away_on_another_display_keeps_running(void)
+{
+    reset(100000);
+    int n = purr_rt_open(&rt, "notes");       /* not allowed in the background */
+    CHECK_EQ(purr_rt_away(&rt, n, 1), 0);
+    s_calls[0] = '\0';
+    int c = purr_rt_open(&rt, "clock");       /* something else comes up in front */
+    CHECK(c > 0);
+    CHECK_EQ(purr_rt_get(&rt, n)->state, PURR_RT_BACKGROUND);
+    CHECK(strstr(s_calls, "pause") == NULL);
+    CHECK_EQ(purr_rt_suspend(&rt, n), PURR_RT_E_STATE);
+    CHECK_EQ(purr_rt_away(&rt, n, 0), 0);      /* back, not in front: paused and stopped, as usual */
+    CHECK_EQ(purr_rt_get(&rt, n)->state, PURR_RT_SUSPENDED);
+    CHECK(strstr(s_calls, "pause") != NULL);
+    s_calls[0] = '\0';
+    CHECK_EQ(purr_rt_away(&rt, n, 1), 0);      /* a stopped app is resumed to draw there */
+    CHECK_EQ(purr_rt_get(&rt, n)->state, PURR_RT_BACKGROUND);
+    CHECK(strstr(s_calls, "resume") != NULL);
+    CHECK_EQ(purr_rt_focus(&rt, n), 0);        /* opened here again: in front, and still marked until the screen is back */
+    CHECK_EQ(purr_rt_away(&rt, n, 0), 0);
+    CHECK_EQ(purr_rt_get(&rt, n)->state, PURR_RT_FOREGROUND);
+    CHECK_EQ(purr_rt_away(&rt, 99, 1), PURR_RT_E_NOAPP);
+}
+
 static void test_the_internal_reserve_is_a_config_option(void)
 {
     reset(100000);
@@ -1230,5 +1255,6 @@ int main(void)
     test_the_foreground_app_is_never_the_price_of_internal_ram();
     test_internal_ram_emergency_closes_one_app_per_tick();
     test_the_internal_reserve_is_a_config_option();
+    test_an_app_away_on_another_display_keeps_running();
     TK_DONE("test_runtime");
 }

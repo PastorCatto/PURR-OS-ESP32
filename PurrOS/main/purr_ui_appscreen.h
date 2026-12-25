@@ -16,6 +16,14 @@ int purr_appscreen_is_open(void);
 const char *purr_appscreen_app(void);               /* the app on screen, or NULL */
 void purr_appscreen_layout(void);                   /* after a relayout (orientation, scale, navigation bar) */
 void purr_appscreen_view_changed(const char *app);  /* the app said a view changed (any task) */
+/* The open screen on another display (purr_ui_move.c), or back with screen NULL (then closed). UI task. 1 when it moved.
+ * gone: an app was opened on this device while the screen was away; back: its first screen was left over there. Only read when
+ * moving out. */
+struct lv_obj_t;
+struct lv_group_t;
+int purr_appscreen_move(struct lv_obj_t *screen, void (*gone)(const char *app), void (*back)(void));
+struct lv_group_t *purr_appscreen_group(void);
+struct lv_obj_t *purr_appscreen_head(void);
 
 #ifdef __cplusplus
 }

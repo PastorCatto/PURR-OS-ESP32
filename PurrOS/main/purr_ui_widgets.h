@@ -27,6 +27,8 @@ lv_obj_t *purr_ui_last_button(void);
 lv_obj_t *purr_ui_input(lv_obj_t *parent, lv_group_t *group, const char *placeholder, int secret);
 /* A tappable row: title over a dim line. */
 lv_obj_t *purr_ui_row(lv_obj_t *parent, const char *title, const char *sub, int enabled, lv_event_cb_t cb, void *ud);
+/* A full-screen page in the look of the approved admin screens (purr_ui_widgets.c). Returns its scrolling column. */
+lv_obj_t *purr_ui_page(lv_obj_t *parent, const char *title, const char *right, lv_obj_t **right_out, lv_event_cb_t back);
 
 #ifdef __cplusplus
 }

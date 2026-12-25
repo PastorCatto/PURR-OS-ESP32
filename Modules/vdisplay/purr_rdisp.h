@@ -72,6 +72,14 @@ extern "C" {
 /* Display modes: the byte a client may add after its HELLO (none means mirror), answered in WELCOME.reserved by a host that knows it (an older host answers 0). */
 #define PURR_RD_MODE_MIRROR 0           /* the device's own screen */
 #define PURR_RD_MODE_EXTEND 1           /* a second screen of the client's size, drawn by the device for this client alone */
+/* 2 is the secondary GPU (purr_rdscene.h). 3: a remote administrator signs in in place of the local user (plan9.md; purr_admin.c): the viewer
+ * gets the administrator's desktop. Only over the encrypted stream of a paired device; the sign-in and its state travel in ADMIN frames. */
+#define PURR_RD_MODE_ADMIN  3
+#define PURR_RD_T_ADMIN     0x52
+#define PURR_RD_ADMIN_ASK     1         /* client: the account and password, as purr_rdt_login_put() writes them */
+#define PURR_RD_ADMIN_RESULT  2         /* host: purr_rdt_result_put(): accepted (the warning has begun), or why not */
+#define PURR_RD_ADMIN_CLOSE   6         /* client: end it */
+#define PURR_RD_ADMIN_STATE   7         /* host: [7][state][seconds]; state 0 cancelled, 1 warning (seconds left), 2 active, 3 ended */
 
 /* ---------------------------------------------------------------- messages */
 

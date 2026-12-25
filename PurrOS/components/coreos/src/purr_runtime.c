@@ -506,6 +506,10 @@ static void save_state_of(purr_rt_t *rt, purr_rt_inst_t *in)
 static void leave_foreground(purr_rt_t *rt, purr_rt_inst_t *in, int force_suspend)
 {
     save_state_of(rt, in);
+    if (in->away) {                       /* still on the other display */
+        set_state(rt, in, PURR_RT_BACKGROUND);
+        return;
+    }
     purr_rt_event_t ev = {.type = PURR_RT_EV_PAUSE};
     deliver(rt, in, &ev);
     int bg = (in->flags & PURR_APP_F_BACKGROUND_OK) && !(in->flags & PURR_APP_F_SUSPEND) &&
@@ -573,7 +577,7 @@ static purr_rt_inst_t *pick_victim(purr_rt_t *rt)
         if (in->id == 0 || (in->state != PURR_RT_SUSPENDED && in->state != PURR_RT_BACKGROUND)) {
             continue;
         }
-        if ((in->flags & PURR_APP_F_PERSISTENT) || in->pinned) {
+        if ((in->flags & PURR_APP_F_PERSISTENT) || in->pinned || in->away) {
             continue;
         }
         if (best == NULL) {
@@ -826,11 +830,47 @@ int purr_rt_background(purr_rt_t *rt, int id)
     return 0;
 }
 
+int purr_rt_away(purr_rt_t *rt, int id, int on)
+{
+    purr_rt_inst_t *in = purr_rt_get(rt, id);
+    if (in == NULL) {
+        return PURR_RT_E_NOAPP;
+    }
+    if (in->state == PURR_RT_STOPPING || in->state == PURR_RT_STOPPED) {
+        return PURR_RT_E_STATE;
+    }
+    if (on) {
+        int stopped = in->state != PURR_RT_FOREGROUND;
+        in->away = 1;
+        if (stopped) {
+            purr_rt_event_t ev = {.type = PURR_RT_EV_RESUME};
+            deliver(rt, in, &ev);         /* it draws again, on the other display */
+            set_state(rt, in, PURR_RT_BACKGROUND);
+        }
+        return 0;
+    }
+    if (!in->away) {
+        return 0;
+    }
+    in->away = 0;
+    if (in->state != PURR_RT_FOREGROUND) {       /* back, but not in front: the usual rules */
+        purr_rt_event_t ev = {.type = PURR_RT_EV_PAUSE};
+        deliver(rt, in, &ev);
+        int bg = (in->flags & PURR_APP_F_BACKGROUND_OK) && !(in->flags & PURR_APP_F_SUSPEND);
+        set_state(rt, in, bg ? PURR_RT_BACKGROUND : PURR_RT_SUSPENDED);
+        enforce_frozen_cap(rt);
+    }
+    return 0;
+}
+
 int purr_rt_suspend(purr_rt_t *rt, int id)
 {
     purr_rt_inst_t *in = purr_rt_get(rt, id);
     if (in == NULL) {
         return PURR_RT_E_NOAPP;
+    }
+    if (in->away) {
+        return PURR_RT_E_STATE;          /* it is on another display */
     }
     if (in->state == PURR_RT_FOREGROUND) {
         leave_foreground(rt, in, 1);

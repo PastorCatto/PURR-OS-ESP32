@@ -30,6 +30,7 @@
 #include "purr_rdterm.h"
 #include "purr_rdview.h"
 #include "purr_rdview_host.h"
+#include "purr_admin.h"
 #include "purr_cli.h"
 #include "commands.h"
 #include "login.h"
@@ -55,6 +56,8 @@ static purr_rd_damage_t s_dmg;
 static volatile int s_need_full;         /* a rectangle could not be copied in time: the screen is drawn again */
 static volatile int s_extend;            /* this session shows a second screen (purr_rd_extend.c), not the device's own */
 static volatile int s_gpu;               /* and describes it instead of sending its pixels (the secondary GPU) */
+static volatile int s_admin;             /* the second screen is a remote administrator's desktop (purr_admin.c) */
+static volatile int s_show_game;         /* "Show on ..." for a game: its pixels go to the second screen though remote.game is off */
 static QueueHandle_t s_keys;             /* typed on a remote screen, waiting for the keypad to take them */
 #define EXT_MIN_W 160
 #define EXT_MIN_H 120
@@ -98,6 +101,12 @@ static void tell(const char *title, const char *what)
 static int enabled(void)
 {
     return purr_settings_kv_int("remote.display", purr_vm_info()->present ? 1 : 0);
+}
+
+/* The service listens for screens, and for a remote administrator where one is allowed. */
+static int listening(void)
+{
+    return enabled() || purr_admin_allowed();
 }
 
 int purr_rd_host_enabled(void) { return enabled(); }
@@ -189,12 +198,42 @@ static int game_blit(void *ctx, int x, int y, int w, int h, const uint16_t *px)
 }
 
 /* Where a running game draws: on the second screen while one is connected and remote.game is on, else on this panel. */
+static void game_left(void);
+
 static void game_screen(void)
 {
     xSemaphoreTake(s_mu, portMAX_DELAY);
-    int on = s_active && s_extend && !s_gpu && purr_settings_kv_int("remote.game", 0);      /* pixels, so not for a client that takes descriptions */
-    purr_catrt_game_set_remote(on ? game_blit : NULL, on ? s_w : 0, on ? s_h : 0, on ? purr_rd_extend_redraw : NULL);
+    int on = s_active && s_extend && !s_gpu && !s_admin &&                                   /* pixels, so not for a client that takes descriptions */
+             (s_show_game || purr_settings_kv_int("remote.game", 0));
+    purr_catrt_game_set_remote(on ? game_blit : NULL, on ? s_w : 0, on ? s_h : 0, on ? game_left : NULL);
     xSemaphoreGive(s_mu);
+}
+
+/* A game gave the second screen back: what was there before draws again, and a one-off "Show on" is over. */
+static void game_left(void)
+{
+    if (s_show_game) {
+        s_show_game = 0;
+        game_screen();
+    }
+    purr_rd_extend_redraw();
+}
+
+int purr_rd_host_screen(char *name, size_t cap, int *w, int *h)
+{
+    if (!s_active || !s_extend || s_admin) {
+        return 0;
+    }
+    snprintf(name, cap, "%s", s_viewer[0] != '\0' ? s_viewer : "the second screen");
+    *w = s_w;
+    *h = s_h;
+    return s_gpu ? 2 : 1;
+}
+
+void purr_rd_host_show_game(void)
+{
+    s_show_game = 1;
+    game_screen();
 }
 
 /* ---------------------------------------------------------------- a secondary GPU: the records of one walk, gathered on the UI task and sent from the session's */
@@ -620,8 +659,83 @@ static void shell_session(int cs)
     ESP_LOGI(TAG, "the remote shell closed");
 }
 
+static void admin_state(int cs, int state, uint32_t seconds)
+{
+    const uint8_t m[3] = {PURR_RD_ADMIN_STATE, (uint8_t)state, (uint8_t)(seconds > 255 ? 255 : seconds)};
+    (void)send_msg(cs, PURR_RD_T_ADMIN, m, sizeof(m));
+}
+
+/* A remote administrator: the sign-in, then the local user's 30 second warning. 0 once the session is the administrator's; -1 to end. */
+static int admin_gate(int cs, const uint8_t who[8])
+{
+    uint8_t body[256];
+    purr_rd_hdr_t h;
+    struct timeval tv = {.tv_sec = 30};                          /* time to type the password */
+    setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    if (rx_msg(cs, &h, body, sizeof(body)) != 0 || h.type != PURR_RD_T_ADMIN || h.len < 1 || body[0] != PURR_RD_ADMIN_ASK) {
+        return -1;
+    }
+    char user[PURR_RDT_MAX_NAME], pass[72];
+    const char *why = "bad request";
+    if (purr_rdt_login_get(body, (int)h.len, user, sizeof(user), pass, sizeof(pass)) == 0) {
+        why = purr_admin_ask(who, user, pass);
+    }
+    memset(pass, 0, sizeof(pass));
+    memset(body, 0, sizeof(body));                               /* the request carried the password */
+    uint8_t out[PURR_RDT_MAX_TEXT + 2];
+    int n = purr_rdt_result_put(why == NULL, why == NULL ? "the local user has been warned" : why, out, sizeof(out));
+    if (send_msg(cs, PURR_RD_T_ADMIN, out, n) != 0 || why != NULL) {
+        if (why != NULL) {
+            ESP_LOGW(TAG, "refused a remote administrator: %s", why);
+            vTaskDelay(pdMS_TO_TICKS(1500));
+        }
+        return -1;
+    }
+    tv.tv_sec = 3;
+    setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    int heard = 1, sent = -1;
+    for (;;) {
+        fd_set rs;
+        FD_ZERO(&rs);
+        FD_SET(cs, &rs);
+        struct timeval wait = {.tv_sec = 0, .tv_usec = 250000};
+        int r = select(cs + 1, &rs, NULL, NULL, &wait);
+        if (r < 0) {
+            return -1;
+        }
+        if (r > 0) {
+            if (rx_msg(cs, &h, body, sizeof(body)) != 0) {
+                return -1;                                       /* dropped: unless it comes back, nobody is signed out */
+            }
+            heard = 1;
+            if (h.type == PURR_RD_T_PING && h.len >= 4) {
+                (void)send_msg(cs, PURR_RD_T_PONG, body, 4);
+            } else if (h.type == PURR_RD_T_BYE || (h.type == PURR_RD_T_ADMIN && h.len >= 1 && body[0] == PURR_RD_ADMIN_CLOSE)) {
+                purr_admin_remote_end(who);
+                return -1;
+            }
+        }
+        uint32_t secs = 0;
+        purr_admin_state_t st = purr_admin_poll(who, heard, &secs);
+        heard = 0;
+        if (st == PURR_ADMIN_ACTIVE) {
+            admin_state(cs, 2, 0);
+            return 0;
+        }
+        if (st != PURR_ADMIN_WARNING) {
+            admin_state(cs, st == PURR_ADMIN_ENDED ? 3 : 0, 0);
+            return -1;
+        }
+        if ((int)secs != sent) {
+            sent = (int)secs;
+            admin_state(cs, 1, secs);
+        }
+    }
+}
+
 static void session_inner(int cs)
 {
+    uint8_t who[8] = {0};
     wifi_ps_type_t old_ps = WIFI_PS_MIN_MODEM;
     int ps_set = 0;
     uint8_t body[256];
@@ -647,7 +761,7 @@ static void session_inner(int cs)
         return;
     }
     if (memcmp(first, "PRS1", 4) == 0) {
-        uint8_t hello1[4 + 152], hello2[144], who[8];
+        uint8_t hello1[4 + 152], hello2[144];
         if (recv_exact(cs, hello1, sizeof(hello1)) != 0) {
             return;
         }
@@ -675,7 +789,7 @@ static void session_inner(int cs)
         return;
     }
     int mode = h.len > PURR_RD_HELLO_LEN && !(hello.caps & PURR_RD_CAP_SHELLONLY) ? body[PURR_RD_HELLO_LEN] : PURR_RD_MODE_MIRROR;
-    if (mode != PURR_RD_MODE_MIRROR && mode != PURR_RD_MODE_EXTEND && mode != PURR_RD_MODE_GPU) {
+    if (mode != PURR_RD_MODE_MIRROR && mode != PURR_RD_MODE_EXTEND && mode != PURR_RD_MODE_GPU && mode != PURR_RD_MODE_ADMIN) {
         const uint8_t err[] = {4, 'm', 'o', 'd', 'e'};
         send_msg(cs, PURR_RD_T_ERROR, err, sizeof(err));
         return;
@@ -683,6 +797,17 @@ static void session_inner(int cs)
     if (mode != PURR_RD_MODE_MIRROR && hello.width >= EXT_MIN_W && hello.width <= EXT_MAX_W && hello.height >= EXT_MIN_H && hello.height <= EXT_MAX_H) {
         s_w = hello.width;                                       /* a second screen takes the viewer's size */
         s_h = hello.height;
+    }
+    if (mode == PURR_RD_MODE_ADMIN && (s_stream < 1 || !purr_admin_allowed() || (hello.caps & PURR_RD_CAP_SHELLONLY))) {
+        const uint8_t err[] = {4, 'm', 'o', 'd', 'e'};
+        send_msg(cs, PURR_RD_T_ERROR, err, sizeof(err));
+        ESP_LOGW(TAG, "refused a remote administrator: %s", s_stream < 1 ? "not a paired device" : "not allowed on this device");
+        return;
+    }
+    if (mode != PURR_RD_MODE_ADMIN && !enabled()) {              /* listening only for administrators: no screen, no shell */
+        const uint8_t err[] = {4, 'm', 'o', 'd', 'e'};
+        send_msg(cs, PURR_RD_T_ERROR, err, sizeof(err));
+        return;
     }
     if (hello.major != PURR_RD_MAJOR || hello.width != s_w || hello.height != s_h || !(hello.formats & (1 << PURR_RD_FMT_RGB565))) {
         const uint8_t err[] = {1, 's', 'i', 'z', 'e'};
@@ -721,6 +846,11 @@ static void session_inner(int cs)
         return;
     }
 
+    int admin = mode == PURR_RD_MODE_ADMIN;
+    if (admin && admin_gate(cs, who) != 0) {
+        return;
+    }
+
     uint8_t *raw = heap_caps_malloc(MAX_PX * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     uint8_t *out = heap_caps_malloc(PURR_RD_HDR_LEN + PURR_RD_RECT_HEAD + MAX_PX * 2 + 16, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     uint16_t *table = heap_caps_malloc(PURR_RD_LZ4_TABLE * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -739,14 +869,16 @@ static void session_inner(int cs)
     s_need_full = 0;
     s_gpu = mode == PURR_RD_MODE_GPU;
     s_extend = mode != PURR_RD_MODE_MIRROR;                      /* before s_active: the device's own screen must never be copied into a second screen's picture */
+    s_admin = admin;
+    s_show_game = 0;
     s_active = 1;
     xSemaphoreGive(s_mu);
-    if (strcmp(s_viewer, s_told) != 0 || (uint32_t)(esp_timer_get_time() / 1000) - s_left_ms > 60000u) {     /* a connection that drops and returns is not told twice */
+    if (!admin && (strcmp(s_viewer, s_told) != 0 || (uint32_t)(esp_timer_get_time() / 1000) - s_left_ms > 60000u)) {     /* a connection that drops and returns is not told twice */
         tell("Screen shared", s_extend ? "is using a second screen" : "is viewing and can touch this screen");
         snprintf(s_told, sizeof(s_told), "%s", s_viewer);
     }
     if (s_extend) {
-        if (purr_rd_extend_start(s_w, s_h, s_gpu ? NULL : push_rect) != 0) {
+        if (purr_rd_extend_start_with(s_w, s_h, s_gpu ? NULL : push_rect, admin ? purr_admin_build_desktop : NULL) != 0) {
             ESP_LOGW(TAG, "no memory for a second screen");
             goto done;
         }
@@ -765,7 +897,8 @@ static void session_inner(int cs)
     }
 
     ps_set = esp_wifi_get_ps(&old_ps) == ESP_OK && esp_wifi_set_ps(WIFI_PS_NONE) == ESP_OK;      /* no modem sleep while a display is connected: it wakes in bursts and shows up as lag */
-    int inflight = 0, swallow = 0;
+    int inflight = 0, swallow = 0, admin_heard = 1;
+    int64_t admin_at = 0;
     uint32_t frame = 0, st_frames = 0, st_bytes = 0, st_stalls = 0;
     int64_t last_frame = 0, st_t0 = esp_timer_get_time();
     for (;;) {
@@ -789,9 +922,11 @@ static void session_inner(int cs)
                 purr_rd_input_t in;
                 if (purr_rd_input_get(body, (int)h.len, &in) >= 0) {
                     int x = in.x < s_w ? in.x : s_w - 1, y = in.y < s_h ? in.y : s_h - 1;
-                    if (s_extend) {                                  /* the second screen: its own finger, and nothing to type into */
+                    if (s_extend) {                                  /* the second screen: its own finger and keys */
                         if (in.kind <= PURR_RD_IN_TOUCH_UP && !purr_catrt_game_on_remote()) {     /* under a game, the screen's own buttons are not there to press */
                             purr_rd_extend_touch(in.kind != PURR_RD_IN_TOUCH_UP, x, y);
+                        } else if (in.kind == PURR_RD_IN_KEY_DOWN) {
+                            purr_rd_extend_key(in.x);
                         }
                     } else if (in.kind == PURR_RD_IN_TOUCH_DOWN) {
                         /* Using a device from afar is using it: it stays awake. A touch that woke a sleeping screen does only that, as a finger on the glass would. */
@@ -816,7 +951,22 @@ static void session_inner(int cs)
                 if (send_msg(cs, PURR_RD_T_PONG, body, 4) != 0) {
                     break;
                 }
-            } else if (h.type == PURR_RD_T_BYE || h.type == PURR_RD_T_ERROR) {
+            } else if (h.type == PURR_RD_T_BYE || (admin && h.type == PURR_RD_T_ADMIN && h.len >= 1 && body[0] == PURR_RD_ADMIN_CLOSE)) {
+                if (admin) {
+                    purr_admin_remote_end(who);                  /* on purpose: the session ends; a dropped link only waits */
+                }
+                break;
+            } else if (h.type == PURR_RD_T_ERROR) {
+                break;
+            }
+            admin_heard = 1;
+        }
+        if (admin && esp_timer_get_time() - admin_at > 250000) {
+            admin_at = esp_timer_get_time();
+            purr_admin_state_t st = purr_admin_poll(who, admin_heard, NULL);
+            admin_heard = 0;
+            if (st != PURR_ADMIN_ACTIVE) {
+                admin_state(cs, st == PURR_ADMIN_ENDED ? 3 : 0, 0);
                 break;
             }
         }
@@ -1000,7 +1150,7 @@ static void serve(void)
     for (;;) {
         purr_net_status_t ns;
         purr_net_status(&ns);
-        if (!enabled() || !ns.connected) {
+        if (!listening() || !ns.connected) {
             break;
         }
         fd_set rs;
@@ -1047,7 +1197,7 @@ static void host_task(void *arg)
     for (;;) {
         purr_net_status_t ns;
         purr_net_status(&ns);
-        if (enabled() && ns.connected) {
+        if (listening() && ns.connected) {
             serve();
         }
         vTaskDelay(pdMS_TO_TICKS(2000));

@@ -7,6 +7,7 @@ import struct
 import subprocess
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -113,6 +114,72 @@ def scene_tests(d):
         r = subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + os.path.join(d, "chrome"), "--enable-logging=stderr",
                             "--virtual-time-budget=2000", "--dump-dom", "file://" + os.path.join(d, "page.html")], capture_output=True, text=True, timeout=90)
         check('<div id="s">drawn</div>' in r.stdout and "Uncaught" not in r.stderr, "the page draws a tree without a script error")
+
+
+def admin_tests():
+    """The administrator sign-in's messages (RemoteDisplay/SPEC.md 4c) against a stand-in device on a plain socket."""
+    def serve(listener, how, got):
+        c, _ = listener.accept()
+
+        def rx():
+            typ, _, _, n = struct.unpack("<BBHI", purrlink.recv_exact(c, 8))
+            return typ, purrlink.recv_exact(c, n)
+
+        def tx(typ, body=b""):
+            c.sendall(struct.pack("<BBHI", typ, 0, 0, len(body)) + body)
+
+        try:
+            got["mode"] = rx()[1][-1]
+            tx(purrlink.T_WELCOME, struct.pack("<BBBBHHHBBI", 1, 0, 0, 1, 320, 240, 4096, 1, 3, 1))
+            got["ask"] = rx()
+            if how == "refuse":
+                tx(purrlink.T_ADMIN, b"\x02\x00wrong password\0")
+                return
+            tx(purrlink.T_ADMIN, b"\x02\x01warned\0")
+            tx(purrlink.T_ADMIN, bytes([7, 1, 30]))
+            if how == "cancel":
+                tx(purrlink.T_ADMIN, bytes([7, 0, 0]))
+                time.sleep(0.3)
+                return
+            tx(purrlink.T_ADMIN, bytes([7, 2, 0]))
+            tx(purrlink.T_FILL, struct.pack("<HHHHH", 0, 0, 320, 240, 0x1234))
+            tx(purrlink.T_PRESENT, struct.pack("<I", 7))
+            got["after"] = []
+            while True:
+                got["after"].append(rx())
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            c.close()
+
+    link = types.SimpleNamespace(lock=threading.Lock())
+    for how in ("refuse", "cancel", "accept"):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        got = {}
+        thread = threading.Thread(target=serve, args=(listener, how, got), daemon=True)
+        thread.start()
+        screen = purrlink.AdminScreen(link, "127.0.0.1", listener.getsockname()[1], None)
+        said, why = [], ""
+        try:
+            screen.sign_in("alex", "stand-in", said.append)
+            for _ in range(20):
+                screen.step()
+        except (purrlink.Fail, ConnectionError) as e:
+            why = str(e)
+        screen.end()
+        thread.join(5)
+        listener.close()
+        if how == "refuse":
+            check(got.get("mode") == 3 and got.get("ask") == (purrlink.T_ADMIN, b"\x01\x04alex\x08stand-in"), "admin: asks in mode 3 with the account and password")
+            check("wrong password" in why, "admin: a refusal says why")
+        elif how == "cancel":
+            check("cancelled" in why, "admin: cancelled at the device")
+        else:
+            sent = [t for t, _ in got.get("after", [])]
+            check(screen.frames == 1 and screen.fb[:2] == b"\x34\x12" and purrlink.T_ACK in sent, "admin: after the warning the screen is drawn and acknowledged")
+            check((purrlink.T_ADMIN, b"\x06") in got.get("after", []), "admin: ending it says so")
 
 
 def main():
@@ -300,6 +367,7 @@ def main():
         check(a.call("pxs_forget", bid) == 1 and not a.paired(), "forget")
         check(os.stat(os.path.join(d, "a", "identity")).st_mode & 0o77 == 0, "the key file is private")
         scene_tests(d)
+        admin_tests()
     finally:
         for link in (a, b):
             if link is not None:

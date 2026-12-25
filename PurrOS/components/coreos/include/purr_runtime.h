@@ -136,6 +136,7 @@ typedef struct {
     uint8_t  flags;                    /* effective: header flags with rules applied */
     uint8_t  unresponsive;             /* already reported */
     uint8_t  pinned;
+    uint8_t  away;                     /* its screen is shown on another display: it keeps running, is not paused and not closed for memory */
     uint8_t  frozen;                   /* the host has stopped its task (state SUSPENDED); thawed before any event */
     uint32_t memory;                   /* bytes held (rule override or header) */
     uint32_t started_ms, last_used_ms, last_beat_ms;
@@ -224,6 +225,9 @@ int purr_rt_focus(purr_rt_t *rt, int id);
 int purr_rt_background(purr_rt_t *rt, int id);   /* leaves the foreground; keeps running if allowed */
 int purr_rt_suspend(purr_rt_t *rt, int id);
 int purr_rt_resume(purr_rt_t *rt, int id);       /* same as focus for a suspended app */
+/* Its screen moves to (on 1) or back from (on 0) another display (purr_ui_move.c). While away it runs whatever is in front here: it is resumed
+ * if it was stopped, it is not paused when it leaves the front, and it cannot be suspended or closed to free memory. */
+int purr_rt_away(purr_rt_t *rt, int id, int on);
 
 /* Resolves "3", "notes", "active", "next", "prev" to an instance id, or 0. */
 int purr_rt_ref(purr_rt_t *rt, const char *ref);

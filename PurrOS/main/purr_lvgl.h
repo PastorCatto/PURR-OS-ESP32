@@ -94,6 +94,10 @@ void purr_lvgl_set_edge_swipe(void (*cb)(void));
 
 /* A hook that sees every key before it is delivered (an LVGL key code, or the ASCII character). Return 1 to consume it. NULL turns it off. UI task. */
 void purr_lvgl_set_key_hook(int (*cb)(uint32_t key));
+/* Every key typed on this device goes to this group and nowhere else: no key map, no hook, and keys from a mirrored screen are dropped (a remote administrator's
+ * session, purr_admin.c). NULL turns it off; the caller then sets the group back. UI task. */
+struct lv_group_t;
+void purr_lvgl_set_key_capture(struct lv_group_t *group);
 /* Rewrites a typed key before the hook and LVGL see it (a shell maps W A S D E Q to the keys a trackball or a gamepad gives, so the same screens can be driven, and tested in the emulator, from the
  * keyboard). The map decides when: it leaves a letter alone while a text box has the focus. Trackball and gamepad keys are not mapped. */
 void purr_lvgl_set_key_map(uint32_t (*fn)(uint32_t key));

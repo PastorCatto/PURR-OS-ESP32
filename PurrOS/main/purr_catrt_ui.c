@@ -27,6 +27,7 @@
 #include "purr_ui_core.h"
 #include "purr_ui_theme.h"
 #include "purr_ui_icons.h"
+#include "purr_ui_move.h"
 #include "purr_shell.h"
 
 #define TAG "ui-cc"
@@ -41,6 +42,7 @@ typedef struct {
     int back_app;
     int light;                                          /* win_style(PURR_UI_STYLE_LIGHT): a white list with dark text */
     int open;
+    int moved;                                          /* shown on another display (purr_ui_move.c): the local keys and Back leave it alone */
     int count;
     lv_obj_t *w[PURR_CC_UI_MAX_WIDGETS];               /* handle = index + 1 */
 } win_t;
@@ -68,16 +70,23 @@ typedef struct {
 
 static void win_layout_one(win_t *w)
 {
-    int dw = w10m_disp_w(), dh = w10m_disp_h();
+    int dw = w10m_disp_w(), dh = w10m_disp_h(), top = W10M_STATUS_H;
     int cw = dw - W10M_NAV_W;                        /* the content rectangle: the key bar may be at the side */
-    lv_obj_set_size(w->sheet, cw, dh - W10M_STATUS_H - W10M_NAV_H);
-    lv_obj_set_pos(w->sheet, w->open ? 0 : dw, W10M_STATUS_H);
+    int ch = dh - W10M_STATUS_H - W10M_NAV_H;
+    if (w->moved) {                                  /* the whole of the other display: it has no status or key strips */
+        lv_display_t *d = lv_obj_get_display(w->sheet);
+        cw = dw = lv_display_get_horizontal_resolution(d);
+        ch = lv_display_get_vertical_resolution(d);
+        top = 0;
+    }
+    lv_obj_set_size(w->sheet, cw, ch);
+    lv_obj_set_pos(w->sheet, w->open ? 0 : dw, top);
     lv_obj_set_size(w->head, cw, HEAD_H);
-    lv_obj_set_size(w->body, cw, dh - W10M_STATUS_H - W10M_NAV_H - HEAD_H);
+    lv_obj_set_size(w->body, cw, ch - HEAD_H);
     lv_obj_align(w->body, LV_ALIGN_TOP_LEFT, 0, HEAD_H);
     for (int i = 0; i < PURR_CC_UI_MAX_WIDGETS; i++) {
         if (w->w[i] != NULL && lv_obj_has_flag(w->w[i], LV_OBJ_FLAG_USER_1)) {      /* a text area that fills */
-            lv_obj_set_height(w->w[i], dh - W10M_STATUS_H - W10M_NAV_H - HEAD_H - 16);
+            lv_obj_set_height(w->w[i], ch - HEAD_H - 16);
         }
     }
     if (!w->open) {
@@ -98,7 +107,7 @@ static void back_clicked(lv_event_t *e)
 int purr_catrt_ui_is_open(void)
 {
     for (int i = 0; i < PURR_RT_MAX_APPS; i++) {
-        if (s_win[i].used && s_win[i].open) {
+        if (s_win[i].used && s_win[i].open && !s_win[i].moved) {
             return 1;
         }
     }
@@ -109,7 +118,7 @@ int purr_catrt_ui_is_open(void)
 lv_obj_t *purr_catrt_ui_front(void)
 {
     for (int i = 0; i < PURR_RT_MAX_APPS; i++) {
-        if (s_win[i].used && s_win[i].open) {
+        if (s_win[i].used && s_win[i].open && !s_win[i].moved) {
             return s_win[i].sheet;
         }
     }
@@ -119,7 +128,7 @@ lv_obj_t *purr_catrt_ui_front(void)
 int purr_catrt_ui_back(void)
 {
     for (int i = 0; i < PURR_RT_MAX_APPS; i++) {
-        if (s_win[i].used && s_win[i].open) {
+        if (s_win[i].used && s_win[i].open && !s_win[i].moved) {
             if (s_win[i].back_app) {
                 purr_catrt_post_ui(i, 0, "back");
             } else {
@@ -217,6 +226,9 @@ static void anim_done(lv_anim_t *a)
 
 static void win_show(win_t *w, int open)
 {
+    if (w->moved) {                                  /* it stays on the other display until it comes back */
+        return;
+    }
     w->open = open;
     lv_indev_t *kb = purr_lvgl_keypad();
     if (open) {
@@ -247,6 +259,13 @@ static void win_destroy(win_t *w)
     lv_anim_delete(w->sheet, x_cb);
     lv_obj_delete(w->sheet);
     lv_group_delete(w->group);
+    if (w->moved) {
+        char name[PURR_RT_NAME_LEN];
+        snprintf(name, sizeof(name), "%s", w->name);
+        memset(w, 0, sizeof(*w));
+        purr_ui_move_gone(name);
+        return;
+    }
     memset(w, 0, sizeof(*w));
 }
 
@@ -1148,6 +1167,10 @@ static void *life_cb(void *arg)
         if (!w->used) {
             win_create(l->slot, l->name);               /* an app with nothing drawn yet still gets its window */
         }
+        if (w->moved) {                                 /* opened on this device: it comes back */
+            purr_catrt_ui_return(w->name);
+            purr_ui_move_gone(w->name);
+        }
         win_show(w, 1);
     } else if (l->ev == PURR_RT_EV_PAUSE && w->used) {
         win_show(w, 0);
@@ -1178,12 +1201,65 @@ static void *layout_cb(void *arg)
 int purr_catrt_ui_scroll(int dy)
 {
     for (int i = 0; i < PURR_RT_MAX_APPS; i++) {
-        if (s_win[i].used && s_win[i].open && s_win[i].body != NULL) {
+        if (s_win[i].used && s_win[i].open && !s_win[i].moved && s_win[i].body != NULL) {
             lv_obj_scroll_by(s_win[i].body, 0, -dy, LV_ANIM_OFF);
             return 1;
         }
     }
     return 0;
+}
+
+static win_t *win_named(const char *app)
+{
+    for (int i = 0; i < PURR_RT_MAX_APPS; i++) {
+        if (s_win[i].used && strcmp(s_win[i].name, app) == 0) {
+            return &s_win[i];
+        }
+    }
+    return NULL;
+}
+
+lv_obj_t *purr_catrt_ui_head(const char *app)
+{
+    win_t *w = win_named(app);
+    return w != NULL ? w->head : NULL;
+}
+
+lv_group_t *purr_catrt_ui_group(const char *app)
+{
+    win_t *w = win_named(app);
+    return w != NULL ? w->group : NULL;
+}
+
+int purr_catrt_ui_move(const char *app, lv_obj_t *screen)
+{
+    win_t *w = win_named(app);
+    if (w == NULL || screen == NULL) {
+        return 0;
+    }
+    lv_indev_t *kb = purr_lvgl_keypad();
+    if (kb != NULL && lv_indev_get_group(kb) == w->group) {
+        lv_indev_set_group(kb, NULL);
+    }
+    lv_anim_delete(w->sheet, x_cb);
+    lv_obj_set_parent(w->sheet, screen);
+    w->moved = 1;
+    w->open = 1;
+    lv_obj_remove_flag(w->sheet, LV_OBJ_FLAG_HIDDEN);
+    win_layout_one(w);
+    return 1;
+}
+
+void purr_catrt_ui_return(const char *app)
+{
+    win_t *w = win_named(app);
+    if (w == NULL || !w->moved) {
+        return;
+    }
+    lv_obj_set_parent(w->sheet, lv_screen_active());
+    w->moved = 0;
+    w->open = 0;                                        /* it shows here again when it is in front */
+    win_layout_one(w);
 }
 
 void purr_catrt_ui_layout(void)

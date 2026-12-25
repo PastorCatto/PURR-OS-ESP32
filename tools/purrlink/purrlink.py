@@ -65,6 +65,8 @@ CAP_FILL, CAP_TOUCH, CAP_KEYS, CAP_SHELLONLY = 1, 8, 16, 32
 IN_DOWN, IN_MOVE, IN_UP, IN_KEY = 0, 1, 2, 3
 T_SCENE, T_NODE, T_DROP, T_COMMIT = 0x60, 0x61, 0x62, 0x65          # the secondary GPU (RemoteDisplay/SPEC.md 7c)
 MODE_EXTEND, MODE_GPU = 1, 2
+MODE_ADMIN, T_ADMIN = 3, 0x52                                # a remote administrator (RemoteDisplay/SPEC.md 4c)
+ADMIN_ASK, ADMIN_RESULT, ADMIN_CLOSE, ADMIN_STATE = 1, 2, 6, 7
 SCENE_NODE = struct.Struct("<HHHBBhhhhHBBHHBBIHH")               # purr_rdscene.h's node record, its 34 fixed bytes
 SCENE_MAX_NODES = SCENE_MAX_TEXT = 512
 
@@ -520,6 +522,79 @@ class Screen:
         return png(bytes(self.fb), self.width, self.height)
 
 
+class AdminScreen(Screen):
+    """A remote administrator's desktop (SPEC.md 4c): the sign-in and the local user's warning first, then the viewer. It never
+    reconnects by itself: the device restarts when a session ends, and another one takes the password again."""
+
+    def __init__(self, link, host, port, peer, width=320, height=240):
+        super().__init__(link, host, port, peer, width, height, mode=MODE_ADMIN)
+
+    def sign_in(self, user, password, say):
+        u, p = user.encode(), password.encode()
+        if not 0 < len(u) <= 24 or not 0 < len(p) <= 64:
+            raise Fail("name or password too long, or empty")
+        self.stream = Stream(self.link, self.host, self.port, self.peer, timeout=40)     # the device answers after checking the password
+        self.stream.send(T_HELLO, hello(self.width, self.height, CAP_FILL | CAP_TOUCH | CAP_KEYS, MODE_ADMIN))
+        typ, body = self.stream.recv()
+        if typ == T_ERROR:
+            raise Fail("remote sign-in is off on that device") if body[:1] == b"\x04" else device_error(body)
+        if typ != T_WELCOME or welcome(body)["mode"] != MODE_ADMIN:
+            raise Fail("that device's software has no remote sign-in")
+        self.stream.send(T_ADMIN, bytes([ADMIN_ASK, len(u)]) + u + bytes([len(p)]) + p)
+        pinged = time.monotonic()
+        while True:
+            if time.monotonic() - pinged > 1:                   # silence at the end of the warning cancels it
+                self.stream.send(T_PING, bytes(4))
+                pinged = time.monotonic()
+            if not select.select([self.stream.sock], [], [], 0.25)[0]:
+                continue
+            typ, body = self.stream.recv()
+            if typ == T_ADMIN and body[:1] == bytes([ADMIN_RESULT]):
+                if body[1:2] != b"\x01":
+                    raise Fail("the device refused: " + clean(body[2:].rstrip(b"\0")))
+                say("Signed in. The person at the device is being warned; Ctrl+C cancels.")
+            elif typ == T_ADMIN and body[:1] == bytes([ADMIN_STATE]) and len(body) >= 3:
+                if body[1] == 2:
+                    break
+                if body[1] != 1:
+                    raise Fail("cancelled at the device" if body[1] == 0 else "the session ended")
+                if body[2] % 5 == 0 or body[2] <= 3:
+                    say("Signing them out in %d s" % body[2])
+            elif typ in (T_BYE, T_ERROR):
+                raise Fail("the device ended the session")
+        self._note("connected")
+
+    def handle(self, typ, body):
+        if typ == T_ADMIN and body[:1] == bytes([ADMIN_STATE]) and body[1:2] != b"\x02":
+            raise ConnectionError("the session ended")
+        super().handle(typ, body)
+
+    def run(self):
+        try:
+            pinged = time.monotonic()
+            while not self._stop.is_set():
+                self.step()
+                if time.monotonic() - pinged > 2:
+                    self.stream.send(T_PING, bytes(4))
+                    pinged = time.monotonic()
+        except (OSError, ConnectionError, Fail) as e:
+            self._note("the session is over: %s" % e)
+        finally:
+            self.end()
+
+    def end(self):
+        """Ends the warning or the session; the device restarts from a session."""
+        stream, self.stream = self.stream, None
+        if stream is None:
+            return
+        try:
+            stream.send(T_ADMIN, bytes([ADMIN_CLOSE]))
+            stream.send(T_BYE, b"\0")
+        except (OSError, ConnectionError):
+            pass                                              # already gone
+        stream.close()
+
+
 def png(fb, w, h):
     rows = bytearray()
     for y in range(h):
@@ -863,14 +938,19 @@ def cmd_screen(link, a):
         screen.stream.send(T_BYE, b"\0")
         screen.stream.close()
         return
+    view_in_browser(screen, a.port)
+
+
+def view_in_browser(screen, port):
+    """Serves an open screen to a browser on this computer only, until Ctrl+C."""
     token = secrets.token_urlsafe(18)
     try:
-        server = web_server(screen, a.port, token)
+        server = web_server(screen, port, token)
     except OSError as e:
-        raise Fail("port %d is in use (--port): %s" % (a.port, e)) from None
+        raise Fail("port %d is in use (--port): %s" % (port, e)) from None
     thread = threading.Thread(target=screen.run, daemon=True)
     thread.start()
-    print("Open  http://127.0.0.1:%d/?t=%s\nCtrl+C ends it." % (a.port, token))
+    print("Open  http://127.0.0.1:%d/?t=%s\nCtrl+C ends it." % (port, token))
     try:
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
@@ -879,6 +959,23 @@ def cmd_screen(link, a):
         screen.stop()
         thread.join(timeout=5)
         server.server_close()
+
+
+def cmd_admin(link, a):
+    host, port, peer = target(link, a.who)
+    if peer is None:
+        raise Fail("remote sign-in needs pairing first (purrlink.py pair %s)" % a.who)
+    w, h = parse_size(a.size)
+    screen = AdminScreen(link, host, port, peer, w, h)
+    user = a.user or input("Administrator account: ").strip()
+    try:
+        screen.sign_in(user, getpass.getpass("Password (sent only to %s, encrypted): " % a.who), lambda line: print(line, flush=True))
+        print("The device is yours.")
+        view_in_browser(screen, a.port)
+    except KeyboardInterrupt:
+        print("\nEnded.")
+    finally:
+        screen.end()
 
 
 class RemoteShell:
@@ -1469,6 +1566,8 @@ def main(argv=None):
     s.add_argument("--gpu", action="store_true", help="a second screen drawn here from its description, not from pixels"); s.add_argument("--plain", action="store_true", help="do not use pairing (only an emulator with nothing paired accepts this)")
     s.add_argument("--shot", metavar="FILE.png"); s.add_argument("--tap", action="append", metavar="X,Y"); s.add_argument("--seconds", type=float, default=3); s.set_defaults(fn=cmd_screen)
     s = sub.add_parser("shell"); s.add_argument("who"); s.add_argument("--user"); s.set_defaults(fn=cmd_shell)
+    s = sub.add_parser("admin", help="sign in to a paired device as its administrator and use it from here")
+    s.add_argument("who"); s.add_argument("--user"); s.add_argument("--port", type=int, default=8787); s.add_argument("--size", default="320x240"); s.set_defaults(fn=cmd_admin)
     s = sub.add_parser("setup"); s.add_argument("who"); s.set_defaults(fn=cmd_setup)
     s = sub.add_parser("node", help="a paired device's command line over the link"); s.add_argument("who"); s.add_argument("--user"); s.set_defaults(fn=cmd_node)
     s = sub.add_parser("update", help="give a node a new system over the link")

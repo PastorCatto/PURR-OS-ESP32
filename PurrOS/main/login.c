@@ -651,6 +651,10 @@ int purr_login_autologin(void)
     /* Only with developer mode active for THIS boot, as the bootloader's handoff reports it. A secure
      * device, or one whose signed trust block locks developer mode out, therefore never signs in on its
      * own, whatever a file says. */
+    if (purr_settings_kv_int("login.skip_once", 0)) {       /* a remote administrator's session ended (purr_admin.c): this start asks who is there */
+        (void)purr_settings_kv_set("login.skip_once", "0");
+        return 0;
+    }
     int dev = purr_security_dev_active();
     ESP_LOGI("login", "automatic sign-in check: developer mode active this boot = %d", dev);
     if (!dev) {
@@ -677,6 +681,27 @@ int purr_login_autologin(void)
     s_is_root = 0;
     s_auto_used = 1;
     ESP_LOGW("login", "AUTOMATIC SIGN-IN as %s (no password asked)", u->name);
+    return 1;
+}
+
+/* A remote administrator's session (purr_admin.c). The password is checked first, without signing in; the switch happens after the warning. */
+int purr_login_check_admin(const char *name, const char *password)
+{
+    ensure_loaded();
+    purr_user_t *u = name != NULL && strcmp(name, "root") != 0 ? purr_user_list_find(&s_users, name) : NULL;
+    return u != NULL && u->role == PURR_ROLE_USER_ADMIN && password != NULL && purr_shadow_check(&s_shadow, name, password);
+}
+
+int purr_login_take_over(const char *name)
+{
+    ensure_loaded();
+    purr_user_t *u = name != NULL ? purr_user_list_find(&s_users, name) : NULL;
+    if (u == NULL || u->role != PURR_ROLE_USER_ADMIN) {
+        return 0;
+    }
+    s_current = *u;                                     /* memory only: the session ends with a restart */
+    s_is_root = 0;
+    s_elevated = 0;
     return 1;
 }
 

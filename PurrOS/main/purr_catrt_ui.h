@@ -22,5 +22,10 @@ lv_obj_t *purr_catrt_ui_front(void);
 
 /* Scrolls the window that is on screen, if an app's window is: dy > 0 shows what is further down. 1 if there was one to scroll. UI task. */
 int purr_catrt_ui_scroll(int dy);
+/* An app's window on another display (purr_ui_move.c). UI task. move: 1 when it moved. return: back to this device, shown when the app is in front. */
+int purr_catrt_ui_move(const char *app, lv_obj_t *screen);
+void purr_catrt_ui_return(const char *app);
+lv_group_t *purr_catrt_ui_group(const char *app);      /* its keyboard group, or NULL */
+lv_obj_t *purr_catrt_ui_head(const char *app);         /* its title bar, or NULL */
 
 #endif /* PURR_CATRT_UI_H */

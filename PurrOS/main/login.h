@@ -31,6 +31,9 @@ void purr_login_skip(const char *name, purr_user_role_t role);
 purr_user_list_t *purr_login_users(void);
 purr_shadow_list_t *purr_login_shadow(void);
 int purr_login_persist(void);          /* 0 on success */
+/* A remote administrator (purr_admin.c): check the account and password without signing in, then make the session theirs (no password: check first). */
+int purr_login_check_admin(const char *name, const char *password);
+int purr_login_take_over(const char *name);
 
 /* The current session. Valid only after purr_login_run(). */
 const purr_user_t *purr_login_current(void);

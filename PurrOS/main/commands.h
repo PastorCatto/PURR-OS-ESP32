@@ -10,6 +10,8 @@
 
 /* The shared, already-mounted root filesystem, for login.c's account files. */
 purr_fs_t *purr_login_fs(void);
+/* Whether the signed-in session may read (PURR_FS_MODE_OREAD) or write (_OWRITE) this path: its owner, or an administrator. */
+int fs_allowed(const char *path, uint8_t need);
 
 /* The table of commands for this build's profile. */
 const purr_cmd_t *purr_commands(int *count);

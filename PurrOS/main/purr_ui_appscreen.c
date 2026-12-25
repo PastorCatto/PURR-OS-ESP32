@@ -41,6 +41,9 @@
 #define SELECTED_BG 0x1E3A48                     /* the chosen row of a list that sends (Holo); other looks tint with their accent */
 
 static lv_obj_t *s_sheet, *s_head, *s_title, *s_body, *s_ta;
+static void (*s_moved_gone)(const char *app);    /* the mover's: a recovery build has no mover */
+static void (*s_moved_back)(void);
+static int s_moved;                 /* the sheet is on another display (purr_ui_move.c): the device's Back and Home leave it alone */
 static lv_group_t *s_group;
 static lv_timer_t *s_poll;
 static int s_open;
@@ -155,9 +158,15 @@ void purr_appscreen_layout(void)
     if (s_sheet == NULL) {
         return;
     }
-    int dw = w10m_disp_w(), dh = w10m_disp_h(), cw = dw - W10M_NAV_W, vh = dh - W10M_STATUS_H - W10M_NAV_H;
+    int dw = w10m_disp_w(), dh = w10m_disp_h(), cw = dw - W10M_NAV_W, vh = dh - W10M_STATUS_H - W10M_NAV_H, top = W10M_STATUS_H;
+    if (s_moved) {                                  /* the whole of the other display */
+        lv_display_t *d = lv_obj_get_display(s_sheet);
+        cw = lv_display_get_horizontal_resolution(d);
+        vh = lv_display_get_vertical_resolution(d);
+        top = 0;
+    }
     lv_obj_set_size(s_sheet, cw, vh);
-    lv_obj_set_pos(s_sheet, 0, W10M_STATUS_H);
+    lv_obj_set_pos(s_sheet, 0, top);
     lv_obj_set_size(s_head, cw, HEAD_H);
     int bh = 0;
     if (!lv_obj_has_flag(s_bar, LV_OBJ_FLAG_HIDDEN)) {
@@ -215,9 +224,9 @@ static void build_sheet(void)
     purr_appscreen_layout();
 }
 
-int purr_appscreen_is_open(void) { return s_open; }
+int purr_appscreen_is_open(void) { return s_open && !s_moved; }
 
-const char *purr_appscreen_app(void) { return s_open ? s_app : NULL; }
+const char *purr_appscreen_app(void) { return s_open && !s_moved ? s_app : NULL; }
 
 /* ---------------------------------------------------------------- actions (the app answers on its own task and may take a moment) */
 
@@ -1062,6 +1071,16 @@ void purr_appscreen_open(const char *app)
         s_poll = lv_timer_create(poll_cb, 1000, NULL);
     }
     int same = s_open && strcmp(app, s_app) == 0;
+    if (s_moved) {                                  /* opening an app here brings the screen back first */
+        char was[sizeof(s_app)];
+        snprintf(was, sizeof(was), "%s", s_app);
+        purr_appscreen_move(NULL, NULL, NULL);
+        if (s_moved_gone != NULL) {
+            s_moved_gone(was);
+        }
+        same = strcmp(app, was) == 0;
+        s_open = same;
+    }
     snprintf(s_app, sizeof(s_app), "%s", app);
     s_open = 1;
     lv_obj_remove_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
@@ -1080,9 +1099,36 @@ void purr_appscreen_open(const char *app)
     }
 }
 
+int purr_appscreen_move(lv_obj_t *screen, void (*gone)(const char *app), void (*back)(void))
+{
+    if (s_sheet == NULL || (screen != NULL && !s_open)) {
+        return 0;
+    }
+    lv_indev_t *kb = purr_lvgl_keypad();
+    if (screen != NULL) {
+        if (kb != NULL && lv_indev_get_group(kb) == s_group) {
+            lv_indev_set_group(kb, NULL);
+        }
+        lv_obj_set_parent(s_sheet, screen);
+        s_moved = 1;
+        s_moved_gone = gone;
+        s_moved_back = back;
+    } else if (s_moved) {
+        lv_obj_set_parent(s_sheet, lv_screen_active());
+        s_moved = 0;
+        s_open = 0;                                  /* back on this device, closed until it is opened */
+        lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
+    }
+    purr_appscreen_layout();
+    return 1;
+}
+
+lv_group_t *purr_appscreen_group(void) { return s_group; }
+lv_obj_t *purr_appscreen_head(void) { return s_head; }
+
 void purr_appscreen_close(void)
 {
-    if (!s_open) {
+    if (!s_open || s_moved) {
         return;
     }
     s_open = 0;
@@ -1105,6 +1151,12 @@ int purr_appscreen_back(void)
         snprintf(s_screen, sizeof(s_screen), "%s", s_stk_screen[s_depth]);
         snprintf(s_args, sizeof(s_args), "%s", s_stk_args[s_depth]);
         show_screen();
+        return 1;
+    }
+    if (s_moved) {
+        if (s_moved_back != NULL) {
+            s_moved_back();                          /* leaving the first screen on the other display brings it back */
+        }
         return 1;
     }
     purr_appscreen_close();

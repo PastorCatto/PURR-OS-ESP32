@@ -37,6 +37,7 @@ python3 tools/purrlink/purrlink.py screen "PURR ab12"  # prints a link to open i
 | `screen ... --gpu` | The same second screen, sent as a description and drawn here: far less data than pixels |
 | `screen ... --shot a.png [--tap X,Y]` | Save one picture and exit; `--tap` presses there first (repeatable) |
 | `shell NAME\|IP [--user NAME]` | The device's command line (asks for the account password) |
+| `admin NAME [--user NAME] [--size WxH]` | Sign in as the device's administrator. Whoever is at the device is warned for 30 seconds (only one of its administrators can cancel), then gets signed out; you get a desktop with a terminal, files and Meshtastic admin in your browser. Ending it restarts the device. A device accepts this only if remote sign-in is on (Settings, Security), and it is off by default; first-boot setup does not offer it yet, so no device accepts it today |
 | `setup NAME` | Set up a new node that asks for it: name, account, Wi-Fi |
 | `wifi NAME SSID` | Hand a Wi-Fi network to a paired device |
 | `send NAME FILE.cat` | Hand a signed app to a paired device (first: Settings, Connectivity, **Receive an app** there). The device checks the signature itself, refuses unsigned packages, and asks before installing |

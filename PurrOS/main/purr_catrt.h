@@ -152,6 +152,7 @@ typedef struct {
 int purr_catrt_tasks(purr_catrt_task_t *out, int max);          /* how many were written */
 void purr_catrt_home(void);                                     /* the app in front steps back to the start screen without closing; returns at once */
 void purr_catrt_focus_slot(int slot);                           /* brings it to the front; returns at once (the switch happens on the manager's task) */
+void purr_catrt_away(int slot, int on);                         /* its screen is shown on another display (purr_ui_move.c); returns at once */
 /* Queues an event to an app's own task, never blocking. type is PURR_APPEV_*. */
 int purr_catrt_post_event(int slot, int type, int arg, const char *name);
 /* The power code registers to hear when an app stops and when it leaves the front. */

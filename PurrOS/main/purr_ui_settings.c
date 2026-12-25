@@ -21,6 +21,7 @@
  * Work that takes a while (a scan, a Wi-Fi connection, hashing a password, fetching an app) runs on
  * a short worker task, one at a time, and reports back to the page that asked.
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,9 @@
 #include "purr_shell.h"
 #include "purr_wallpaper.h"
 #include "purr_rd_host.h"
+#include "purr_runtime.h"
+#include "purr_admin.h"
+#include "purr_ui_move.h"
 #include "purr_link.h"
 #include "purr_share_rx.h"
 #include "purr_share_tx.h"
@@ -105,6 +109,7 @@ typedef enum {
     PAGE_SDFORMAT,                      /* Hardware > SD card > "Format card..." */
     PAGE_ACTIVITY,                      /* "Security": what apps asked the system for (administrators); from the app list or Security */
     PAGE_ACTIVITY_APP,                  /* one app, or one finding about it */
+    PAGE_SCREENS,                       /* Connectivity > Second screens: what a second screen shows and where it sits */
 } page_t;
 
 typedef struct {
@@ -623,6 +628,8 @@ static void interface_block(void)
     }
 }
 
+static void screens_open_cb(lv_event_t *e);
+
 static void remote_display_block(void)
 {
     cm_title(s_body, "Remote display");
@@ -631,6 +638,7 @@ static void remote_display_block(void)
     if (!acting_admin()) {
         lv_obj_add_state(rd, LV_STATE_DISABLED);
     }
+    cm_row(s_body, "Second screens", "What they show and where they sit", 1, screens_open_cb, NULL);
 }
 
 static void page_system(void)
@@ -1660,6 +1668,66 @@ static void link_section(void)
 }
 
 /* The 4.4-style shell's Connectivity page: what talks to other PURR devices (the proximity link, the remote display to a PURR OS Mini). */
+/* Second screens (the owner's mock-up, 2026-12-24): the one connected now, what it shows, where it sits. */
+static void screens_open_cb(lv_event_t *e)
+{
+    (void)e;
+    show_page(PAGE_SCREENS);
+}
+
+static void screens_companion_cb(lv_event_t *e)
+{
+    (void)e;
+    purr_ui_move_return();                              /* the app there comes back; the companion shows again */
+    show_page(PAGE_SCREENS);
+}
+
+static void screens_side_cb(lv_event_t *e)
+{
+    char v[12];
+    snprintf(v, sizeof(v), "%d", (int)lv_dropdown_get_selected(lv_event_get_target(e)));
+    (void)purr_settings_kv_set("remote.side", v);
+}
+
+static void row_check(lv_obj_t *row)
+{
+    lv_obj_t *m = lv_label_create(row);
+    lv_label_set_text(m, LV_SYMBOL_OK);
+    lv_obj_set_style_text_font(m, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(m, purr_theme_accent_color(), 0);
+    lv_obj_align(m, LV_ALIGN_RIGHT_MID, -6, 0);
+}
+
+static void page_screens(void)
+{
+    char name[32] = "", size[40];
+    int w = 0, h = 0;
+    int connected = purr_rd_host_screen(name, sizeof(name), &w, &h) != 0;
+    if (connected) {
+        snprintf(size, sizeof(size), "%d x %d, connected", w, h);
+        cm_text(s_body, name);
+        cm_dim(s_body, size);
+    } else {
+        cm_text(s_body, "None connected");
+        cm_dim(s_body, "A paired computer can connect as a second screen.");
+    }
+    const char *moved = purr_ui_move_current();
+    char app[PURR_RT_NAME_LEN] = "";
+    if (moved != NULL) {
+        snprintf(app, sizeof(app), "%s", moved);
+        app[0] = (char)toupper((unsigned char)app[0]);
+    }
+    section_caption("Shows");
+    lv_obj_t *companion = cm_row(s_body, "Companion", "Clock and notifications", connected, moved != NULL ? screens_companion_cb : NULL, NULL);
+    lv_obj_t *other = cm_row(s_body, "An app", app[0] != '\0' ? app : "Move one there from Recents", connected, NULL, NULL);
+    if (connected) {
+        row_check(moved != NULL ? other : companion);
+    }
+    section_caption("Sits");
+    cm_dropdown(s_body, "Right of this screen\nLeft of this screen\nAbove this screen\nBelow this screen",
+                purr_settings_kv_int("remote.side", 0), LV_PCT(100), screens_side_cb);
+}
+
 static void page_connect(void)
 {
     remote_display_block();
@@ -2861,6 +2929,38 @@ static void act_open_cb(lv_event_t *e)
     show_page(PAGE_ACTIVITY);
 }
 
+/* A paired administrator's remote sign-in (purr_admin.c). Only setup turns it on; here it can only be turned off. */
+static void sec_remote_admin_cb(lv_event_t *e)
+{
+    lv_obj_t *sw = lv_event_get_target(e);
+    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) {
+        lv_obj_remove_state(sw, LV_STATE_CHECKED);
+        lv_label_set_text(s_status, "Turning it on again takes setup.");
+        return;
+    }
+    purr_admin_set_allowed(0);
+}
+
+static void remote_admin_block(void)
+{
+    section_caption("Remote administrator");
+    lv_obj_t *row = cm_row(s_body, "Allow remote sign-in",
+                           purr_settings_kv_int("remote.admin.setup", 0) ? "Chosen at setup: on" : "Chosen at setup: off",
+                           1, NULL, NULL);
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_set_size(sw, 44, 22);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
+    if (purr_admin_allowed()) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(sw, sec_remote_admin_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    if (!acting_admin()) {
+        lv_obj_add_state(sw, LV_STATE_DISABLED);
+    }
+    cm_dim(s_body, "A paired administrator can sign you out after a 30 second warning and use this device from elsewhere. "
+                   "You can turn this off here. Turning it on again takes setup.");
+}
+
 static void page_security(void)
 {
     cm_title(s_body, "Security");
@@ -2887,6 +2987,9 @@ static void page_security(void)
         lv_obj_add_state(s_sec_enforce_sw, LV_STATE_DISABLED);
         cm_dim(s_body, "Only an administrator can change this.");
     }
+
+    cm_space(s_body, 4);
+    remote_admin_block();
 
     cm_space(s_body, 4);
     cm_title(s_body, "Privacy");
@@ -3530,13 +3633,14 @@ static const char *page_title(page_t p)
     case PAGE_ABOUT:     return "About";
     case PAGE_PURR:      return "PURR tweaks";
     case PAGE_SEND:      return "Send an app";
+    case PAGE_SCREENS:   return "Second screens";
     default:             return "Settings";
     }
 }
 
 static page_t page_parent(page_t p)
 {
-    if (p == PAGE_SEND) {
+    if (p == PAGE_SEND || p == PAGE_SCREENS) {
         return purr_theme_holo() ? PAGE_CONNECT : PAGE_NETWORK;
     }
     if (p == PAGE_SDFORMAT) {
@@ -3628,6 +3732,7 @@ static void show_page(page_t page)
     case PAGE_SHELLS:    page_shells(); break;
     case PAGE_UPDATES:   page_updates(); break;
     case PAGE_CONNECT:   page_connect(); break;
+    case PAGE_SCREENS:   page_screens(); break;
     case PAGE_LICENCES:  page_licences(); break;
 #if CONFIG_PURR_PROFILE_FULL
     case PAGE_SEND:      page_send(); break;
