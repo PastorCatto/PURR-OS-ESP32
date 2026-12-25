@@ -17,6 +17,7 @@ ESSENTIAL = {
     "kbd_i2c.cat": ("kbd_i2c", "Modules/drivers/kbd_i2c_module.c", "kbd_i2c_entry"),
     "gt911.cat": ("gt911", "Modules/drivers/gt911_module.c", "gt911_entry"),
     "st7789.cat": ("st7789", "Modules/drivers/st7789_module.c", "st7789_entry"),
+    "rgbfb.cat": ("rgbfb", "Modules/drivers/rgbfb_module.c", "rgbfb_entry"),        # the Studio virtual machine's screen
     "battery.cat": ("battery-adc", "Modules/drivers/battery_module.c", "battery_entry"),
     "kbd-backlight.cat": ("kbd-backlight", "Modules/drivers/kbd_backlight_module.c", "kbd_backlight_entry"),
     "trackball-gpio-tdeck_plus.cat": ("trackball-gpio", "Modules/drivers/trackball_gpio_module.c", "trackball_gpio_entry"),    # named like the driver index's file, so an update from the Store replaces it
@@ -30,6 +31,7 @@ DEFAULTS = {
     "tdeck_plus": ("st7789.cat", "gt911.cat", "kbd_i2c.cat", "battery.cat", "kbd-backlight.cat", "trackball-gpio-tdeck_plus.cat"),
     "tdeck": ("st7789.cat", "gt911.cat", "kbd_i2c.cat", "battery.cat", "kbd-backlight.cat"),
     "playtime": ("st7789.cat", "gamepad.cat"),
+    "studio": ("rgbfb.cat", "gt911.cat", "kbd_i2c.cat"),
     "heltec_v3": ("lora-sx126x.cat", "ssd1306.cat"),    # a mesh node: the radio's driver and at most four more; the partition keeps the standard ten 8 KB slots (a kernel expects that), the rest stay blank for updates
     "waveshare154": (),                  # the 8 MB e-paper board: no driver of its own yet; its drivers partition (flash map v3) stays blank slots
 }

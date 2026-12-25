@@ -24,6 +24,9 @@ menu "PURR OS"
 
         config PURR_BOARD_PLAYTIME
             bool "Playtime (ESP32-S3, 320x240 ST7789V, gamepad module, no touch)"
+
+        config PURR_BOARD_STUDIO
+            bool "PURR Studio (virtual machine only: 720x1280 screen, touch, keyboard, Ethernet)"
     endchoice
 
     # A server-class device (no screen, remote administration): it signs itself in with no password asked, as the account "setup" while it has none of its own, and as the
@@ -36,7 +39,7 @@ menu "PURR OS"
     # The boards with the colour LCD and enough flash for the LVGL shell. The UI, the setup wizard and the recovery app are built for these.
     config PURR_BOARD_COLOR_LCD
         bool
-        default y if PURR_BOARD_TDECK || PURR_BOARD_TDECK_PLUS || PURR_BOARD_PLAYTIME
+        default y if PURR_BOARD_TDECK || PURR_BOARD_TDECK_PLUS || PURR_BOARD_PLAYTIME || PURR_BOARD_STUDIO
 
     # The Waveshare e-paper board's fast driver (plan3.md, Release 1.2): esp32-ws154 by kuslota (MIT), vendored in components/third_party/esp32-ws154. Without it the board
     # keeps the stock driver (epd1in54.c, one 0.3 s refresh per draw).

@@ -1,0 +1,2 @@
+# PURR Studio virtual machine (plan5.md): 16 MB flash, as the T-Deck Plus.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y

@@ -28,6 +28,7 @@ BOARDS = {"tdeck": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
           "waveshare154": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
           "heltec_v3": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
           "playtime": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
+          "studio": ("xtensa-esp32s3-elf", pimg.CHIP_ESP32S3),
           # "any": ONE app for every device (plan6.md, 1.2 scope: no copy per board). Apps only: the code is compiled with the ESP32-S3 toolchain, which is the chip of every board that has the
           # app runtime today (the T-Deck, the Waveshare, the Heltec, Playtime), and the header says chip any, so the loader takes it on all of them. Drivers and the kernel are board specific.
           "any": ("xtensa-esp32s3-elf", pimg.CHIP_ANY)}

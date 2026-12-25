@@ -513,6 +513,9 @@ esp_err_t purr_lvgl_init(void)
     }
 
     size_t pixels = (size_t)info.width * info.height;
+    if (pixels > 320 * 240 * 4) {                    /* a big screen (the Studio's virtual 720x1280): three screen-sized buffers would take 5.5 MB of the 8 MB of PSRAM */
+        pixels = (size_t)info.width * (info.height / 8);
+    }
     size_t bytes = pixels * sizeof(uint16_t);        /* RGB565 */
     uint8_t *buf = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (buf == NULL) {

@@ -50,6 +50,10 @@ if(CONFIG_PURR_BOARD_PLAYTIME)
     list(APPEND srcs "boards/playtime.c")
 endif()
 
+if(CONFIG_PURR_BOARD_STUDIO)
+    list(APPEND srcs "boards/studio.c")
+endif()
+
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS "include" "../../../Modules/proximity/esp"
                        REQUIRES coreos littlefs esp_partition esp_wifi esp_netif esp_event nvs_flash lwip

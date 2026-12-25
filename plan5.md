@@ -318,3 +318,39 @@ The SDK is brought up to spec with the standalone emulator inside it in Part A o
 **Decided (owner, 2026-12-14):** Kotlin Multiplatform core; custom boards are built **on the phone** (the full SDK and build support inside the app, no PC): natively if possible, else in a Linux ARM64 container; the image is flashed over USB OTG or served as an OTA from the SDK's dev server on the phone. Open questions and the prototype plan are in plan1.md, D16. The SDK rebuild is a later step.
 **Decided (owner, 2026-12-14):** distributed outside the Play Store, somewhat Google compliant; an embedded Termux-like environment (or a proot style container) inside the app is accepted for building. Details and the constraints (foreground service, executables as native libraries, storage warning) are in plan1.md, D16.
 
+
+## PURR Studio on an emulated device (owner, 2026-12-25): design and mock-up approved, step 1 next
+
+Replaces the web Studio of step 4 (`sdk/studio`), which stays until this one works. The command-line tools stay as they are; Studio is a front end to them.
+
+**Owner's requirements:** an emulated device with a tall screen (720x1280; a wide desktop one later) running the 4.4 look on the newest 1.3 release candidate; a Studio app built
+into that OS; a helper in the OS and one on the host (Linux first, then macOS and Windows) that drive the command-line toolkit (pull source, build system images and apps);
+its own update channel; no browser app; keys in a folder in the SDK, the passphrase asked at build time and not remembered; on real devices a developer session (developer
+mode only, each computer approved once on the device, shown, revocable: apps, files, logs, restart, screen, typing). The Android app later works the same way.
+
+Mock-up, approved as drawn: `~/p-private/mockups-waiting/studio.png` (five Studio screens and the T-Deck's approval prompt).
+
+1. **A flavor, not a fork:** a build profile and board of the same source (`CONFIG_PURR_STUDIO`), so new features arrive by rebuilding. Update channel `studio`; the Studio
+   device follows only that one. It runs first-party code only (no downloaded apps), because the signing passphrase is typed into it.
+2. **Emulator** (ESP32-Emulator): board `purr-studio`, ESP32-S3, 16 MB flash with its own flash map, 8 MB PSRAM, touch, keyboard, SD, wired Ethernet. The screen is
+   Espressif's virtual framebuffer (`hw/display/esp_rgb.c`, already in the patched QEMU): its 800x600 limit is raised and its picture sent to the emulator window.
+3. **OS:** the Holo shell in portrait at 2x (the widgets' fixed pixel sizes become dp; larger Roboto; the xhdpi 4.4.4 art), the Studio app, and a helper service that
+   speaks to the host helper over the PURR link (paired once with the six-digit code, encrypted).
+4. **Host helper** (`purrstrap studio`): listens on this computer only, answers only the paired Studio device, and runs a fixed list of actions with checked arguments,
+   never a shell: source status and fast-forward pull, build image, build app, sign, publish, install on a device over its developer session, job output, cancel.
+   Keys stay in `signing_keys/`; Studio is told names and ids only. A passphrase crosses the encrypted link, goes to one signing command in its environment, and is
+   never written, logged or kept.
+5. **Developer session** on real devices, off by default, never on a dev-locked device, "DEV" in the status bar.
+
+**Risks to settle first:** (a) the emulator's known crash when the computer is busy, and Studio builds while it runs: build at low priority with a core left free, and
+close it with the emulator's own session; (b) drawing 720x1280 in emulation may be slow: measure first, fall back to drawing 360x640 shown at twice the size.
+
+**Order:** (1) the emulator screen, booting today's OS at 720x1280, speed measured; (2) host helper and its protocol, tested without screens; (3) portrait 2x Holo and the
+Studio app; (4) the developer session on the T-Deck; (5) macOS and Windows helpers.
+
+**Step 1, the OS half (2026-12-25):** done, in a test image with throwaway keys in the emulator window. Board `studio` (PurrOS/components/kernel/boards/studio.c,
+sdkconfig.board.studio, partitions/studio.csv: the T-Deck Plus's layout for now) and driver `rgbfb` (Modules/drivers/rgbfb_module.c: one whole frame in the screen's
+video memory, no waiting). It boots to the Holo shell at 720x1280; 50 full redraws of the home screen took 20 ms each (the emulator's clock), so no scaled fallback
+is needed. Today's emulator caps the screen at 600 rows and shows nothing in its window (a screendump over QEMU's control socket shows it); the draw buffers are an
+eighth of the screen on screens this big. **Left for step 1:** the emulator half (720x1280 screen, its picture in the window, the board file `purr-studio`).
+
