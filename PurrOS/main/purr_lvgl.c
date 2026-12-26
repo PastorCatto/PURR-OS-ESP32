@@ -541,6 +541,10 @@ esp_err_t purr_lvgl_init(void)
     lv_display_set_dpi(s_lv_display, LV_DPI_DEF * CONFIG_PURR_UI_DENSITY16 / 12);
     lv_theme_default_init(s_lv_display, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED), LV_THEME_DEFAULT_DARK, PURR_FONT(14));
 #endif
+#if CONFIG_PURR_BOARD_STUDIO
+    /* The boot screen is black, and so is what the shell paints this screen: black from the start, or what LVGL draws in between flashes white. */
+    lv_obj_set_style_bg_color(lv_display_get_screen_active(s_lv_display), lv_color_black(), 0);
+#endif
     /* Screen-sized buffers, partial render mode. One, as before; the full OS adds a second and the task that sends while the next one is drawn. */
     uint8_t *buf2 = NULL;
 #if CONFIG_PURR_PROFILE_FULL

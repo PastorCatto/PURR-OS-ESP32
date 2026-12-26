@@ -29,10 +29,35 @@
 
 static const purr_display_v2_t *s_d;
 
+/* The boot look is drawn on a 320x240 canvas. A bigger screen (PURR Studio's 540x960) shows the canvas scaled to fit and centred; both edges of a rectangle go
+ * through the same arithmetic, so neighbouring ones still meet. */
+static int s_num = 1, s_den = 1, s_ox, s_oy;               /* canvas x is at s_ox + x * s_num / s_den on the screen */
+static int s_screen_w = LCD_W, s_screen_h = LCD_H;
+
+static void fit_screen(void)
+{
+    purr_display_info_t info = {0};
+    s_num = s_den = 1;
+    s_ox = s_oy = 0;
+    s_screen_w = LCD_W;
+    s_screen_h = LCD_H;
+    if (s_d->get_info(&info) != 0 || info.width < LCD_W || info.height < LCD_H) {
+        return;                                             /* unknown or smaller: drawn as it is */
+    }
+    s_screen_w = info.width;
+    s_screen_h = info.height;
+    int by_width = s_screen_w * LCD_H <= s_screen_h * LCD_W;
+    s_num = by_width ? s_screen_w : s_screen_h;
+    s_den = by_width ? LCD_W : LCD_H;
+    s_ox = (s_screen_w - LCD_W * s_num / s_den) / 2;
+    s_oy = (s_screen_h - LCD_H * s_num / s_den) / 2;
+}
+
 static void hw_fill(int x, int y, int w, int h, uint16_t c)
 {
     if (s_d != NULL && w > 0 && h > 0) {
-        s_d->fill(x, y, w, h, c);
+        int x0 = x * s_num / s_den, y0 = y * s_num / s_den;
+        s_d->fill(s_ox + x0, s_oy + y0, (x + w) * s_num / s_den - x0, (y + h) * s_num / s_den - y0, c);
     }
 }
 
@@ -47,6 +72,17 @@ static void hw_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int s
     for (int i = 0; s[i]; i++) {
         const uint8_t *g = purr_font_glyph(s[i]);
         int w = 8 * scale;
+        if (s_num != s_den) {                               /* a scaled screen: the glyph goes out as runs of its two colours */
+            for (int r = 0; r < 8; r++) {
+                for (int c = 0, e = 0; c < 8; c = e) {
+                    int on = (g[r] & (0x80 >> c)) != 0;
+                    for (e = c + 1; e < 8 && ((g[r] & (0x80 >> e)) != 0) == on; e++) {
+                    }
+                    hw_fill(x + i * w + c * scale, y + r * scale, (e - c) * scale, scale, on ? fg : bg);
+                }
+            }
+            continue;
+        }
         for (int r = 0; r < 8 * scale; r++) {
             for (int c = 0; c < w; c++) {
                 cell[r * w + c] = (g[r / scale] & (0x80 >> (c / scale))) ? fg : bg;
@@ -63,6 +99,14 @@ static void hw_flush(void) {}
 static int s_active, s_wifi;
 static int s_per_mille;
 static char s_line[34];
+
+static void clear_screen(void)
+{
+    fit_screen();
+    if (s_screen_w > LCD_W || s_screen_h > LCD_H) {
+        s_d->fill(0, 0, s_screen_w, s_screen_h, 0);
+    }
+}
 
 #ifdef PKG_UI_FB
 /* The lock status for the boot logo, from the bootloader's hand-off: 0 locked, 1 unlocked (development mode), 2 not enforced or unsigned. */
@@ -113,6 +157,7 @@ void rs_begin(int wifi_ok)
     }
     s_wifi = wifi_ok;
     purr_console_set_muted(1);                  /* the text console must not paint over the screen */
+    clear_screen();
 #ifdef PKG_UI_FB
     purr_console_set_muted(1);
     s_per_mille = 0;
@@ -141,6 +186,7 @@ void rs_begin_boot(void)
     }
 #ifdef PKG_UI_FB
     purr_console_set_muted(1);                  /* the log text must not paint over the screen */
+    clear_screen();
     s_per_mille = 0;                            /* the animation starts here and follows the start-up steps */
     s_line[0] = '\0';
     show_start(0);
@@ -178,7 +224,7 @@ void rs_end(void)
         return;
     }
     s_active = 0;
-    s_d->fill(0, 0, LCD_W, LCD_H, 0);
+    s_d->fill(0, 0, s_screen_w, s_screen_h, 0);
     purr_console_set_muted(0);                  /* every row is repainted */
 }
 
