@@ -219,7 +219,7 @@ void app_main(void)
     purr_swap_setup(&boot_cli);
 #endif
     purr_modules_setup(&boot_cli);   /* loads/registers display (+ keyboard/touch) from here */
-#if CONFIG_PURR_BOARD_WAVESHARE154
+#if CONFIG_PURR_BOARD_WAVESHARE154 && CONFIG_PURR_PROFILE_FULL     /* purr_sdmmc.c is in the full build only (CMakeLists.txt) */
     purr_sdmmc_register();           /* the card slot */
 #endif
     purr_heap_step("after modules setup");
