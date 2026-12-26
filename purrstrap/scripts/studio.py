@@ -1,4 +1,5 @@
-"""purrstrap studio - the host helper PURR Studio talks to (Studio/SPEC.md). Run `studio pair` once, then `studio serve`."""
+"""purrstrap studio - PURR Studio (Studio/SPEC.md). `studio vm` builds the Studio's machine and runs it with its helper; `studio pair` and `studio serve` are the
+helper on its own."""
 import os
 import sys
 
@@ -33,6 +34,20 @@ def _run(ctx, what, **options):
         return 0
     finally:
         helper.close()
+
+
+def vm(ctx, build, test_keys, fresh, pair, run, keys, dir, emulator, version):
+    sys.path.insert(0, os.path.join(ctx.repo_root, "tools", "studio"))
+    import studio_vm
+    try:
+        studio_vm.main(lambda text: print(text, flush=True), ctx.repo_root, build, test_keys, fresh, pair, run, keys, dir, emulator, version)
+    except studio_vm.Failed as e:
+        ctx.error(str(e))
+        return 1
+    except KeyboardInterrupt:                               # at a passphrase prompt or in the middle of a build
+        ctx.error("stopped")
+        return 1
+    return 0
 
 
 def serve(ctx, dir, keys, port):
@@ -82,9 +97,19 @@ _PORT = Param("port", "int", default=PORT, help="the port the Studio dials (TCP,
 SCRIPT = Script(
     name="studio",
     title="PURR Studio",
-    description="The host helper for PURR Studio: it builds, signs and publishes when the paired Studio asks.",
+    description="PURR Studio: its machine in the emulator, and the host helper that builds, signs and publishes when the paired Studio asks.",
     requires=("cryptography",),
     actions=(
+        Action("vm", "Run the Studio", vm, help="build the Studio's machine if there is none, and run it in the emulator with its helper",
+               params=(Param("build", "bool", default=False, help="build the system again; the machine keeps its account and pairing (asks for the passphrases)"),
+                       Param("test_keys", "bool", default=False, help="a separate test machine with throwaway keys and a ready account; nothing real is used"),
+                       Param("fresh", "bool", default=False, help="forget the machine first: its account, files and pairing"),
+                       Param("pair", "bool", default=False, help="offer pairing again"),
+                       Param("run", "bool", default=True, help="open the window when ready (--no-run only builds)"),
+                       Param("keys", "path", default="", help="the folder of signing keys (default: signing_keys)"),
+                       Param("dir", "path", default="", help="the dev server folder publishing goes to (default: rel/devrepo; test machines have their own)"),
+                       Param("emulator", "path", default="", help="the ESP32-Emulator folder (default: $PURR_EMULATOR, else ~/Projects/ESP32-Emulator)"),
+                       Param("version", "str", default="1.3", help="the version the system is signed as"))),
         Action("serve", "Serve", serve, help="answer the paired Studio (this computer only) until stopped",
                params=(Param("dir", "path", default="rel/devrepo", help="the dev server folder publishing goes to"),
                        Param("keys", "path", default="", help="the folder of signing keys (default: signing_keys)"),

@@ -365,5 +365,8 @@ link beacons to 10.0.2.2:47810 itself. Installing on a real device waits for ste
 a dp: at 720x1280, 1.8 times the pixels, the owner saw it was sluggish to use); a full redraw of the home screen takes 23 ms of the emulator's clock. The widgets'
 fixed pixel sizes are dp now, with larger Roboto and the 4.4.4 art at this size. The app is PurrOS/main/studio/ (Studio/SPEC.md). Seen working in the
 emulator: pairing with six digits, the connection, building surfdemo, signing it with the developer key and publishing to a test folder, a build's progress
-and Cancel. Not yet: a system build from the app, on a device, the studio update channel, and a repository command that builds and runs the Studio machine (only
-a test script does that now).
+and Cancel. Not yet: a system build from the app, on a device, and the studio update channel.
+
+**The machine command (2026-12-25):** `purrstrap studio vm` (Studio/SPEC.md, "The machine") builds the Studio's image (with the owner's keys, or throwaway ones The real machine is hardened (the owner, 2026-12-25): a locked trust block with signatures enforced, and a system built with stack and heap canaries and a watchpoint at the end of each stack; a `--test-keys` machine is a developer's (developer mode, so it can sign itself in). Its start no longer flashes white.
+for a test machine) and runs it with its helper; a rebuild keeps the account and pairing. The system's boot screen is scaled to the panel there
+(PurrOS/main/recovery_screen.c; before, it was a 320x240 picture in the top-left corner).

@@ -40,3 +40,13 @@ CONFIG_PURR_SHELL_HOLO=y
 # 240 MHz while there is something to draw (a scrolled list is CPU work); the power manager lets the CPU idle down to 80 MHz (purr_power_plat.c, plan2.md)
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_PURR_NET_ETH_W5500=y
+
+# Hardened (owner, 2026-12-25): the Studio is where a signing passphrase is typed and builds are started. Stack canaries on every function with a local array or a
+# local whose address is taken, heap canaries, a watchpoint at the end of each task's stack, internal RAM either writable or executable, and no debugger stub that the
+# serial console can start. The device itself is locked by its trust block (tools/studio/studio_vm.py).
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
+CONFIG_HEAP_POISONING_LIGHT=y
+CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+CONFIG_ESP_SYSTEM_MEMPROT_FEATURE=y
+CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME=n

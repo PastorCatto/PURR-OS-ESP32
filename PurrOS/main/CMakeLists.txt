@@ -129,7 +129,16 @@ foreach(carried proximity lora-sx126x meshtastic)
     set(carried_file "${CMAKE_CURRENT_LIST_DIR}/../../out/link/${carried}.cat")
     # A board without PSRAM (the Heltec node) carries the small-buffer build of the proximity driver, made with PURR_MODULE_CFLAGS (plan9.md "Heltec on the bench") and copied
     # under the usual name. Only that one: the full driver's buffers do not fit in internal RAM, so without it nothing is carried and the build says so.
-    if(carried STREQUAL "proximity" AND CONFIG_PURR_EPD_FAST AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-epd.cat")
+    if(CONFIG_PURR_BOARD_STUDIO)
+        # PURR Studio has no radio: it carries only its own build of the link driver (`purrstrap studio vm` makes it), never another board's.
+        set(carried_file "")
+        if(carried STREQUAL "proximity" AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-studio.cat")
+            configure_file("${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-studio.cat" "${CMAKE_CURRENT_BINARY_DIR}/studio/proximity.cat" COPYONLY)
+            set(carried_file "${CMAKE_CURRENT_BINARY_DIR}/studio/proximity.cat")
+        elseif(carried STREQUAL "proximity")
+            message(WARNING "no out/link/proximity-studio.cat: this Studio cannot pair with a computer (purrstrap studio vm makes it)")
+        endif()
+    elseif(carried STREQUAL "proximity" AND CONFIG_PURR_EPD_FAST AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-epd.cat")
         # the e-paper board's build says what it is (tools/hw/build_board_image.sh); copied under the usual name, which the code embeds it by
         configure_file("${CMAKE_CURRENT_LIST_DIR}/../../out/link/proximity-epd.cat" "${CMAKE_CURRENT_BINARY_DIR}/epd/proximity.cat" COPYONLY)
         set(carried_file "${CMAKE_CURRENT_BINARY_DIR}/epd/proximity.cat")

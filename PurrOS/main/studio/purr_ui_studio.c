@@ -442,7 +442,7 @@ static void home(void)
     computer_name(&v, host);
     if (conn == PURR_STUDIO_UNPAIRED || conn == PURR_STUDIO_NO_LINK) {
         card(s_body, "No computer yet", "Not paired", AMBER,
-             conn == PURR_STUDIO_NO_LINK ? "The pairing driver is not loaded." : "On your computer, run: purrstrap studio pair",
+             conn == PURR_STUDIO_NO_LINK ? "The pairing driver is not loaded." : "On your computer, run: purrstrap studio vm",
              conn == PURR_STUDIO_NO_LINK ? NULL : "Then choose it below and compare the six digits.");
         if (conn == PURR_STUDIO_UNPAIRED) {
             section(s_body, "NEARBY COMPUTERS");
@@ -472,7 +472,7 @@ static void home(void)
         }
         snprintf(line, sizeof(line), "Source: %s at %s, %s", v.branch, v.commit, state);
     } else {
-        snprintf(line, sizeof(line), "%s", up ? "Reading the source..." : "On your computer, run: purrstrap studio serve");
+        snprintf(line, sizeof(line), "%s", up ? "Reading the source..." : "On your computer, run: purrstrap studio vm");
     }
     char l1[48];
     snprintf(l1, sizeof(l1), "%s helper, paired", strcmp(v.host, "darwin") == 0 ? "macOS" : strncmp(v.host, "win", 3) == 0 ? "Windows" : "Linux");

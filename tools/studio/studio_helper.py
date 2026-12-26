@@ -70,6 +70,17 @@ class Helper:
         finally:
             self.link.call("pxs_option", OPT_PAIR_WINDOW, 0)
 
+    def pair_while(self, running, yes=None):
+        """Lets one device ask to pair for as long as `running()` holds (the Studio machine's window). True when paired."""
+        try:
+            while running():
+                self.link.call("pxs_option", OPT_PAIR_WINDOW, 300)        # the window closes by itself after 300 s: renewed
+                if purrlink.answer_pairing(self.link, 2, yes):
+                    return True
+            return False
+        finally:
+            self.link.call("pxs_option", OPT_PAIR_WINDOW, 0)
+
     def serve(self):
         while True:
             try:

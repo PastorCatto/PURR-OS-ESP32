@@ -136,14 +136,17 @@ def main():
         peer = fake.wait_for(helper.link.me()[1], seconds=10)
         check(peer is not None, "the Studio finds the helper on the loopback address")
         answered = []
-        t = threading.Thread(target=lambda: answered.append(helper.pair(30, yes=True)), daemon=True)
+        until = time.monotonic() + 45                   # as `studio vm` does it: for as long as the machine's window is open
+        t = threading.Thread(target=lambda: answered.append(helper.pair_while(lambda: time.monotonic() < until, yes=True)), daemon=True)
         t.start()
         time.sleep(0.3)
         fake.call("pxs_option", purrlink.OPT_PAIR_WINDOW, 60)
         fake.call("pxs_pair", peer.ident)
         ok = purrlink.answer_pairing(fake, 30, True)
         t.join(timeout=40)
-        check(ok and answered == [True] and len(helper.link.paired()) == 1, "they pair with six digits")
+        check(ok and answered == [True] and len(helper.link.paired()) == 1, "they pair while the machine's window is open")
+        check(helper.link.call("pxs_option", purrlink.OPT_PAIR_WINDOW, -1000) == 0, "and the pairing window is shut again")
+        check(helper.pair_while(lambda: False, yes=True) is False, "with the window closed nothing is offered")
         check(os.stat(os.path.join(d, "helper", "identity")).st_mode & 0o77 == 0, "the helper's key file is private")
 
         peer = fake.paired()[0]
@@ -190,6 +193,11 @@ def main():
         loud = studio._start("loud", [{"argv": [sys.executable, "-c", "for i in range(5000): print(i)"], "cwd": d}])["job"]
         done, lines, lost = app.wait(loud)
         check(done["state"] == "done" and len(lines) + lost == 5000 and lines[-1] == "4999", "much output: newest kept, the lost ones counted (%d lost)" % lost)
+        os.environ["PURRSTRAP_KEY_PASSWORD"] = "left-in-a-shell"
+        seen = studio._start("env", [{"argv": [sys.executable, "-c", "import os; print(os.environ.get('PURRSTRAP_KEY_PASSWORD', 'none'))"], "cwd": d}])["job"]
+        done, lines, _ = app.wait(seen)
+        del os.environ["PURRSTRAP_KEY_PASSWORD"]
+        check(lines == ["none"], "a job does not get a passphrase left in the helper's shell")
         slow = studio._start("slow", [{"argv": [sys.executable, "-c", "import time; print('go', flush=True); time.sleep(60)"], "cwd": d}])["job"]
         check("busy" in app.ask("system.build", {"board": "tdeck_plus"}).get("error", ""), "one job at a time")
         started = time.monotonic()

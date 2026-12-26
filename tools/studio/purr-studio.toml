@@ -1,0 +1,104 @@
+# The board file `purrstrap studio vm` gives the emulator (the emulator keeps a copy as boards/purr-studio.toml).
+# PURR Studio: an emulated PURR OS device with a tall touch screen.
+#
+# No real hardware stands behind this board. The screen is QEMU's virtual RGB
+# framebuffer (display.esp.rgb, video memory at 0x20000000), which needs no
+# panel on a bus; the OS half is PURR OS's `studio` board. Touch, keyboard, SD
+# card and wired Ethernet are the models the T-Deck Plus VM uses, on the same
+# pins, so the two share their drivers.
+
+[board]
+id = "purr-studio"
+name = "PURR Studio"
+chip = "esp32s3"
+flash_size = "16MB"
+
+[board.psram]
+kind = "octal"
+size = "8MB"
+
+[[bus]]
+id = "fspi"
+kind = "spi"
+controller = 2          # SPI2 / FSPI
+sck = 40
+mosi = 41
+miso = 38
+
+# The virtual Ethernet controller gets a bus of its own; see
+# t-deck-plus-vm.toml. The guest learns about it from the vm-info device.
+[[bus]]
+id = "spi3"
+kind = "spi"
+controller = 3          # SPI3 / HSPI
+sck = 47
+mosi = 48
+miso = 21
+
+[[bus]]
+id = "i2c0"
+kind = "i2c"
+controller = 0
+controllers = [0, 1]
+sda = 18
+scl = 8
+
+[[peripheral]]
+kind = "esp-rgb"
+label = "virtual RGB screen"
+width = 540
+height = 960
+
+[[peripheral]]
+kind = "gt911"
+label = "capacitive touch"
+bus = "i2c0"
+address = 0x5d
+alt_address = 0x14
+irq = 16
+width = 540
+height = 960
+# The T-Deck's mounting (points a quarter turn from the display), so the OS
+# uses one touch mapping for both.
+point_width = 960
+point_height = 540
+rotation = 270
+
+[[peripheral]]
+kind = "tdeck-keyboard"
+label = "BlackBerry QWERTY (ESP32-C3 co-processor)"
+bus = "i2c0"
+address = 0x55
+irq = 46
+
+[[peripheral]]
+kind = "sdcard"
+label = "microSD"
+bus = "fspi"
+cs = 39
+cs_line = 5
+
+# Tells the guest it is in a VM, and where the Ethernet controller is.
+[[peripheral]]
+kind = "vm-info"
+label = "VM info"
+bus = "i2c0"
+address = 0x6e
+nic_host = 3
+nic_sclk = 47
+nic_mosi = 48
+nic_miso = 21
+nic_cs = 9
+
+[[peripheral]]
+kind = "w5500"
+label = "W5500 Ethernet"
+bus = "spi3"
+cs = 9
+cs_line = 0
+framed = true
+
+[support]
+implemented = ["esp-rgb", "gt911", "tdeck-keyboard", "sdcard", "vm-info", "w5500"]
+planned = []
+stubbed = []

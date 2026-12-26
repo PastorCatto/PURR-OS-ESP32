@@ -116,7 +116,9 @@ class Job:
 
     def _step(self, step):
         secret = step.get("secret")
-        env = dict(os.environ, PYTHONUNBUFFERED="1", GIT_TERMINAL_PROMPT="0", **step.get("env", {}))
+        env = dict(os.environ, PYTHONUNBUFFERED="1", GIT_TERMINAL_PROMPT="0")
+        env.pop(SECRET, None)                                  # a passphrase left in the helper's own shell is no job's
+        env.update(step.get("env", {}))
         env.pop(SECRET, None)                           # only a signing step has it, and only the one asked for
         if secret is not None:
             env[SECRET] = secret

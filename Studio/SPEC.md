@@ -2,6 +2,33 @@
 
 The plan and the reasons are in plan5.md ("PURR Studio on an emulated device"). Built: the host side (tools/studio/) and the Studio app in the OS (PurrOS/main/studio/).
 
+## The machine (`purrstrap studio vm`)
+
+    purrstrap studio vm                 runs the Studio's machine with its helper; builds it first if there is none
+    purrstrap studio vm --build         builds the system again; the machine keeps its account, files and pairing
+    purrstrap studio vm --fresh         a new machine
+    purrstrap studio vm --test-keys     a separate test machine: throwaway keys, a ready account, nothing real used
+
+Run it from an ESP-IDF shell when it has to build. A build (tools/studio/studio_vm.py) makes the drivers (signed with the developer key), the system (signed with the
+boot key) and the bootloader, and on a new machine the trust block too; setup then runs on the first start. It asks for the two passphrases (or takes
+PURRSTRAP_KEY_PASSWORD), checks the keys against the source's trust list before asking, hands a passphrase only to the program that signs and keeps none.
+
+The machine is `~/.local/share/purr-studio/real/flash.bin` (a test machine: under `test/`); what a build makes is under `~/.cache/purr-studio/`. While the window is
+open the helper runs in the same program and, until the Studio is paired, offers pairing in that terminal. If a helper already runs on port 47810, only the window opens.
+
+The emulator is the ESP32-Emulator folder (`--emulator`, `PURR_EMULATOR`, else ~/Projects/ESP32-Emulator), built with `cargo build --release`; its board file is
+tools/studio/purr-studio.toml. The link driver is built as out/link/proximity-studio.cat, which only a Studio system carries, so another board's driver there is left
+alone. A test machine is built from a copy of the source whose trust list holds its throwaway keys: the repository is not changed, and its passphrase,
+`throwaway-studio-test`, opens nothing else.
+
+**The machine is hardened.** Its trust block enforces signatures and locks the device (`DEV_LOCKED`): developer mode is ignored, a failed or unsigned image does not
+start, app permissions last one session and the auditor acts on its own. The built-in modules (signed with the developer key) load. The system is built with stack canaries, heap canaries, a watchpoint at the end of each task's
+stack, internal RAM either writable or executable, and no debugger stub from the serial console (PurrOS/sdkconfig.board.studio). The real machine is started without
+`PURR_QEMU_USER_OPTS` and `ESP32_QEMU_ARGS` from the shell, either of which could open a port into it. A test machine has the same system build but is a developer's
+machine, not locked: it is in developer mode so that it signs itself in (the system refuses that otherwise), and it takes those two settings, for tools. The built-in
+modules are signed with the real developer key, which a test machine does not trust, so developer mode is also what lets them load there. The lock is in the trust block,
+so it reaches a machine when the machine is made: `--fresh` for an older one.
+
 ## Who connects to whom
 
 The Studio device dials the computer it runs on: under QEMU's user network that is `10.0.2.2`, which arrives at the computer's `127.0.0.1`. The helper listens there only,
@@ -64,7 +91,8 @@ never allowed, and it has no Store.
 
 ## Security
 
-- Listens on this computer only. Pairing happens only while `studio pair` is waiting, with the six digits confirmed on both sides; the helper's list of paired devices is
+- Listens on this computer only. Pairing happens only while `studio pair` is waiting, or `studio vm` has its window open and the Studio is not yet paired, with the six
+  digits confirmed on both sides; the helper's list of paired devices is
   its own (`~/.config/purr-studio`), not purrlink's.
 - Only the actions above exist. Every name is checked against the helper's own lists, and programs get argument lists, never a shell command line.
 - Keys stay in the keys folder. The Studio learns names, ids and roles. The boot key signs systems and nothing else; only a key the built system trusts is used.
@@ -80,3 +108,4 @@ system modules, installing on a device over its developer session (step 4), and 
 ## Tests
 
 `python3 tools/studio/test_studio.py`: a stand-in Studio pairs over loopback and drives the helper with keys made for the test (the app build needs the Xtensa compiler).
+`python3 tools/studio/test_studio_vm.py`: the machine's image (a rebuild keeps the account and the trust block), the key check and the test copy of the source.
