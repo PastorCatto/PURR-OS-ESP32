@@ -18,8 +18,15 @@ extern "C" {
 #define PURR_ST_KEYS   6
 #define PURR_ST_LINES  64               /* kept output lines, newest last */
 #define PURR_ST_LINE   72
-#define PURR_ST_PARTS  3                /* kernel (full), Broken Kitty (minimal), KittenOS (recovery) */
 #define PURR_ST_PASS   97
+
+/* The parts of a system, in the order they are built and published (Studio/SPEC.md, "Actions"). Kernel, Broken Kitty (the loader) and KittenOS are the three
+ * firmware images; the bootloader is built but never published. */
+enum { PURR_ST_KERNEL, PURR_ST_LOADER, PURR_ST_KITTENOS, PURR_ST_DRIVERS, PURR_ST_BOOTMENU, PURR_ST_BOOTLOADER, PURR_ST_PARTS };
+/* Which keys a choice of parts needs: these are signed with the boot key to be published ... */
+#define PURR_ST_BOOT_PARTS (1u << PURR_ST_KERNEL | 1u << PURR_ST_LOADER | 1u << PURR_ST_KITTENOS | 1u << PURR_ST_BOOTMENU)
+/* ... and building these signs what they carry with the developer key (a kernel's pairing, radio and Meshtastic files). */
+#define PURR_ST_DEV_PARTS  (1u << PURR_ST_KERNEL | 1u << PURR_ST_DRIVERS)
 
 typedef struct {
     char name[24];
@@ -54,14 +61,15 @@ enum { PURR_ST_IDLE, PURR_ST_BUILDING, PURR_ST_SIGNING, PURR_ST_PUBLISHING, PURR
 
 typedef struct {
     int kind, phase;
-    char board[24], version[16], app[24], key[24];
-    int key_id;
+    char board[24], version[16], app[24], key[24], dev_key[24];
+    int key_id, dev_key_id;             /* key: the boot key (a system) or the developer key (an app); dev_key: a system's developer key */
     unsigned parts;                     /* bit n: part n is built */
     int part;                           /* the one being built or published */
     int artifact[PURR_ST_PARTS];
     long size[PURR_ST_PARTS];
     int req, job;                       /* the request and the job waited for */
-    char pass[PURR_ST_PASS];            /* wiped as soon as the last signature is asked for, and on any end */
+    char pass[PURR_ST_PASS];            /* key's passphrase: wiped as soon as the last signature is asked for, and on any end */
+    char dev_pass[PURR_ST_PASS];        /* dev_key's: wiped as soon as the last build that needs it is asked for, and on any end */
     char title[64];                     /* "Kernel for T-Deck Plus, 1.3.0" */
     char outcome[128];                  /* what the Done screen says under the title */
 } purr_st_flow_t;
@@ -83,7 +91,8 @@ int purr_st_app_tick(purr_st_app_t *a, uint32_t now_ms);                        
 
 int purr_st_app_status(purr_st_app_t *a);                                          /* asks again. 0, or -1 */
 int purr_st_app_pull(purr_st_app_t *a);                                            /* 0, or -1 with view.error */
-int purr_st_app_build_system(purr_st_app_t *a, const char *board, unsigned parts, const char *version, const char *pass);
+/* pass is the boot key's (needed when parts meet PURR_ST_BOOT_PARTS), dev_pass the developer key's (PURR_ST_DEV_PARTS); one that is not needed may be NULL. */
+int purr_st_app_build_system(purr_st_app_t *a, const char *board, unsigned parts, const char *version, const char *pass, const char *dev_pass);
 int purr_st_app_build_app(purr_st_app_t *a, const char *app, const char *pass);
 int purr_st_app_cancel(purr_st_app_t *a);
 int purr_st_app_busy(const purr_st_app_t *a);                                      /* a flow is under way */
@@ -91,7 +100,7 @@ int purr_st_app_busy(const purr_st_app_t *a);                                   
 const purr_st_key_t *purr_st_app_key(const purr_st_app_t *a, const char *role);    /* the folder's trusted key of a role, or NULL */
 const char *purr_st_line(const purr_st_view_t *v, int i);                          /* output line i of view.count, oldest first */
 const char *purr_st_board_name(const char *id);                                    /* "tdeck_plus" -> "T-Deck Plus" */
-const char *purr_st_part_name(int part);                                           /* "Kernel", "Broken Kitty", "KittenOS" */
+const char *purr_st_part_name(int part);                                           /* "Kernel", ..., "Drivers and system modules" */
 
 #ifdef __cplusplus
 }

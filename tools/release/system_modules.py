@@ -55,6 +55,7 @@ def main():
     ap.add_argument("--key", default="signing_keys/new/developer.key")
     ap.add_argument("--key-id", default="4")
     ap.add_argument("--out", default="out/sysmods")
+    ap.add_argument("--no-inc", action="store_true", help="only the signed files: leave the copies the kernel carries (system_modules.inc) as they are")
     args = ap.parse_args()
     if not os.environ.get("PURRSTRAP_KEY_PASSWORD"):
         raise SystemExit("set PURRSTRAP_KEY_PASSWORD (for this one command; never write it to a file)")
@@ -72,6 +73,9 @@ def main():
         if carried:
             arrays.append(c_array(name, data))
         print("%-10s %-6s %5d bytes  key %s  %s" % (name, version, len(data), args.key_id, carried or "sets only"))
+    if args.no_inc:
+        print("wrote %s/; the kernel's built-in copies are unchanged" % os.path.relpath(folder, ROOT))
+        return
     with open(os.path.join(ROOT, "PurrOS", "main", "system_modules.inc"), "w") as fh:
         fh.write(HEADER + "\n" + "\n".join(arrays))
     print("wrote PurrOS/main/system_modules.inc and %s/" % os.path.relpath(folder, ROOT))

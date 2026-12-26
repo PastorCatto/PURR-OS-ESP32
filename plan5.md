@@ -370,3 +370,10 @@ and Cancel. Not yet: a system build from the app, on a device, and the studio up
 **The machine command (2026-12-25):** `purrstrap studio vm` (Studio/SPEC.md, "The machine") builds the Studio's image (with the owner's keys, or throwaway ones The real machine is hardened (the owner, 2026-12-25): a locked trust block with signatures enforced, and a system built with stack and heap canaries and a watchpoint at the end of each stack; a `--test-keys` machine is a developer's (developer mode, so it can sign itself in). Its start no longer flashes white.
 for a test machine) and runs it with its helper; a rebuild keeps the account and pairing. The system's boot screen is scaled to the panel there
 (PurrOS/main/recovery_screen.c; before, it was a 320x240 picture in the top-left corner).
+
+**Every part of a system (owner, 2026-12-25: "studio should be able to build anything in the select few needed to build the OS"):** System image offers the kernel
+(with what its board's kernel carries, built and signed first), Broken Kitty, KittenOS, the drivers with the system modules, the boot menu and the bootloader
+(built only). Studio/SPEC.md, "The parts of a system". The Meshtastic app had no build script and the Apps page could not build it: tools/meshtastic/build.sh.
+The SDK's list gives the Waveshare no driver (sdk/purrsdk/drivers.py) while its image script packs the audio one; the Studio follows the image script.
+Host-tested; the drivers, carried files, boot menu and every app were built with throwaway keys. **Not done:** a firmware image or the bootloader built through the
+Studio, and the new screens on the emulated device.

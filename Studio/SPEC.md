@@ -67,14 +67,28 @@ One Studio at a time: a new session replaces the old one. A job goes on if the s
 | --- | --- | --- |
 | `status` | | branch and commit, boards, apps, key names with ids and roles, the keys folder's name, built files, the current job |
 | `source.pull` | | `git pull --ff-only` |
-| `system.build` | `board`, [`profile`], [`flavor`] | `purrstrap coreos build`; gives a `system` file |
+| `system.build` | `board`, [`part`], [`profile`], [`flavor`], [`version`], [`key`, `password`] | one part of a system (below); gives a `system` file |
 | `app.build` | `app`, [`board`] | the app's `tools/<app>/build.sh`, else `uidesc build` (if it has a ui folder) and `modules build`; gives an `app` file |
 | `app.sign` | `artifact`, `key`, `password` | `purrstrap keys sign`; gives a signed `app` file |
 | `app.publish` | `artifact` | `purrstrap dev publish` to the dev server folder |
-| `system.publish` | `artifact`, `version`, `key`, `password` | `purrstrap dev ota`: wraps, signs and publishes to the dev server folder |
+| `system.publish` | `artifact`, `version`, [`key`, `password`] | `purrstrap dev ota`: signs what was not signed as it was built, and publishes to the dev server folder |
 | `job.cancel` | `job` | stops the job and what it started |
 
 A job's REPLY is `{"job": j, "title": "..."}`; one job runs at a time ("busy" otherwise). Jobs run at low priority and leave one processor core free.
+
+### The parts of a system
+
+| `part` | what is built | signed with | published as |
+| --- | --- | --- | --- |
+| `kernel` | what the board's kernel carries (T-Deck: the pairing and radio drivers and Meshtastic; Heltec and Waveshare: the pairing driver), into out/link/, then `coreos build` (full) | developer key (carried), boot key (kernel) | the kernel |
+| `loader` | Broken Kitty: `coreos build` (minimal) | boot key | the loader |
+| `kittenos` | `coreos build` (recovery) | boot key | KittenOS |
+| `drivers` | the `drivers` partition (tools/release/make_drivers_partition.py; the Waveshare's one driver as its image script builds it) and the system modules | developer key, as built | the drivers, with the modules |
+| `bootmenu` | `bootpkg build`, on the boards that have a boot menu; it keeps its own version | boot key | the boot package |
+| `bootloader` | the ESP-IDF bootloader, in bootloader/build_<board> | not signed here | never: over-the-air bootloader update is off, flash it over USB |
+
+Only `kernel` and `drivers` take a `key` at build time, and it must be a developer key; `kernel`, `loader`, `kittenos` and `bootmenu` take the boot key when they are
+published. A `system.build` without `part` builds the firmware image of `profile` alone.
 
 A built file is known by its number (`artifact`), with its name, board, size, SHA-256 and the commit it was built from. **The Studio never sends or receives a path:**
 output lines too have this computer's folder names cut out (the repository, dev server, keys and output folders, the home folder).
@@ -82,9 +96,10 @@ output lines too have this computer's folder names cut out (the repository, dev 
 ## The app (PurrOS/main/studio/, in the Studio board's system only)
 
 `purr_studio_wire` frames the messages, `purr_studio_app` is the logic (tested on a PC against the real helper), `purr_studio` keeps the connection and pairs,
-`purr_ui_studio` draws the screens of the approved mock-up (2026-12-25): home, System image, Apps, the passphrase question, Building and Done. It is in the app
-drawer for an administrator and opens by itself after sign-in. The passphrase is asked before every build, naming the key file, and wiped from the field and from
-memory once the last signing request is sent or the job ends.
+`purr_ui_studio` draws the screens of the approved mock-up (2026-12-25): home, System image, Apps, the passphrase question, Building and Done; the Boot menu and
+Bootloader rows and the second passphrase question came after it. It is in the app drawer for an administrator and opens by itself after sign-in. Passphrases are
+asked before every build, naming the key file: the developer key's first when the parts need both. Each is wiped from the field, and from memory once the last request
+that needs it is sent or the job ends; an open question closes when the screen locks.
 
 **The Studio runs only its own apps.** Nothing is installed on it from anywhere (every install goes through `purr_appmgr_add`, which refuses), unsigned apps are
 never allowed, and it has no Store.
@@ -102,10 +117,11 @@ never allowed, and it has no Store.
 
 ## Not here yet
 
-Publishing to the public channels (that is a commit and a push, which stay yours), updating the Studio itself (there is no studio channel yet), building drivers and
-system modules, installing on a device over its developer session (step 4), and macOS and Windows (step 5). Publishing an app lists it in the Store; the system apps a fresh install gets are still added with `purrstrap dev recovery`.
+Publishing to the public channels (that is a commit and a push, which stay yours), updating the Studio itself (there is no studio channel yet), publishing the
+bootloader (over-the-air bootloader update is off), installing on a device over its developer session (step 4), and macOS and Windows (step 5). Publishing an app lists it in the Store; the system apps a fresh install gets are still added with `purrstrap dev recovery`.
 
 ## Tests
 
 `python3 tools/studio/test_studio.py`: a stand-in Studio pairs over loopback and drives the helper with keys made for the test (the app build needs the Xtensa compiler).
+`python3 tools/studio/test_studio_client.py`: the Studio app's logic, built for the PC, against the real helper and publishing, with made-up build outputs.
 `python3 tools/studio/test_studio_vm.py`: the machine's image (a rebuild keeps the account and the trust block), the key check and the test copy of the source.

@@ -15,12 +15,44 @@ FLAVORS = ("standard", "vm")
 VERSION_RE = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}")
 # which part of a published system a build of each profile is (purrstrap dev ota)
 PART = {"full": "--kernel-bin", "minimal": "--loader-bin", "recovery": "--kittenos-bin"}
+# The parts of a system (Studio/SPEC.md, "Actions"): three firmware images, named by their build profile, and what a board needs around them.
+FIRMWARE = {"kernel": "full", "loader": "minimal", "kittenos": "recovery"}
+PARTS = tuple(FIRMWARE) + ("drivers", "bootmenu", "bootloader")
+BOOTMENU_BOARDS = ("tdeck", "tdeck_plus", "waveshare154", "playtime")        # `purrstrap bootpkg build`'s boards
+
+# What a board's kernel carries inside it (out/link/, PurrOS/main/CMakeLists.txt), built as tools/hw/build_board_image.sh builds it: a driver as
+# (file, module name, sources, entry, flags), an app by its name.
+_PX = ",".join(["Modules/drivers/proximity_module.c"] + ["Modules/proximity/%s.c" % n for n in
+               ("purr_prox", "purr_px_pair", "purr_px_crypto", "purr_px_link", "purr_px_setup", "uecc/px_uecc", "px_libc")])
+_PX_SMALL = "-DPURR_PX_MSG_MAX=512 -DPURR_PX_FRAG_MAX=3 -DPURR_PXL_SESSIONS=1 -DPURR_PXL_STREAMS=1 "
+_PX_AS = "-DPURR_PX_MODULE_CLASS=PURR_PX_CLASS_%s -DPURR_PX_MODULE_CAPS=PURR_PX_CAP_%s"
+_TDECK = (("proximity", "proximity", _PX, "proximity_entry", ""),
+          ("lora-sx126x", "lora-sx126x", "Modules/drivers/lora_sx126x_module.c", "lora_sx126x_entry", ""), "meshtastic")
+CARRIED = {"tdeck_plus": _TDECK, "tdeck": _TDECK,
+           "heltec_v3": (("proximity-node", "proximity", _PX, "proximity_entry", _PX_SMALL + _PX_AS % ("HELTEC", "SHELL")),),
+           "waveshare154": (("proximity-epd", "proximity", _PX, "proximity_entry", _PX_AS % ("S3", "SHARE")),)}
+CARRIED_FILES = ("proximity", "proximity-node", "proximity-epd", "lora-sx126x", "meshtastic")
+# A board whose image carries drivers that the SDK's list does not have (purrsdk/drivers.py), as tools/hw/build_board_image.sh packs them.
+HW_DRIVERS = {"waveshare154": (("es8311", "Modules/drivers/es8311_module.c", "es8311_entry"),)}
+_REMOVE = "import os, sys\nfor p in sys.argv[1:]:\n    if os.path.exists(p):\n        os.remove(p)"
+_EMBEDDED = ("import sys\ntext = open(sys.argv[1], errors='replace').read()\nmissing = [d for d in sys.argv[2:] if d + '=1' not in text]\n"
+             "if missing:\n    sys.exit('studio: the kernel was built without ' + ', '.join(missing))")
 SECRET = "PURRSTRAP_KEY_PASSWORD"
 KEEP_LINES = 2000
 
 
 class Refused(Exception):
     """The request is not one the helper carries out; the message goes to the Studio."""
+
+
+def _embedded(build_dir):
+    """Which carried files a configured build embeds (their PURR_EMBED_ names), or None when it has not been configured."""
+    try:
+        with open(os.path.join(build_dir, "compile_commands.json"), errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    return {name for name in ("PURR_EMBED_PROXIMITY", "PURR_EMBED_LORA_SX126X", "PURR_EMBED_MESHTASTIC") if name + "=1" in text}
 
 
 def trusted_keys(source):
@@ -167,8 +199,8 @@ class Studio:
         self.actions = {
             "status": (self.status, (), ()),
             "source.pull": (self.source_pull, (), ()),
-            "system.build": (self.system_build, ("board",), ("profile", "flavor")),
-            "system.publish": (self.system_publish, ("artifact", "version", "key", "password"), ()),
+            "system.build": (self.system_build, ("board",), ("profile", "flavor", "part", "key", "password", "version")),
+            "system.publish": (self.system_publish, ("artifact", "version"), ("key", "password")),
             "app.build": (self.app_build, ("app",), ("board",)),
             "app.sign": (self.app_sign, ("artifact", "key", "password"), ()),
             "app.publish": (self.app_publish, ("artifact",), ()),
@@ -325,16 +357,109 @@ class Studio:
     def source_pull(self):
         return self._start("Pull the latest source", [{"argv": ["git", "-C", self.root, "pull", "--ff-only"], "cwd": self.root}])
 
-    def system_build(self, board, profile="full", flavor=""):
+    def system_build(self, board, profile="full", flavor="", part="", key="", password="", version="1.3.0"):
+        """One part of a system. Without `part`, the firmware image of `profile` alone (an app of the Studio from before parts)."""
+        if part and part not in PARTS:
+            raise Refused("no such part")
+        profile = FIRMWARE.get(part, profile)
         flavor = flavor or ("vm" if board == "studio" else "standard")
         if board not in self.coreos.BOARDS or profile not in PROFILES or flavor not in FLAVORS:
             raise Refused("no such board, profile or flavor")
         if board == "studio" and flavor != "vm":
             raise Refused("the studio board exists only in the virtual machine (flavor vm)")
-        built = os.path.join(self.root, "PurrOS", self.coreos.build_dir_name(board, profile, flavor), "purros.bin")
+        if not VERSION_RE.fullmatch(version):
+            raise Refused("a version is like 1.3.0")
+        if part == "drivers":
+            return self._drivers_build(board, version, key, password)
+        if part == "bootmenu":
+            return self._bootmenu_build(board)
+        if part == "bootloader":
+            return self._bootloader_build(board)
+        build_dir = os.path.join(self.root, "PurrOS", self.coreos.build_dir_name(board, profile, flavor))
         step = self._purrstrap("coreos", "build", "--board", board, "--profile", profile, "--flavor", flavor)
-        return self._start("Build %s (%s)" % (board, profile), [step],
-                           lambda: self._keep(built, kind="system", name="purros.bin", board=board, profile=profile))
+        steps, facts = [step], {"part": part} if part else {}
+        if part == "kernel" and board in CARRIED:
+            if not key or not password:
+                raise Refused("this kernel carries drivers signed with the developer key: give it and its passphrase")
+            keyfile, key_id = self._key(key, want_boot=False)
+            wanted = {"PURR_EMBED_" + ("PROXIMITY" if n.startswith("proximity") else n.upper().replace("-", "_"))
+                      for n in (item if isinstance(item, str) else item[0] for item in CARRIED[board])}
+            configured = _embedded(build_dir)
+            if configured is not None and configured != wanted:     # CMake notices a carried file that appeared or left only when configured afresh
+                step["argv"].append("--clean")
+            check = [self.python, "-I", "-c", _EMBEDDED, os.path.join(build_dir, "compile_commands.json")] + sorted(wanted)
+            steps = self._carried_steps(board, version, keyfile, key_id, password) + [step, {"argv": check, "cwd": self.root}]
+        built = os.path.join(build_dir, "purros.bin")
+        return self._start("Build %s (%s)" % (board, profile), steps,
+                           lambda: self._keep(built, kind="system", name="purros.bin", board=board, profile=profile, **facts))
+
+    def _carried_steps(self, board, version, keyfile, key_id, password):
+        """What the board's kernel carries, built and signed into out/link/; what another board's build left there is removed."""
+        link = os.path.join(self.root, "out", "link")
+        os.makedirs(link, exist_ok=True)
+        names = [item if isinstance(item, str) else item[0] for item in CARRIED[board]]
+        stale = [os.path.join(link, n + ".cat") for n in CARRIED_FILES if n not in names]
+        steps = [{"argv": [self.python, "-I", "-c", _REMOVE] + stale, "cwd": self.root}]
+        for item, name in zip(CARRIED[board], names):
+            out = os.path.join(link, name + ".cat")
+            if isinstance(item, str):
+                steps += self._app_steps(item, board, out)
+            else:
+                _, module, source, entry, flags = item
+                step = self._purrstrap("modules", "build", "--board", board, "--source", source, "--entry", entry, "--kind", "driver",
+                                       "--name", module, "--version", version, "--out", out)
+                step["env"] = {"PURR_MODULE_CFLAGS": flags}
+                steps.append(step)
+            steps.append(self._purrstrap("keys", "sign", "--key", keyfile, "--image", out, "--key-id", key_id, secret=password))
+        return steps
+
+    def _drivers_build(self, board, version, key, password):
+        """The drivers partition and the system modules, signed with the developer key as they are built."""
+        if not key or not password:
+            raise Refused("drivers are signed with the developer key: give it and its passphrase")
+        keyfile, key_id = self._key(key, want_boot=False)
+        image = self._out("drivers-%s.bin" % board)
+        folder = os.path.join(os.path.dirname(image), "modules")
+        tools = os.path.join(self.root, "tools", "release")
+        signing = ["--board", board, "--key", keyfile, "--key-id", key_id]
+        if board in HW_DRIVERS:
+            steps, packed = [], []
+            for name, source, entry in HW_DRIVERS[board]:
+                cat = os.path.join(os.path.dirname(image), name + ".cat")
+                steps.append(self._purrstrap("modules", "build", "--board", board, "--source", source, "--entry", entry, "--kind", "driver",
+                                             "--name", name, "--version", version, "--out", cat))
+                steps.append(self._purrstrap("keys", "sign", "--key", keyfile, "--image", cat, "--key-id", key_id, secret=password))
+                packed.append(cat)
+            steps.append(self._purrstrap("drvpart", "pack", "--out", image, "--files", ",".join(packed)))
+        else:
+            steps = [{"argv": [self.python, os.path.join(tools, "make_drivers_partition.py")] + signing + ["--version", version, "--out", image],
+                      "cwd": self.root, "secret": password}]
+        steps.append({"argv": [self.python, os.path.join(tools, "system_modules.py")] + signing + ["--out", folder, "--no-inc"],
+                      "cwd": self.root, "secret": password})
+        return self._start("Build the drivers and system modules for %s" % board, steps,
+                           lambda: self._keep(image, kind="system", name=os.path.basename(image), board=board, part="drivers",
+                                              modules=os.path.join(folder, board)))
+
+    def _bootmenu_build(self, board):
+        if board not in BOOTMENU_BOARDS:
+            raise Refused("this board has no boot menu")
+        image = self._out("bootpkg.bin")
+        step = self._purrstrap("bootpkg", "build", "--board", board, "--out", os.path.dirname(image))
+        return self._start("Build the boot menu for %s" % board, [step],
+                           lambda: self._keep(image, kind="system", name="bootpkg.bin", board=board, part="bootmenu"))
+
+    def _bootloader_build(self, board):
+        if not os.environ.get("IDF_PATH"):
+            raise Refused("building the bootloader needs the helper to run from an ESP-IDF shell")
+        venv = os.environ.get("IDF_PYTHON_ENV_PATH")
+        python = os.path.join(venv, "Scripts" if os.name == "nt" else "bin", "python") if venv else self.python
+        source, out = os.path.join(self.root, "bootloader"), os.path.join(self.root, "bootloader", "build_" + board)
+        step = {"argv": [python, os.path.join(os.environ["IDF_PATH"], "tools", "idf.py"), "-B", out, "-D", "IDF_TARGET=" + self.coreos.BOARDS[board],
+                         "-D", "SDKCONFIG=" + os.path.join(out, "sdkconfig"), "-D", "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.board." + board,
+                         "build"], "cwd": source}
+        built = os.path.join(out, "bootloader", "bootloader.bin")
+        return self._start("Build the bootloader for %s" % board, [step],
+                           lambda: self._keep(built, kind="system", name="bootloader.bin", board=board, part="bootloader"))
 
     def app_build(self, app, board="any"):
         if app not in self.apps():
@@ -362,11 +487,28 @@ class Studio:
                                "--desc", str(facts.get("description", "")), "--manifest", os.path.join("Apps", app["name"], "manifest.toml"))
         return self._start("Publish %s to the dev server" % app["name"], [step])
 
-    def system_publish(self, artifact, version, key, password):
+    def system_publish(self, artifact, version, key="", password=""):
         system = self._artifact(artifact, "system")
+        part = system.get("part") or {p: name for name, p in FIRMWARE.items()}[system["profile"]]
+        if part == "bootloader":
+            raise Refused("the bootloader is not published: updating it over the air is off, so flash it over USB")
         if not VERSION_RE.fullmatch(version):
             raise Refused("a version is like 1.3.0")
+        publish = ["dev", "ota", "--version", version, "--dir", self.dev_dir, "--board", system["board"]]
+        if part == "drivers":                       # signed as they were built; the update wants a boot key named, and signs nothing with it
+            boot = next((k for k in self.keys() if k["role"] == "boot" and k["id"] is not None), None)
+            if boot is None:
+                raise Refused("there is no boot key the system trusts")
+            step = self._purrstrap(*publish, "--key", os.path.join(self.keys_dir, boot["name"] + ".key"), "--key-id", str(boot["id"]),
+                                   "--drivers", system["path"], "--modules", system["modules"])
+            return self._start("Publish the drivers and system modules for %s" % system["board"], [step])
+        if not key or not password:
+            raise Refused("this part is signed with the boot key: give it and its passphrase")
         keyfile, key_id = self._key(key, want_boot=True)
-        step = self._purrstrap("dev", "ota", "--version", version, "--key", keyfile, "--key-id", key_id, "--dir", self.dev_dir,
-                               "--board", system["board"], PART[system["profile"]], system["path"], secret=password)
-        return self._start("Sign %s %s with key %s and publish it" % (system["board"], version, key_id), [step])
+        with_key = publish + ["--key", keyfile, "--key-id", key_id]
+        if part == "bootmenu":                      # signed here, then hosted as it is
+            steps = [self._purrstrap("keys", "sign", "--key", keyfile, "--image", system["path"], "--key-id", key_id, secret=password),
+                     self._purrstrap(*with_key, "--bootpkg", system["path"])]
+        else:
+            steps = [self._purrstrap(*with_key, PART[FIRMWARE[part]], system["path"], secret=password)]
+        return self._start("Sign %s %s with key %s and publish it" % (system["board"], version, key_id), steps)

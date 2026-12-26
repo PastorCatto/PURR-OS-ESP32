@@ -21,7 +21,10 @@ int shim_tick(uint32_t now) { return purr_st_app_tick(&s_app, now); }
 void shim_dropped(void) { purr_st_app_dropped(&s_app, "test"); }
 int shim_pull(void) { return purr_st_app_pull(&s_app); }
 int shim_cancel(void) { return purr_st_app_cancel(&s_app); }
-int shim_build_system(const char *board, unsigned parts, const char *version, const char *pass) { return purr_st_app_build_system(&s_app, board, parts, version, pass); }
+int shim_build_system(const char *board, unsigned parts, const char *version, const char *pass, const char *dev_pass)
+{
+    return purr_st_app_build_system(&s_app, board, parts, version, pass, dev_pass);
+}
 int shim_build_app(const char *app, const char *pass) { return purr_st_app_build_app(&s_app, app, pass); }
 
 /* What the screens would show, as JSON text (the caller frees it with shim_free). */
@@ -63,8 +66,9 @@ char *shim_state(void)
     }
     int pass_empty = 1;
     for (size_t i = 0; i < sizeof(f->pass); i++) {
-        pass_empty &= f->pass[i] == 0;
+        pass_empty &= f->pass[i] == 0 && f->dev_pass[i] == 0;
     }
+    cJSON_AddNumberToObject(o, "dev_pass_empty", f->dev_pass[0] == 0);
     cJSON_AddNumberToObject(o, "kind", f->kind);
     cJSON_AddNumberToObject(o, "phase", f->phase);
     cJSON_AddNumberToObject(o, "busy", purr_st_app_busy(&s_app));

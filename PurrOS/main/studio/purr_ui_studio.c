@@ -1,6 +1,6 @@
 /*
  * purr_ui_studio.c - PURR Studio's screens, after the approved mock-up (2026-12-25): home, System image, the passphrase question, Building and Done; and an Apps list
- * in the same style (not in the mock-up). Sizes are in dp. The model is read and changed only with the Studio's lock held.
+ * in the same style (not in the mock-up), as are the Boot menu and Bootloader parts and the second passphrase question. Sizes are in dp. The model is read and changed only with the Studio's lock held.
  */
 #include "purr_ui_studio.h"
 
@@ -31,7 +31,7 @@
 #define LOG_MAX 12
 
 enum { PG_HOME, PG_SYSTEM, PG_APPS, PG_JOB };
-enum { DLG_NONE, DLG_SIGN_SYSTEM, DLG_SIGN_APP, DLG_VERSION };
+enum { DLG_NONE, DLG_SIGN_DEV, DLG_SIGN_SYSTEM, DLG_SIGN_APP, DLG_VERSION };   /* a system: the developer key's question, then the boot key's */
 
 static lv_obj_t *s_sheet, *s_head, *s_head_title, *s_arrow, *s_body;
 static lv_obj_t *s_dlg_shade, *s_dlg, *s_dlg_input;
@@ -42,7 +42,8 @@ static unsigned s_rev;
 static int s_conn = -1, s_near_n = -1;
 /* System image page: the choices */
 static int s_board;                                 /* 0..2 in k_boards */
-static unsigned s_parts = 1;                        /* bit n: purr_st_part_name(n) */
+static unsigned s_parts = 1u << PURR_ST_KERNEL;     /* bit n: purr_st_part_name(n) */
+static char s_dev_pass[PURR_ST_PASS];              /* the developer key's passphrase while the boot key's is asked; wiped when a question closes */
 static char s_version[16];
 static char s_app[24];                              /* the app the passphrase question is for */
 /* Building / Done page */
@@ -51,8 +52,17 @@ static int s_job_done_look = -1;
 static purr_link_peer_t s_near[6];
 
 static const char *const k_boards[] = {"tdeck_plus", "heltec_v3", "waveshare154"};
+static const unsigned char k_boot_menu[] = {1, 0, 1};       /* which of them has a boot menu (`purrstrap bootpkg build`) */
+static const char *const k_part_key[PURR_ST_PARTS] = {"boot and developer keys", "boot key", "boot key", "developer key", "boot key, keeps its own version",
+                                                      "built only, flash it over USB"};
 
 static void show_page(int page);
+
+/* The parts a build takes: the chosen ones the board has. */
+static unsigned chosen_parts(void)
+{
+    return k_boot_menu[s_board] ? s_parts : s_parts & ~(1u << PURR_ST_BOOTMENU);
+}
 
 static int D(int v) { return purr_ui_dp(v); }
 static const lv_font_t *F(int sp) { return purr_ui_font(sp); }  /* the system's fonts round up: the mock-up's 17 and 13 are asked for as 16 and 12 */
@@ -151,7 +161,7 @@ static lv_obj_t *row(lv_obj_t *p, const char *title, const char *sub, int chevro
     return r;
 }
 
-/* A radio button or checkbox line. */
+/* A radio button or checkbox line; on < 0: one that cannot be chosen, greyed. */
 static void pick(lv_obj_t *p, const char *t, const char *sub, int on, int radio, lv_event_cb_t cb, void *ud)
 {
     lv_obj_t *r = box(p);
@@ -162,22 +172,22 @@ static void pick(lv_obj_t *p, const char *t, const char *sub, int on, int radio,
     lv_obj_t *m = box(r);
     lv_obj_set_size(m, D(20), D(20));
     lv_obj_set_style_border_width(m, D(2), 0);
-    lv_obj_set_style_border_color(m, lv_color_hex(on ? ACCENT : DIM), 0);
+    lv_obj_set_style_border_color(m, lv_color_hex(on > 0 ? ACCENT : on < 0 ? LINE : DIM), 0);
     lv_obj_set_style_radius(m, radio ? LV_RADIUS_CIRCLE : D(2), 0);
-    if (on && radio) {
+    if (on > 0 && radio) {
         lv_obj_t *dot = box(m);
         lv_obj_set_size(dot, D(10), D(10));
         fill(dot, ACCENT);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
         lv_obj_center(dot);
-    } else if (on) {
+    } else if (on > 0) {
         fill(m, ACCENT);
         lv_obj_center(label(m, LV_SYMBOL_OK, 12, 0x000000));
     }
     lv_obj_t *col = box(r);
     lv_obj_set_width(col, LV_SIZE_CONTENT);
     column(col, D(1));
-    label(col, t, 16, WHITE);
+    label(col, t, 16, on < 0 ? DIM : WHITE);
     if (sub != NULL) {
         label(col, sub, 12, DIM);
     }
@@ -229,6 +239,7 @@ static void wipe_input(void)
 
 static void dlg_close(void)
 {
+    purr_st_wipe(s_dev_pass, sizeof(s_dev_pass));
     if (s_dlg_shade == NULL) {
         return;
     }
@@ -248,40 +259,63 @@ static void cancel_cb(lv_event_t *e)
     dlg_close();
 }
 
+/* Starts a system's or an app's build with the passphrases given; then the Building page. A refusal keeps the open question, to type again. */
+static void start_build(int kind, const char *boot_pass, const char *dev_pass)
+{
+    int ok = 0;
+    purr_studio_lock();
+    purr_st_app_t *a = purr_studio_app();
+    char why[160] = "";
+    if (a != NULL) {
+        ok = (kind == DLG_SIGN_APP ? purr_st_app_build_app(a, s_app, dev_pass)
+                                   : purr_st_app_build_system(a, k_boards[s_board], chosen_parts(), s_version, boot_pass, dev_pass)) == 0;
+        snprintf(why, sizeof(why), "%s", a->view.error);
+    }
+    purr_studio_unlock();
+    if (!ok) {
+        w10m_banner(why[0] != '\0' ? why : "It could not start.", 1);
+        if (a != NULL && why[0] != '\0') {
+            return;
+        }
+    }
+    dlg_close();
+    show_page(PG_JOB);
+}
+
+static void ask_sign(int kind);
+
 static void confirm_cb(lv_event_t *e)
 {
     (void)e;
     if (s_dlg_input == NULL) {
         return;
     }
-    char text[PURR_ST_PASS];
+    char text[PURR_ST_PASS], dev[PURR_ST_PASS];
     snprintf(text, sizeof(text), "%s", lv_textarea_get_text(s_dlg_input));
-    int kind = s_dlg_kind, ok = 0;
+    int kind = s_dlg_kind;
     if (kind == DLG_VERSION) {
         if (text[0] != '\0') {
             snprintf(s_version, sizeof(s_version), "%.15s", text);
         }
         dlg_close();
         show_page(PG_SYSTEM);
-        return;
-    }
-    purr_studio_lock();
-    purr_st_app_t *a = purr_studio_app();
-    char why[160] = "";
-    if (a != NULL) {
-        ok = (kind == DLG_SIGN_SYSTEM ? purr_st_app_build_system(a, k_boards[s_board], s_parts, s_version, text) : purr_st_app_build_app(a, s_app, text)) == 0;
-        snprintf(why, sizeof(why), "%s", a->view.error);
-    }
-    purr_studio_unlock();
-    purr_st_wipe(text, sizeof(text));
-    if (!ok) {
-        w10m_banner(why[0] != '\0' ? why : "It could not start.", 1);
-        if (a != NULL && why[0] != '\0') {
-            return;                                 /* the question stays: the passphrase can be typed again */
+    } else if (kind == DLG_SIGN_DEV && (chosen_parts() & PURR_ST_BOOT_PARTS) != 0) {
+        if (text[0] == '\0') {
+            w10m_banner("Type the passphrase of the developer key.", 1);
+        } else {
+            ask_sign(DLG_SIGN_SYSTEM);              /* the next question; it replaces this one, then keeps what was typed here */
+            if (s_dlg_kind == DLG_SIGN_SYSTEM) {
+                memcpy(s_dev_pass, text, sizeof(text));
+            }
         }
+    } else if (kind == DLG_SIGN_DEV || kind == DLG_SIGN_APP) {       /* the developer's key is all that is needed */
+        start_build(kind, NULL, text);
+    } else {
+        memcpy(dev, s_dev_pass, sizeof(dev));
+        start_build(kind, text, dev);
+        purr_st_wipe(dev, sizeof(dev));
     }
-    dlg_close();
-    show_page(PG_JOB);
+    purr_st_wipe(text, sizeof(text));
 }
 
 static void dialog(int kind, const char *title, const char *line, const char *note, const char *hint, const char *ok_text, int secret, const char *value)
@@ -345,9 +379,12 @@ static void dialog(int kind, const char *title, const char *line, const char *no
     lv_obj_center(s_dlg);
 }
 
-/* The passphrase question for a role's key; says so instead if the computer has none. */
-static void ask_sign(int kind, const char *role, const char *what)
+/* A passphrase question (DLG_SIGN_*) for its role's key; says so instead if the computer has none. A system with both keys asks the developer's first. */
+static void ask_sign(int kind)
 {
+    const char *role = kind == DLG_SIGN_SYSTEM ? "boot" : "developer";
+    unsigned parts = chosen_parts();
+    int two = kind != DLG_SIGN_APP && (parts & PURR_ST_DEV_PARTS) != 0 && (parts & PURR_ST_BOOT_PARTS) != 0;
     char title[64], line[128], host[24];
     purr_studio_lock();
     purr_st_app_t *a = purr_studio_app();
@@ -355,15 +392,17 @@ static void ask_sign(int kind, const char *role, const char *what)
     int ready = a != NULL && a->view.ready, busy = a != NULL && purr_st_app_busy(a);
     if (k != NULL) {
         computer_name(&a->view, host);
-        snprintf(line, sizeof(line), "Key id %d, %s/%s.key on %s.", k->id, keys_folder(&a->view), k->name, host);
+        const char *which = !two ? "" : kind == DLG_SIGN_DEV ? " (1 of 2)" : " (2 of 2)";
+        snprintf(line, sizeof(line), "Key id %d%s,%c%s/%s.key on %s.", k->id, which, two ? '\n' : ' ', keys_folder(&a->view), k->name, host);
     }
     purr_studio_unlock();
     if (!ready || busy || k == NULL) {
         w10m_banner(!ready ? "The computer is not connected." : busy ? "Something is still running." : "The computer has no such key.", 1);
         return;
     }
-    snprintf(title, sizeof(title), "%s", what);
-    dialog(kind, title, line, "Used for this build only. Studio does not keep the passphrase.", "Type on your PC keyboard.", "Sign", 1, NULL);
+    snprintf(title, sizeof(title), "Sign with your %s key", role);
+    dialog(kind, title, line, "Used for this build only. Studio does not keep the passphrase.", "Type on your PC keyboard.",
+           two && kind == DLG_SIGN_DEV ? "Next" : "Sign", 1, NULL);
 }
 
 /* ---------------------------------------------------------------- the pages */
@@ -404,6 +443,14 @@ static void pair_cb(lv_event_t *e)
     }
 }
 
+/* The flow as the screens read it: a copy without either passphrase. */
+static void copy_flow(purr_st_flow_t *out, const purr_st_flow_t *in)
+{
+    *out = *in;
+    purr_st_wipe(out->pass, sizeof(out->pass));
+    purr_st_wipe(out->dev_pass, sizeof(out->dev_pass));
+}
+
 static void card(lv_obj_t *p, const char *name, const char *state, uint32_t state_color, const char *l1, const char *l2)
 {
     lv_obj_t *c = box(p);
@@ -430,12 +477,11 @@ static void home(void)
     static purr_st_flow_t f;
     if (a != NULL) {
         v = a->view;
-        f = a->flow;
+        copy_flow(&f, &a->flow);
     } else {
         memset(&v, 0, sizeof(v));
         memset(&f, 0, sizeof(f));
     }
-    purr_st_wipe(f.pass, sizeof(f.pass));
     purr_studio_unlock();
     int conn = purr_studio_conn();
     char host[24], line[160];
@@ -523,11 +569,16 @@ static void version_cb(lv_event_t *e)
 static void build_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_parts == 0) {
+    unsigned parts = chosen_parts();
+    if (parts == 0) {
         w10m_banner("Choose at least one part.", 1);
-        return;
+    } else if (parts & PURR_ST_DEV_PARTS) {
+        ask_sign(DLG_SIGN_DEV);
+    } else if (parts & PURR_ST_BOOT_PARTS) {
+        ask_sign(DLG_SIGN_SYSTEM);
+    } else {
+        start_build(DLG_SIGN_SYSTEM, NULL, NULL);          /* the bootloader alone: nothing is signed */
     }
-    ask_sign(DLG_SIGN_SYSTEM, "boot", "Sign with your boot key");
 }
 
 static void system_page(void)
@@ -548,9 +599,10 @@ static void system_page(void)
     }
     section(s_body, "PARTS");
     for (int i = 0; i < PURR_ST_PARTS; i++) {
-        pick(s_body, purr_st_part_name(i), "boot key", (s_parts >> i) & 1, 0, part_cb, (void *)(intptr_t)i);
+        int none = i == PURR_ST_BOOTMENU && !k_boot_menu[s_board];
+        pick(s_body, purr_st_part_name(i), none ? "this board has none" : k_part_key[i], none ? -1 : (int)((s_parts >> i) & 1), 0, none ? NULL : part_cb,
+             (void *)(intptr_t)i);
     }
-    pick(s_body, "Drivers and system modules", "developer key, not in the Studio yet", 0, 0, not_yet, (void *)"Not yet: build drivers with purrstrap on the computer.");
     section(s_body, "OPTIONS");
     char t[32];
     snprintf(t, sizeof(t), "Version %s", s_version);
@@ -570,7 +622,7 @@ static void app_cb(lv_event_t *e)
         snprintf(s_app, sizeof(s_app), "%s", a->view.apps[i]);
     }
     purr_studio_unlock();
-    ask_sign(DLG_SIGN_APP, "developer", "Sign with your developer key");
+    ask_sign(DLG_SIGN_APP);
 }
 
 static void apps_page(void)
@@ -618,8 +670,7 @@ static void job_refresh(void)
     purr_studio_lock();
     purr_st_app_t *a = purr_studio_app();
     if (a != NULL) {
-        f = a->flow;
-        purr_st_wipe(f.pass, sizeof(f.pass));
+        copy_flow(&f, &a->flow);
         done_now = a->view.prog_done;
         total = a->view.prog_total;
         count = a->view.count;
@@ -654,8 +705,12 @@ static void job_refresh(void)
     } else if (f.phase == PURR_ST_SIGNING) {
         snprintf(sub, sizeof(sub), "Signing with key id %d...", f.key_id);
     } else if (f.phase == PURR_ST_PUBLISHING) {
-        snprintf(sub, sizeof(sub), f.kind == PURR_ST_FLOW_SYSTEM ? "Signing %s with key id %d and publishing..." : "Publishing to the dev server...",
-                 purr_st_part_name(f.part), f.key_id);
+        if (f.kind == PURR_ST_FLOW_SYSTEM && f.part == PURR_ST_DRIVERS) {
+            snprintf(sub, sizeof(sub), "Publishing the drivers and system modules...");
+        } else {
+            snprintf(sub, sizeof(sub), f.kind == PURR_ST_FLOW_SYSTEM ? "Signing %s with key id %d and publishing..." : "Publishing to the dev server...",
+                     purr_st_part_name(f.part), f.key_id);
+        }
     } else {
         snprintf(sub, sizeof(sub), "Working...");
     }
@@ -675,8 +730,7 @@ static void job_page(void)
     static purr_st_flow_t f;
     purr_studio_lock();
     if (purr_studio_app() != NULL) {
-        f = purr_studio_app()->flow;
-        purr_st_wipe(f.pass, sizeof(f.pass));
+        copy_flow(&f, &purr_studio_app()->flow);
     }
     purr_studio_unlock();
     int done = f.phase >= PURR_ST_DONE_OK;
@@ -706,7 +760,7 @@ static void job_page(void)
     }
     gap(s_body, D(14));
     if (done) {
-        if (f.kind == PURR_ST_FLOW_SYSTEM && f.phase == PURR_ST_DONE_OK) {
+        if (f.kind == PURR_ST_FLOW_SYSTEM && f.phase == PURR_ST_DONE_OK && (f.parts & ~(1u << PURR_ST_BOOTLOADER)) != 0) {
             char t[64];
             snprintf(t, sizeof(t), "Install on %s", purr_st_board_name(f.board));
             button(s_body, t, -1, 100, not_yet, (void *)"Not yet: use Settings > Updates on the device.");
@@ -761,6 +815,9 @@ static void tick(lv_timer_t *t)
     }
     if (!s_open) {
         return;
+    }
+    if (s_dlg_shade != NULL && hl_lock_is_on()) {
+        dlg_close();                                /* a locked screen keeps no question, and nothing typed into it */
     }
     unsigned rev = 0;
     purr_studio_lock();

@@ -10,10 +10,12 @@
 #define PING_MS  20000u
 #define QUIET_MS 90000u
 
-static const char *const k_profile[PURR_ST_PARTS] = {"full", "minimal", "recovery"};
-static const char *const k_part[PURR_ST_PARTS] = {"Kernel", "Broken Kitty", "KittenOS"};
+/* A part as the helper calls it, as the screens name it, and as a title does. */
+static const char *const k_part[PURR_ST_PARTS] = {"kernel", "loader", "kittenos", "drivers", "bootmenu", "bootloader"};
+static const char *const k_name[PURR_ST_PARTS] = {"Kernel", "Broken Kitty", "KittenOS", "Drivers and system modules", "Boot menu", "Bootloader"};
+static const char *const k_short[PURR_ST_PARTS] = {"Kernel", "Broken Kitty", "KittenOS", "Drivers", "Boot menu", "Bootloader"};
 
-const char *purr_st_part_name(int part) { return part >= 0 && part < PURR_ST_PARTS ? k_part[part] : "?"; }
+const char *purr_st_part_name(int part) { return part >= 0 && part < PURR_ST_PARTS ? k_name[part] : "?"; }
 
 const char *purr_st_board_name(const char *id)
 {
@@ -135,7 +137,11 @@ int purr_st_app_status(purr_st_app_t *a)
     return a->status_req > 0 ? 0 : -1;
 }
 
-static void wipe_pass(purr_st_app_t *a) { purr_st_wipe(a->flow.pass, sizeof(a->flow.pass)); }
+static void wipe_pass(purr_st_app_t *a)
+{
+    purr_st_wipe(a->flow.pass, sizeof(a->flow.pass));
+    purr_st_wipe(a->flow.dev_pass, sizeof(a->flow.dev_pass));
+}
 
 static void finish(purr_st_app_t *a, int phase, const char *outcome)
 {
@@ -176,15 +182,32 @@ static void step(purr_st_app_t *a, const char *action, const char *args, int pha
     touch(a);
 }
 
+/* Asks for the current part's build. A part that signs what it carries takes the developer key's passphrase along. */
 static void build_part(purr_st_app_t *a)
 {
-    char args[128], board[40];
-    if (purr_st_json_str(board, sizeof(board), a->flow.board) < 0) {
+    purr_st_flow_t *f = &a->flow;
+    int part = f->part, signs = (PURR_ST_DEV_PARTS >> part) & 1;
+    char args[900], board[40], ver[32], key[40], pass[700];
+    if (purr_st_json_str(board, sizeof(board), f->board) < 0 || purr_st_json_str(ver, sizeof(ver), f->version) < 0) {
         fail(a, "That board's name is not right.");
         return;
     }
-    snprintf(args, sizeof(args), "{\"board\":%s,\"profile\":\"%s\"}", board, k_profile[a->flow.part]);
-    step(a, "system.build", args, PURR_ST_BUILDING);
+    int n = -1;
+    if (!signs) {
+        n = snprintf(args, sizeof(args), "{\"board\":%s,\"part\":\"%s\",\"version\":%s}", board, k_part[part], ver);
+    } else if (purr_st_json_str(key, sizeof(key), f->dev_key) > 0 && purr_st_json_str(pass, sizeof(pass), f->dev_pass) > 0) {
+        n = snprintf(args, sizeof(args), "{\"board\":%s,\"part\":\"%s\",\"version\":%s,\"key\":%s,\"password\":%s}", board, k_part[part], ver, key, pass);
+    }
+    if (n > 0 && (size_t)n < sizeof(args)) {
+        step(a, "system.build", args, PURR_ST_BUILDING);
+    } else {
+        fail(a, "That passphrase is too long.");
+    }
+    purr_st_wipe(args, sizeof(args));
+    purr_st_wipe(pass, sizeof(pass));
+    if (signs && next_part(f->parts & PURR_ST_DEV_PARTS, part + 1) < 0) {
+        purr_st_wipe(f->dev_pass, sizeof(f->dev_pass));
+    }
 }
 
 /* A request that signs: the passphrase is escaped into a local buffer and wiped; after the last one, the kept copy is wiped too. */
@@ -211,9 +234,35 @@ static void sign_step(purr_st_app_t *a, const char *action, int artifact, const 
     }
 }
 
+/* The drivers were signed as they were built, so their publishing sends no key; the other parts are signed here with the boot key. */
 static void publish_part(purr_st_app_t *a)
 {
-    sign_step(a, "system.publish", a->flow.artifact[a->flow.part], a->flow.version, next_part(a->flow.parts, a->flow.part + 1) < 0, PURR_ST_PUBLISHING);
+    purr_st_flow_t *f = &a->flow;
+    if (f->part != PURR_ST_DRIVERS) {
+        sign_step(a, "system.publish", f->artifact[f->part], f->version, next_part(f->parts & PURR_ST_BOOT_PARTS, f->part + 1) < 0, PURR_ST_PUBLISHING);
+        return;
+    }
+    char args[96], ver[32];
+    if (purr_st_json_str(ver, sizeof(ver), f->version) < 0) {
+        fail(a, "A version is like 1.3.0.");
+        return;
+    }
+    snprintf(args, sizeof(args), "{\"artifact\":%d,\"version\":%s}", f->artifact[f->part], ver);
+    step(a, "system.publish", args, PURR_ST_PUBLISHING);
+}
+
+/* What a finished system flow says: which keys signed, and what is left to do by hand. */
+static void system_done(const purr_st_flow_t *f, char *out, size_t cap)
+{
+    int boot = (f->parts & PURR_ST_BOOT_PARTS) != 0, dev = (f->parts & PURR_ST_DEV_PARTS) != 0, loader = (f->parts >> PURR_ST_BOOTLOADER) & 1;
+    const char *flash = loader ? " Flash the bootloader over USB." : "";
+    if (boot && dev) {
+        snprintf(out, cap, "Published to the dev server, signed with boot key id %d and developer key id %d.%s", f->key_id, f->dev_key_id, flash);
+    } else if (boot || dev) {
+        snprintf(out, cap, "Signed with key id %d and published to the dev server.%s", boot ? f->key_id : f->dev_key_id, flash);
+    } else {
+        snprintf(out, cap, "Built. It is not published: flash the bootloader over USB.");
+    }
 }
 
 /* A job of this flow ended well: what comes next. */
@@ -238,26 +287,29 @@ static void advance(purr_st_app_t *a, const cJSON *art)
         fail(a, "The computer built nothing it could name.");
         return;
     }
+    char done[128];
     if (f->kind == PURR_ST_FLOW_SYSTEM) {
+        unsigned published = f->parts & ~(1u << PURR_ST_BOOTLOADER);
+        int next;
         if (f->phase == PURR_ST_BUILDING) {
             f->artifact[f->part] = artifact;
             f->size[f->part] = cJSON_IsNumber(size) ? (long)size->valuedouble : 0;
-            int next = next_part(f->parts, f->part + 1);
+            next = next_part(f->parts, f->part + 1);
             if (next >= 0) {
                 f->part = next;
                 build_part(a);
-            } else {
-                f->part = next_part(f->parts, 0);
-                publish_part(a);
+                return;
             }
-            return;
+            next = next_part(published, 0);
+        } else {
+            next = next_part(published, f->part + 1);
         }
-        int next = next_part(f->parts, f->part + 1);
         if (next >= 0) {
             f->part = next;
             publish_part(a);
             return;
         }
+        system_done(f, done, sizeof(done));
     } else {                                    /* an app: build, sign, publish */
         if (f->phase == PURR_ST_BUILDING) {
             f->size[0] = cJSON_IsNumber(size) ? (long)size->valuedouble : 0;
@@ -270,45 +322,58 @@ static void advance(purr_st_app_t *a, const cJSON *art)
             step(a, "app.publish", args, PURR_ST_PUBLISHING);
             return;
         }
+        snprintf(done, sizeof(done), "Signed with key id %d and published to the dev server.", f->key_id);
     }
-    char done[96];
-    snprintf(done, sizeof(done), "Signed with key id %d and published to the dev server.", f->key_id);
     finish(a, PURR_ST_DONE_OK, done);
     purr_st_app_status(a);
 }
 
-static int flow_start(purr_st_app_t *a, int kind, const char *role, const char *pass)
+static int may_start(purr_st_app_t *a)
 {
     if (!a->view.ready) {
         say_error(a, "The computer is not connected.");
-        return -1;
+        return 0;
     }
     if (purr_st_app_busy(a)) {
         say_error(a, "Something is still running.");
-        return -1;
+        return 0;
     }
+    return 1;
+}
+
+/* The trusted key of a role, when there is one and a passphrase for it was given; else NULL, with the reason in view.error. */
+static const purr_st_key_t *key_for(purr_st_app_t *a, const char *role, const char *pass)
+{
+    const purr_st_key_t *k = purr_st_app_key(a, role);
+    char why[96];
+    if (k == NULL) {
+        snprintf(why, sizeof(why), "No trusted %s key in the computer's keys folder.", role);
+        say_error(a, why);
+        return NULL;
+    }
+    size_t len = pass != NULL ? strlen(pass) : 0;
+    if (len == 0 || len >= PURR_ST_PASS) {
+        snprintf(why, sizeof(why), "Type the passphrase of the %s key.", role);
+        say_error(a, why);
+        return NULL;
+    }
+    return k;
+}
+
+/* Keeps a key that key_for accepted, with its passphrase, for the signatures to come. */
+static void keep_key(const purr_st_key_t *k, const char *pass, char name[24], int *id, char keep[PURR_ST_PASS])
+{
+    snprintf(name, 24, "%s", k->name);
+    *id = k->id;
+    snprintf(keep, PURR_ST_PASS, "%s", pass);
+}
+
+static void flow_start(purr_st_app_t *a, int kind)
+{
     memset(&a->flow, 0, sizeof(a->flow));
     a->flow.kind = kind;
     a->view.error[0] = '\0';
-    if (role != NULL) {
-        const purr_st_key_t *k = purr_st_app_key(a, role);
-        if (k == NULL) {
-            char why[96];
-            snprintf(why, sizeof(why), "No trusted %s key in the computer's keys folder.", role);
-            say_error(a, why);
-            return -1;
-        }
-        size_t len = pass != NULL ? strlen(pass) : 0;
-        if (len == 0 || len >= PURR_ST_PASS) {
-            say_error(a, "Type the passphrase of that key.");
-            return -1;
-        }
-        snprintf(a->flow.key, sizeof(a->flow.key), "%s", k->name);
-        a->flow.key_id = k->id;
-        memcpy(a->flow.pass, pass, len + 1);
-    }
     clear_lines(a);
-    return 0;
 }
 
 static int version_ok(const char *v)
@@ -329,7 +394,7 @@ static int version_ok(const char *v)
     return dots == 2 && digits > 0;
 }
 
-int purr_st_app_build_system(purr_st_app_t *a, const char *board, unsigned parts, const char *version, const char *pass)
+int purr_st_app_build_system(purr_st_app_t *a, const char *board, unsigned parts, const char *version, const char *pass, const char *dev_pass)
 {
     if (parts == 0 || parts >= (1u << PURR_ST_PARTS)) {
         say_error(a, "Choose at least one part.");
@@ -339,20 +404,40 @@ int purr_st_app_build_system(purr_st_app_t *a, const char *board, unsigned parts
         say_error(a, "A version is like 1.3.0.");
         return -1;
     }
-    if (flow_start(a, PURR_ST_FLOW_SYSTEM, "boot", pass) != 0) {
+    if (!may_start(a)) {
         return -1;
     }
+    const purr_st_key_t *boot = NULL, *dev = NULL;
+    if ((parts & PURR_ST_BOOT_PARTS) != 0 && (boot = key_for(a, "boot", pass)) == NULL) {
+        return -1;
+    }
+    if ((parts & PURR_ST_DEV_PARTS) != 0 && (dev = key_for(a, "developer", dev_pass)) == NULL) {
+        return -1;
+    }
+    flow_start(a, PURR_ST_FLOW_SYSTEM);
     purr_st_flow_t *f = &a->flow;
+    if (boot != NULL) {
+        keep_key(boot, pass, f->key, &f->key_id, f->pass);
+    }
+    if (dev != NULL) {
+        keep_key(dev, dev_pass, f->dev_key, &f->dev_key_id, f->dev_pass);
+    }
     snprintf(f->board, sizeof(f->board), "%s", board);
     snprintf(f->version, sizeof(f->version), "%s", version);
     f->parts = parts;
     f->part = next_part(parts, 0);
-    char what[48] = "";
-    for (int i = next_part(parts, 0); i >= 0; i = next_part(parts, i + 1)) {
+    char what[96] = "";
+    int count = 0;
+    for (int i = next_part(parts, 0); i >= 0; i = next_part(parts, i + 1), count++) {
         size_t at = strlen(what);
-        snprintf(what + at, sizeof(what) - at, "%s%s", at == 0 ? "" : (next_part(parts, i + 1) >= 0 ? ", " : " and "), k_part[i]);
+        snprintf(what + at, sizeof(what) - at, "%s%s", at == 0 ? "" : (next_part(parts, i + 1) >= 0 ? ", " : " and "), k_short[i]);
     }
-    snprintf(f->title, sizeof(f->title), "%s for %s, %s", what, purr_st_board_name(board), version);
+    char title[200];
+    snprintf(title, sizeof(title), "%s for %s, %s", what, purr_st_board_name(board), version);
+    if (strlen(title) >= sizeof(f->title)) {                        /* more names than the title holds */
+        snprintf(title, sizeof(title), "%d parts for %s, %s", count, purr_st_board_name(board), version);
+    }
+    snprintf(f->title, sizeof(f->title), "%.*s", (int)sizeof(f->title) - 1, title);
     build_part(a);
     return f->phase == PURR_ST_BUILDING ? 0 : -1;
 }
@@ -364,9 +449,15 @@ int purr_st_app_build_app(purr_st_app_t *a, const char *app, const char *pass)
         say_error(a, "That app's name is not right.");
         return -1;
     }
-    if (flow_start(a, PURR_ST_FLOW_APP, "developer", pass) != 0) {
+    if (!may_start(a)) {
         return -1;
     }
+    const purr_st_key_t *dev = key_for(a, "developer", pass);
+    if (dev == NULL) {
+        return -1;
+    }
+    flow_start(a, PURR_ST_FLOW_APP);
+    keep_key(dev, pass, a->flow.key, &a->flow.key_id, a->flow.pass);
     snprintf(a->flow.app, sizeof(a->flow.app), "%s", app);
     snprintf(a->flow.title, sizeof(a->flow.title), "%s", app);
     snprintf(args, sizeof(args), "{\"app\":%s}", name);
@@ -376,9 +467,10 @@ int purr_st_app_build_app(purr_st_app_t *a, const char *app, const char *pass)
 
 int purr_st_app_pull(purr_st_app_t *a)
 {
-    if (flow_start(a, PURR_ST_FLOW_PULL, NULL, NULL) != 0) {
+    if (!may_start(a)) {
         return -1;
     }
+    flow_start(a, PURR_ST_FLOW_PULL);
     snprintf(a->flow.title, sizeof(a->flow.title), "Pull the latest source");
     snprintf(a->view.pulled, sizeof(a->view.pulled), "Checking...");
     step(a, "source.pull", "{}", PURR_ST_PULLING);

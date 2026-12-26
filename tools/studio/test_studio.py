@@ -82,10 +82,10 @@ class FakeStudio:
         self.stream.close()
 
 
-def make_keys(folder, password):
-    env = dict(os.environ, PURRSTRAP_KEY_PASSWORD=password)
+def make_keys(folder, password, developer=None):
     tool = [sys.executable, os.path.join(ROOT, "purrstrap", "purrstrap.py"), "keys"]
     for role, ident in (("boot", 8), ("developer", 7)):
+        env = dict(os.environ, PURRSTRAP_KEY_PASSWORD=developer if developer and role == "developer" else password)
         subprocess.run(tool + ["generate", "--role", role, "--out", folder, "--key-id", str(ident)], check=True, env=env, capture_output=True)
         subprocess.run(tool + ["export-public", "--pub", os.path.join(folder, role + ".pub"), "--role", role, "--key-id", str(ident), "--out", folder],
                        check=True, env=env, capture_output=True)
@@ -103,6 +103,90 @@ def git_pair(d):
     subprocess.run(["git", "clone", "-q", origin, clone], check=True, capture_output=True)
     git(origin, "commit", "-q", "--allow-empty", "-m", "two")
     return clone
+
+
+def parts_checks(d, keys, dev, trust, password):
+    """What each part of a system runs, read from the steps the helper would start; nothing is built."""
+    studio = Studio(ROOT, dev, keys, os.path.join(d, "out-parts"), trust_file=trust)
+    seen = []
+    studio._start = lambda title, steps, done=None: seen.append((title, steps, done)) or {"job": len(seen), "title": title}
+
+    def steps_of(args):
+        studio.handle("system.build", args)
+        return seen[-1][1]
+
+    def words(step):
+        return " ".join(str(a) for a in step["argv"])
+
+    def signing(steps):
+        return [words(s) for s in steps if "secret" in s]
+
+    dev_key = {"key": "developer", "password": password}
+    check(refused(studio, "system.build", {"board": "tdeck_plus", "part": "frob"}) and refused(studio, "system.build", {"board": "tdeck_plus", "part": "kernel"}),
+          "an unknown part is refused, and a kernel without the developer key")
+    check(refused(studio, "system.build", {"board": "tdeck_plus", "part": "kernel", "key": "boot", "password": password})
+          and refused(studio, "system.build", {"board": "tdeck_plus", "part": "drivers"})
+          and refused(studio, "system.build", {"board": "tdeck_plus", "part": "drivers", "key": "boot", "password": password}),
+          "the boot key signs no drivers, and drivers need the developer key")
+    kernel = steps_of(dict(dev_key, board="tdeck_plus", part="kernel", version="9.9.9"))
+    built = [words(s) for s in kernel]
+    check(all("keys sign" in w and "--key-id 7" in w for w in signing(kernel)) and len(signing(kernel)) == 3
+          and all(s["secret"] == password for s in kernel if "secret" in s), "a T-Deck's kernel signs its three carried files with the developer key")
+    check(any("--name proximity" in w and "--kind driver" in w and "--version 9.9.9" in w for w in built) and any("--name lora-sx126x" in w for w in built)
+          and any("tools/meshtastic/build.sh" in w.replace(os.sep, "/") for w in built) and "coreos build --board tdeck_plus --profile full" in built[-2]
+          and "PURR_EMBED_MESHTASTIC" in built[-1], "it builds them, then the kernel, then checks that they are in it")
+    check(not any(password in w for w in built), "no passphrase in a command line")
+    heltec = steps_of(dict(dev_key, board="heltec_v3", part="kernel"))
+    px = [s for s in heltec if "--name proximity" in words(s)]
+    check(len(px) == 1 and "PURR_PXL_SESSIONS=1" in px[0]["env"]["PURR_MODULE_CFLAGS"] and "CLASS_HELTEC" in px[0]["env"]["PURR_MODULE_CFLAGS"]
+          and "proximity-node.cat" in words(px[0]) and len(signing(heltec)) == 1, "a Heltec's kernel carries the small pairing driver alone")
+    share = steps_of(dict(dev_key, board="waveshare154", part="kernel"))
+    check(any("proximity-epd.cat" in words(s) and "CAP_SHARE" in s.get("env", {}).get("PURR_MODULE_CFLAGS", "") for s in share), "a Waveshare's its own")
+    loader = steps_of({"board": "heltec_v3", "part": "loader", "version": "9.9.9"})
+    kitten = steps_of({"board": "tdeck_plus", "part": "kittenos"})
+    old = steps_of({"board": "tdeck_plus", "profile": "full"})
+    check(len(loader) == 1 and "--profile minimal" in words(loader[0]) and len(kitten) == 1 and "--profile recovery" in words(kitten[0])
+          and len(old) == 1 and not signing(loader + kitten + old), "Broken Kitty, KittenOS and a request from before parts are one build each, unsigned")
+    drivers = steps_of(dict(dev_key, board="tdeck_plus", part="drivers", version="9.9.9"))
+    check(len(drivers) == 2 and len(signing(drivers)) == 2 and "make_drivers_partition.py" in words(drivers[0]) and "system_modules.py" in words(drivers[1])
+          and "--no-inc" in words(drivers[1]) and "--key-id 7" in words(drivers[1]), "drivers: the partition and the system modules, signed as built")
+    sound = steps_of(dict(dev_key, board="waveshare154", part="drivers", version="9.9.9"))
+    check([w for w in map(words, sound) if "es8311" in w and "modules build" in w] and any("drvpart pack" in words(s) for s in sound)
+          and len(signing(sound)) == 2 and "system_modules.py" in words(sound[-1]), "a Waveshare's one driver is built as its image script builds it")
+    menu = steps_of({"board": "tdeck_plus", "part": "bootmenu"})
+    check(refused(studio, "system.build", {"board": "heltec_v3", "part": "bootmenu"}) and "bootpkg build --board tdeck_plus" in words(menu[0]) and not signing(menu),
+          "the boot menu, on the boards that have one")
+    was = os.environ.pop("IDF_PATH", None)
+    check(refused(studio, "system.build", {"board": "tdeck_plus", "part": "bootloader"}), "the bootloader needs an ESP-IDF shell")
+    os.environ["IDF_PATH"] = os.path.join(d, "idf")
+    boot = words(steps_of({"board": "heltec_v3", "part": "bootloader"})[0])
+    check("idf.py" in boot and "sdkconfig.board.heltec_v3" in boot and "build_heltec_v3" in boot, "and is built in its own folder")
+    if was is None:
+        del os.environ["IDF_PATH"]
+    else:
+        os.environ["IDF_PATH"] = was
+
+    def kept(part, name, **facts):
+        path = os.path.join(d, name)
+        with open(path, "wb") as fh:
+            fh.write(secrets.token_bytes(64))
+        return studio._keep(path, kind="system", name=name, board="tdeck_plus", part=part, **facts)["artifact"]
+
+    def publish(number, **key):
+        studio.handle("system.publish", dict(key, artifact=number, version="9.9.9"))
+        return seen[-1][1]
+
+    boot_key = {"key": "boot", "password": password}
+    check(refused(studio, "system.publish", dict(boot_key, artifact=kept("bootloader", "bl.bin"), version="9.9.9")), "a bootloader is not published")
+    drv = publish(kept("drivers", "drv.bin", modules=os.path.join(d, "mods")))
+    check(len(drv) == 1 and not signing(drv) and "--drivers" in words(drv[0]) and "--modules" in words(drv[0]) and "boot.key" in words(drv[0]),
+          "drivers are published with no passphrase, a boot key only named")
+    number = kept("kernel", "k.bin")
+    check(refused(studio, "system.publish", {"artifact": number, "version": "9.9.9"}), "a kernel is not published without the boot key")
+    one = publish(number, **boot_key)
+    check(len(one) == 1 and signing(one) and "--kernel-bin" in words(one[0]) and "--key-id 8" in words(one[0]), "a kernel is signed with the boot key as it is published")
+    two = publish(kept("bootmenu", "bootpkg.bin"), **boot_key)
+    check(len(two) == 2 and len(signing(two)) == 1 and "keys sign" in words(two[0]) and "--bootpkg" in words(two[1]), "a boot menu is signed, then published")
 
 
 def main():
@@ -125,6 +209,7 @@ def main():
         check(refused(studio, "app.build", {"app": "../purrstrap"}) and refused(studio, "app.build", {"app": "surfdemo", "board": "--help"}), "an app or board not on the list is refused")
         check(refused(studio, "system.build", {"board": "studio", "flavor": "standard"}) and refused(studio, "system.build", {"board": "x; reboot"}), "a board that cannot be built is refused")
         check(refused(studio, "app.sign", {"artifact": "1", "key": "developer", "password": "x"}), "a number sent as text is refused")
+        parts_checks(d, keys, dev, trust, password)
 
         lib = purrlink.build_library()
         other = os.path.join(d, "second.so")            # the C code keeps one device per loaded library
