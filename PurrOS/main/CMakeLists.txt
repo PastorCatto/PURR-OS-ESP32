@@ -34,6 +34,10 @@ if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_SHELL_HOLO)
     # the 4.4-style shell's typeface: Roboto Regular in four sizes (purr_ui_metrics.c); a profile with the Holo look has them, the loader and KittenOS included
     file(GLOB holo_font_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/holofonts/*.c")
     list(APPEND main_srcs ${holo_font_srcs})
+    if(CONFIG_PURR_UI_DENSITY16 GREATER 12)      # a dense screen (PURR Studio's): the larger faces
+        file(GLOB holo_fonthd_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/holofonts_hd/*.c")
+        list(APPEND main_srcs ${holo_fonthd_srcs})
+    endif()
 endif()
 if(CONFIG_PURR_BOARD_COLOR_LCD AND CONFIG_PURR_SHELL_IPOD)
     file(GLOB ipod_font_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/ipodfonts/*.c")
@@ -170,6 +174,9 @@ endif()
 if(CONFIG_PURR_PROFILE_FULL AND (CONFIG_PURR_BOARD_COLOR_LCD) AND CONFIG_PURR_SHELL_HOLO)
     # The 4.4-style shell's pictures (UI/holo-pack, made from the official 4.4.4 art by tools/holo_pack.py) travel with the kernel the same way: read in place from flash.
     set(holo_assets_dir "${CMAKE_CURRENT_LIST_DIR}/../../UI/holo-pack")
+    if(CONFIG_PURR_UI_DENSITY16 GREATER 12)
+        set(holo_assets_dir "${CMAKE_CURRENT_LIST_DIR}/../../UI/holo-pack-hd")     # the same pictures at 1.5 px per dp (tools/holo_pack.py --hd)
+    endif()
     set(holo_pack "${CMAKE_CURRENT_BINARY_DIR}/holo_pack.bin")
     file(GLOB holo_pngs CONFIGURE_DEPENDS "${holo_assets_dir}/*.png")
     add_custom_command(OUTPUT "${holo_pack}"

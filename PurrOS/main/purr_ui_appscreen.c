@@ -31,7 +31,7 @@
 #include "purr_uidesc.h"
 
 #define TAG "appscreen"
-#define HEAD_H 30
+#define HEAD_H PURR_PX(30)
 #define AP_MAX 16
 #define AP_REC 200
 #define AP_DEPTH 8
@@ -196,19 +196,19 @@ static void build_sheet(void)
     lv_obj_t *arrow = lv_label_create(s_head);
     lv_label_set_text(arrow, LV_SYMBOL_LEFT);
     purr_theme_apply(arrow, PURR_TH_TEXT);
-    lv_obj_align(arrow, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_align(arrow, LV_ALIGN_LEFT_MID, PURR_PX(8), 0);
     s_title = lv_label_create(s_head);
     lv_label_set_text(s_title, "");
-    lv_obj_set_style_text_font(s_title, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(s_title, PURR_FONT(16), 0);
     purr_theme_apply(s_title, PURR_TH_TEXT);
-    lv_obj_align(s_title, LV_ALIGN_LEFT_MID, 34, 0);
+    lv_obj_align(s_title, LV_ALIGN_LEFT_MID, PURR_PX(34), 0);
     purr_theme_title_bar(s_head, arrow, s_title);
 
     s_body = lv_obj_create(s_sheet);
     lv_obj_remove_style_all(s_body);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_body, 4, 0);
-    lv_obj_set_style_pad_hor(s_body, 10, 0);
+    lv_obj_set_style_pad_row(s_body, PURR_PX(4), 0);
+    lv_obj_set_style_pad_hor(s_body, PURR_PX(10), 0);
     lv_obj_set_scrollbar_mode(s_body, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
 
@@ -217,8 +217,8 @@ static void build_sheet(void)
     lv_obj_clear_flag(s_bar, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_height(s_bar, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_bar, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_hor(s_bar, 8, 0);
-    lv_obj_set_style_pad_bottom(s_bar, 3, 0);
+    lv_obj_set_style_pad_hor(s_bar, PURR_PX(8), 0);
+    lv_obj_set_style_pad_bottom(s_bar, PURR_PX(3), 0);
     lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
     s_group = lv_group_create();
     purr_appscreen_layout();
@@ -403,7 +403,7 @@ static lv_obj_t *dot(lv_obj_t *parent, uint32_t rgb)
     lv_obj_t *d = lv_obj_create(parent);
     lv_obj_remove_style_all(d);
     lv_obj_clear_flag(d, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(d, 8, 8);
+    lv_obj_set_size(d, PURR_PX(8), PURR_PX(8));
     lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(d, lv_color_hex(rgb), 0);
     lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
@@ -414,7 +414,7 @@ static lv_obj_t *small(lv_obj_t *parent, const char *text, uint32_t rgb)
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(l, PURR_FONT(12), 0);
     lv_obj_set_style_text_color(l, lv_color_hex(rgb), 0);
     return l;
 }
@@ -486,22 +486,22 @@ static void bar_row(const purr_uid_screen_t *s, int i)
     purr_uid_expand(s->row_value, field, &c, value, sizeof(value));
     line_get(s_rec[i], '\n', "svc", svc, sizeof(svc));
     lv_obj_t *r = box(s_body);
-    lv_obj_set_size(r, LV_PCT(100), 30);
+    lv_obj_set_size(r, LV_PCT(100), PURR_PX(30));
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(r, purr_theme_holo() ? lv_color_hex(SELECTED_BG) : purr_theme_accent_color(), 0);
     lv_obj_add_event_cb(r, bar_row_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     if (svc[0] != '\0') {
-        lv_obj_align(dot(r, purr_theme_link_color(svc)), LV_ALIGN_LEFT_MID, 4, 0);
+        lv_obj_align(dot(r, purr_theme_link_color(svc)), LV_ALIGN_LEFT_MID, PURR_PX(4), 0);
     }
     lv_obj_t *t = lv_label_create(r);
     lv_label_set_text(t, title);
     purr_theme_apply(t, PURR_TH_TEXT);
-    lv_obj_set_style_text_font(t, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(t, PURR_FONT(12), 0);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(t, value[0] != '\0' ? LV_PCT(62) : LV_PCT(90), lv_font_get_line_height(&lv_font_montserrat_12));
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, 20, 0);
+    lv_obj_set_size(t, value[0] != '\0' ? LV_PCT(62) : LV_PCT(90), lv_font_get_line_height(PURR_FONT(12)));
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, PURR_PX(20), 0);
     if (value[0] != '\0') {
-        lv_obj_align(small(r, value, 0x9A9A9A), LV_ALIGN_RIGHT_MID, -4, 0);
+        lv_obj_align(small(r, value, 0x9A9A9A), LV_ALIGN_RIGHT_MID, PURR_PX(-4), 0);
     }
     s_row[i] = r;
 }
@@ -557,27 +557,27 @@ static void pill_clicked(lv_event_t *e)
     lv_obj_add_flag(s_pick, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_pick, pick_backdrop, LV_EVENT_CLICKED, NULL);
     lv_obj_t *card = box(s_pick);
-    lv_obj_set_size(card, 196, LV_SIZE_CONTENT);
+    lv_obj_set_size(card, PURR_PX(196), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_radius(card, 6, 0);
+    lv_obj_set_style_radius(card, PURR_PX(6), 0);
     lv_obj_set_style_bg_color(card, lv_color_hex(0x262626), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_border_width(card, PURR_PX(1), 0);
     lv_obj_set_style_border_color(card, lv_color_hex(0x555555), 0);
-    lv_obj_align(card, LV_ALIGN_BOTTOM_LEFT, 8, -lv_obj_get_height(s_bar));
+    lv_obj_align(card, LV_ALIGN_BOTTOM_LEFT, PURR_PX(8), -lv_obj_get_height(s_bar));
     for (int i = 0; i < s_nnets; i++) {
         const net_t *n = &s_nets[i];
         int here = strcmp(n->key, s_net) == 0, on = here || strcmp(n->state, "online") == 0;
         const char *what = here ? "sending here" : strcmp(n->state, "missing") == 0 ? "not installed" : on ? "" : "off";
         lv_obj_t *r = box(card);
-        lv_obj_set_size(r, LV_PCT(100), 27);
+        lv_obj_set_size(r, LV_PCT(100), PURR_PX(27));
         lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);   /* an unavailable one swallows the tap */
         if (on) {
             lv_obj_add_event_cb(r, pick_row, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         }
-        lv_obj_align(dot(r, purr_theme_link_color(n->key)), LV_ALIGN_LEFT_MID, 9, 0);
-        lv_obj_align(small(r, n->name, on ? 0xFFFFFF : 0x808080), LV_ALIGN_LEFT_MID, 24, 0);
-        lv_obj_align(small(r, what, 0x808080), LV_ALIGN_RIGHT_MID, -8, 0);
+        lv_obj_align(dot(r, purr_theme_link_color(n->key)), LV_ALIGN_LEFT_MID, PURR_PX(9), 0);
+        lv_obj_align(small(r, n->name, on ? 0xFFFFFF : 0x808080), LV_ALIGN_LEFT_MID, PURR_PX(24), 0);
+        lv_obj_align(small(r, what, 0x808080), LV_ALIGN_RIGHT_MID, PURR_PX(-8), 0);
     }
 }
 
@@ -591,7 +591,7 @@ static void bar_key(lv_event_t *e)
         return;
     }
     if (s.kind == PURR_UID_CHAT) {
-        lv_obj_scroll_by_bounded(s_body, 0, k == LV_KEY_UP ? 40 : -40, LV_ANIM_OFF);
+        lv_obj_scroll_by_bounded(s_body, 0, k == LV_KEY_UP ? PURR_PX(40) : PURR_PX(-40), LV_ANIM_OFF);
         return;
     }
     int at = sel_row(&s), to = at < 0 ? 0 : at + (k == LV_KEY_UP ? -1 : 1);
@@ -603,17 +603,17 @@ static void bar_key(lv_event_t *e)
 static void bar_build(void)
 {
     s_pill = box(s_bar);
-    lv_obj_set_size(s_pill, LV_SIZE_CONTENT, 18);
+    lv_obj_set_size(s_pill, LV_SIZE_CONTENT, PURR_PX(18));
     lv_obj_add_flag(s_pill, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(s_pill, 6);
+    lv_obj_set_ext_click_area(s_pill, PURR_PX(6));
     lv_obj_set_flex_flow(s_pill, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_pill, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(s_pill, 5, 0);
-    lv_obj_set_style_pad_hor(s_pill, 8, 0);
-    lv_obj_set_style_radius(s_pill, 7, 0);
+    lv_obj_set_style_pad_column(s_pill, PURR_PX(5), 0);
+    lv_obj_set_style_pad_hor(s_pill, PURR_PX(8), 0);
+    lv_obj_set_style_radius(s_pill, PURR_PX(7), 0);
     lv_obj_set_style_bg_color(s_pill, lv_color_hex(0x222222), 0);
     lv_obj_set_style_bg_opa(s_pill, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_pill, 1, 0);
+    lv_obj_set_style_border_width(s_pill, PURR_PX(1), 0);
     lv_obj_add_event_cb(s_pill, pill_clicked, LV_EVENT_CLICKED, NULL);
     s_dot = dot(s_pill, 0x808080);
     s_net_name = small(s_pill, "", 0xFFFFFF);
@@ -623,14 +623,14 @@ static void bar_build(void)
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row, 6, 0);
+    lv_obj_set_style_pad_column(row, PURR_PX(6), 0);
     s_ta = purr_ui_input(row, s_group, "Message", 0);
     lv_obj_set_width(s_ta, 0);
     lv_obj_set_flex_grow(s_ta, 1);
     lv_obj_add_event_cb(s_ta, send_clicked, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(s_ta, bar_key, LV_EVENT_KEY, NULL);
     lv_group_focus_obj(s_ta);
-    lv_obj_set_width(purr_ui_button(row, "Send", send_clicked, NULL), 64);
+    lv_obj_set_width(purr_ui_button(row, "Send", send_clicked, NULL), PURR_PX(64));
 }
 
 static void send_clicked(lv_event_t *e)
@@ -681,7 +681,7 @@ static void cancel_clicked(lv_event_t *e)
 
 static void paint_chat(const purr_uid_screen_t *s)
 {
-    int w = lv_obj_get_width(s_body) - 20, last_mine = -1;
+    int w = lv_obj_get_width(s_body) - PURR_PX(20), last_mine = -1;
     for (int i = 0; i < s_n; i++) {
         ctx_t c = {s_rec[i]};
         char mine[8];
@@ -722,7 +722,7 @@ static void paint_chat(const purr_uid_screen_t *s)
     if (!has_bar(s)) {                                            /* room under the last bubble so it can scroll clear of the edge; over a bar the pill follows it */
         lv_obj_t *pad = lv_obj_create(s_body);
         lv_obj_remove_style_all(pad);
-        lv_obj_set_size(pad, 1, 6);
+        lv_obj_set_size(pad, PURR_PX(1), PURR_PX(6));
     }
     lv_obj_update_layout(s_body);
     lv_obj_scroll_to_y(s_body, LV_COORD_MAX, LV_ANIM_OFF);
@@ -739,7 +739,7 @@ static void thread_row(const char *title, const char *sub, const char *value, in
     }
     lv_obj_t *r = lv_obj_create(s_body);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), 46);
+    lv_obj_set_size(r, LV_PCT(100), PURR_PX(46));
     lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE);
     purr_theme_apply(r, PURR_TH_ROW_PRESSED);
@@ -747,37 +747,37 @@ static void thread_row(const char *title, const char *sub, const char *value, in
     lv_obj_t *av = lv_obj_create(r);
     lv_obj_remove_style_all(av);
     lv_obj_clear_flag(av, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(av, 34, 34);
-    lv_obj_set_style_radius(av, 17, 0);
+    lv_obj_set_size(av, PURR_PX(34), PURR_PX(34));
+    lv_obj_set_style_radius(av, PURR_PX(17), 0);
     lv_obj_set_style_bg_color(av, lv_color_hex(k_pal[h % 9]), 0);
     lv_obj_set_style_bg_opa(av, LV_OPA_COVER, 0);
-    lv_obj_align(av, LV_ALIGN_LEFT_MID, 2, -1);
+    lv_obj_align(av, LV_ALIGN_LEFT_MID, PURR_PX(2), PURR_PX(-1));
     lv_obj_t *al = lv_label_create(av);
     char ini[2] = {title[0] != '\0' ? title[0] : '?', '\0'};
     lv_label_set_text(al, ini);
     lv_obj_set_style_text_color(al, lv_color_white(), 0);
     lv_obj_center(al);
     lv_obj_t *n = purr_ui_text(r, title);
-    lv_obj_set_style_text_font(n, unread ? &lv_font_montserrat_16 : &lv_font_montserrat_14, 0);
-    lv_obj_set_width(n, lv_obj_get_width(s_body) - 44 - 64);
+    lv_obj_set_style_text_font(n, unread ? PURR_FONT(16) : PURR_FONT(14), 0);
+    lv_obj_set_width(n, lv_obj_get_width(s_body) - PURR_PX(44) - PURR_PX(64));
     lv_label_set_long_mode(n, LV_LABEL_LONG_CLIP);
-    lv_obj_align(n, LV_ALIGN_TOP_LEFT, 44, 4);
+    lv_obj_align(n, LV_ALIGN_TOP_LEFT, PURR_PX(44), PURR_PX(4));
     lv_obj_t *sn = lv_label_create(r);
-    lv_obj_set_width(sn, lv_obj_get_width(s_body) - 44 - 64);
+    lv_obj_set_width(sn, lv_obj_get_width(s_body) - PURR_PX(44) - PURR_PX(64));
     lv_label_set_long_mode(sn, LV_LABEL_LONG_CLIP);
     lv_label_set_text(sn, sub);
-    lv_obj_set_style_text_font(sn, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(sn, PURR_FONT(12), 0);
     purr_theme_apply(sn, unread ? PURR_TH_TEXT : PURR_TH_DIM);
-    lv_obj_align(sn, LV_ALIGN_BOTTOM_LEFT, 44, -6);
+    lv_obj_align(sn, LV_ALIGN_BOTTOM_LEFT, PURR_PX(44), PURR_PX(-6));
     lv_obj_t *w = lv_label_create(r);
     lv_label_set_text(w, value);
-    lv_obj_set_style_text_font(w, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(w, PURR_FONT(12), 0);
     if (unread) {
         lv_obj_set_style_text_color(w, purr_theme_accent_color(), 0);
     } else {
         purr_theme_apply(w, PURR_TH_DIM);
     }
-    lv_obj_align(w, LV_ALIGN_BOTTOM_RIGHT, -4, -6);
+    lv_obj_align(w, LV_ALIGN_BOTTOM_RIGHT, PURR_PX(-4), PURR_PX(-6));
 }
 
 static void *render_cb(void *arg)
@@ -1014,7 +1014,7 @@ static void show_screen(void)
     char title[48];
     purr_uid_expand(s.title, field, &none, title, sizeof(title));
     lv_label_set_text(s_title, title);
-    lv_obj_set_style_pad_row(s_body, has_bar(&s) && s.kind == PURR_UID_LIST ? 1 : 4, 0);
+    lv_obj_set_style_pad_row(s_body, has_bar(&s) && s.kind == PURR_UID_LIST ? PURR_PX(1) : PURR_PX(4), 0);
     if (has_bar(&s)) {
         line_get(s_args, '&', "svc", s_net, sizeof(s_net));
         lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
@@ -1030,7 +1030,7 @@ static void show_screen(void)
         if (purr_theme_holo()) {                          /* 4.4 Messaging's compose panel: a divider, the text box and Send side by side (Back cancels) */
             lv_obj_t *div = lv_obj_create(s_body);
             lv_obj_remove_style_all(div);
-            lv_obj_set_size(div, LV_PCT(100), 2);
+            lv_obj_set_size(div, LV_PCT(100), PURR_PX(2));
             lv_obj_set_style_bg_color(div, purr_theme_accent_color(), 0);
             lv_obj_set_style_bg_opa(div, LV_OPA_COVER, 0);
             lv_obj_t *bar = lv_obj_create(s_body);
@@ -1039,8 +1039,8 @@ static void show_screen(void)
             lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
             lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_set_style_pad_column(bar, 6, 0);
-            lv_obj_set_style_pad_top(bar, 6, 0);
+            lv_obj_set_style_pad_column(bar, PURR_PX(6), 0);
+            lv_obj_set_style_pad_top(bar, PURR_PX(6), 0);
             s_ta = purr_ui_input(bar, s_group, s.hint != NULL ? s.hint : "", 0);
             lv_obj_set_width(s_ta, 0);
             lv_obj_set_flex_grow(s_ta, 1);

@@ -12,17 +12,18 @@
 #include "purr_settings.h"
 #include "purr_ui_theme.h"
 #include "purr_ui_widgets.h"
+#include "purr_ui_metrics.h"
 
 #define MAX_AP 8
-#define HEAD_H 24          /* part 2 only: a line for the install that runs in the background */
-#define BAR_H  40
-#define DROID_HEAD_H 22    /* the Froyo skin: a title bar on every page ("Wi-Fi", "2 of 5"), grey like the shell's, and a grey bottom bar with two equal buttons */
-#define DROID_BAR_H  34
+#define HEAD_H PURR_PX(24)          /* part 2 only: a line for the install that runs in the background */
+#define BAR_H  PURR_PX(40)
+#define DROID_HEAD_H PURR_PX(22)    /* the Froyo skin: a title bar on every page ("Wi-Fi", "2 of 5"), grey like the shell's, and a grey bottom bar with two equal buttons */
+#define DROID_BAR_H  PURR_PX(34)
 
 static int droid(void) { return purr_theme_skin() == PURR_SKIN_ANDROID; }
 static int head_px(void) { return droid() ? DROID_HEAD_H : HEAD_H; }
 static int bar_px(void) { return droid() ? DROID_BAR_H : BAR_H; }
-static const lv_font_t *head_font(void) { return droid() ? &lv_font_montserrat_14 : &lv_font_montserrat_20; }
+static const lv_font_t *head_font(void) { return droid() ? PURR_FONT(14) : PURR_FONT(20); }
 
 typedef enum { PG_WRONG, PG_DEVSERVER, PG_LEGAL, PG_WIFI, PG_RESTORING, PG_COLOUR, PG_ACCOUNT, PG_TIME, PG_DONE, PG_FINISHING, PG_WELCOME, PG_INSTALL, PG_APPS, PG_LOOK } page_t;
 
@@ -88,7 +89,7 @@ static void make_status(void)
     lv_label_set_text(s_status, "");
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_status, LV_PCT(100));
-    lv_obj_set_style_text_font(s_status, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_status, PURR_FONT(12), 0);
 }
 
 static void set_next(const char *text, int enabled)
@@ -161,15 +162,15 @@ static void place_buttons(int first)
 {
     int w = lv_display_get_horizontal_resolution(NULL);
     if (droid()) {
-        int bw = first ? w - 12 : (w - 18) / 2;
-        lv_obj_set_size(s_next, bw, 26);
-        lv_obj_align(s_next, first ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, first ? 0 : -6, 0);
-        lv_obj_set_size(s_back, bw, 26);
-        lv_obj_align(s_back, LV_ALIGN_LEFT_MID, 6, 0);
+        int bw = first ? w - PURR_PX(12) : (w - PURR_PX(18)) / 2;
+        lv_obj_set_size(s_next, bw, PURR_PX(26));
+        lv_obj_align(s_next, first ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, first ? 0 : PURR_PX(-6), 0);
+        lv_obj_set_size(s_back, bw, PURR_PX(26));
+        lv_obj_align(s_back, LV_ALIGN_LEFT_MID, PURR_PX(6), 0);
         return;
     }
-    lv_obj_set_width(s_next, first ? 200 : 110);
-    lv_obj_align(s_next, first ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, first ? 0 : -10, 0);
+    lv_obj_set_width(s_next, first ? PURR_PX(200) : PURR_PX(110));
+    lv_obj_align(s_next, first ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, first ? 0 : PURR_PX(-10), 0);
 }
 
 /* The strip (the same look as part 2's background-install line): 24 px with the status on the right and a 3 px bar on its lower edge.
@@ -276,7 +277,7 @@ static void bg_update_part(void)
         lv_obj_add_flag(s_bg_bar, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(s_bg_label, msg[0] ? msg : "The install did not finish");
         lv_obj_set_style_text_color(s_bg_label, lv_color_hex(0xFFB900), 0);
-        lv_obj_align(s_bg_label, LV_ALIGN_RIGHT_MID, -10, 0);
+        lv_obj_align(s_bg_label, LV_ALIGN_RIGHT_MID, PURR_PX(-10), 0);
         return;
     }
     if (p < 0) {
@@ -287,7 +288,7 @@ static void bg_update_part(void)
     lv_obj_remove_flag(s_bg_label, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(s_bg_bar, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text_fmt(s_bg_label, "%s", msg[0] ? msg : (p >= 1000 ? "System installed" : "Still installing the system..."));
-    lv_obj_align(s_bg_label, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_align(s_bg_label, LV_ALIGN_RIGHT_MID, PURR_PX(-10), 0);
     lv_bar_set_value(s_bg_bar, p, LV_ANIM_OFF);
 }
 
@@ -466,13 +467,13 @@ static void page_legal(void)
     lv_label_set_text(s_legal_label, "Just a sec...");
     lv_label_set_long_mode(s_legal_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_legal_label, LV_PCT(100));
-    lv_obj_set_style_text_font(s_legal_label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_legal_label, PURR_FONT(12), 0);
     purr_theme_apply(s_legal_label, PURR_TH_DIM);
     s_legal_btns = lv_obj_create(s_body);                       /* hidden until the text fails to load: what to do about it */
     lv_obj_remove_style_all(s_legal_btns);
     lv_obj_set_size(s_legal_btns, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_legal_btns, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_gap(s_legal_btns, 6, 0);
+    lv_obj_set_style_pad_gap(s_legal_btns, PURR_PX(6), 0);
     lv_obj_t *b1 = purr_ui_button(s_legal_btns, "Try again", legal_retry_cb, NULL);
     lv_obj_set_width(b1, LV_PCT(48));
     lv_obj_t *b2 = purr_ui_button(s_legal_btns, "Check Wi-Fi", legal_wifi_cb, NULL);
@@ -744,7 +745,7 @@ static void page_install(void)
     purr_ui_dim(s_body, "This can take a few minutes. Keep the handset charged.");
     s_progress = lv_bar_create(s_body);
     lv_bar_set_range(s_progress, 0, 1000);
-    lv_obj_set_size(s_progress, LV_PCT(100), 12);
+    lv_obj_set_size(s_progress, LV_PCT(100), PURR_PX(12));
     style_bar(s_progress);
     purr_ui_space(s_body, 4);
     for (int i = 0; i < INSTALL_STEPS; i++) {
@@ -933,11 +934,11 @@ static void colour_controls(void)
     lv_obj_set_height(grid, LV_SIZE_CONTENT);
     lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_gap(grid, 4, 0);
+    lv_obj_set_style_pad_gap(grid, PURR_PX(4), 0);
     for (int i = 0; i < purr_theme_accent_count(); i++) {
         lv_obj_t *sw = lv_obj_create(grid);
         lv_obj_remove_style_all(sw);
-        lv_obj_set_size(sw, 28, 22);
+        lv_obj_set_size(sw, PURR_PX(28), PURR_PX(22));
         lv_obj_set_style_bg_color(sw, lv_color_hex(purr_theme_accent_at(i)->color), 0);
         lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
         lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
@@ -970,12 +971,12 @@ static void page_look(void)
     lv_obj_set_height(grid, LV_SIZE_CONTENT);
     lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_gap(grid, 4, 0);
+    lv_obj_set_style_pad_gap(grid, PURR_PX(4), 0);
     int n = purr_theme_accent_count() < 9 ? purr_theme_accent_count() : 9;
     for (int i = 0; i < n; i++) {
         lv_obj_t *sw = lv_obj_create(grid);
         lv_obj_remove_style_all(sw);
-        lv_obj_set_size(sw, 28, 22);
+        lv_obj_set_size(sw, PURR_PX(28), PURR_PX(22));
         lv_obj_set_style_bg_color(sw, lv_color_hex(purr_theme_accent_at(i)->color), 0);
         lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
         lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
@@ -1156,13 +1157,13 @@ void purr_oobe_start(int part, const purr_oobe_ops_t *ops, int start_page)
     if (droid()) {
         purr_theme_apply(s_head, PURR_TH_TITLE_BAR);
         s_title_lbl = lv_label_create(s_head);
-        lv_obj_set_style_text_font(s_title_lbl, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_font(s_title_lbl, PURR_FONT(14), 0);
         lv_obj_set_style_text_color(s_title_lbl, lv_color_white(), 0);
-        lv_obj_align(s_title_lbl, LV_ALIGN_LEFT_MID, 8, 0);
+        lv_obj_align(s_title_lbl, LV_ALIGN_LEFT_MID, PURR_PX(8), 0);
         s_cnt_lbl = lv_label_create(s_head);
-        lv_obj_set_style_text_font(s_cnt_lbl, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(s_cnt_lbl, PURR_FONT(12), 0);
         lv_obj_set_style_text_color(s_cnt_lbl, lv_color_hex(0xBBBBBB), 0);
-        lv_obj_align(s_cnt_lbl, LV_ALIGN_RIGHT_MID, -8, 0);
+        lv_obj_align(s_cnt_lbl, LV_ALIGN_RIGHT_MID, PURR_PX(-8), 0);
     }
 
     s_bar = lv_obj_create(s_sheet);
@@ -1174,11 +1175,11 @@ void purr_oobe_start(int part, const purr_oobe_ops_t *ops, int start_page)
         purr_theme_apply(s_bar, PURR_TH_TITLE_BAR);              /* the same grey as the title bar: Back and Next sit on it like Froyo's setup wizard */
     }
     s_back = purr_ui_button(s_bar, "Back", back_clicked, NULL);
-    lv_obj_set_size(s_back, 78, 28);
-    lv_obj_align(s_back, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_set_size(s_back, PURR_PX(78), PURR_PX(28));
+    lv_obj_align(s_back, LV_ALIGN_LEFT_MID, PURR_PX(10), 0);
     s_next = purr_ui_button(s_bar, "Next", next_clicked, NULL);
-    lv_obj_set_size(s_next, 110, 28);
-    lv_obj_align(s_next, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_set_size(s_next, PURR_PX(110), PURR_PX(28));
+    lv_obj_align(s_next, LV_ALIGN_RIGHT_MID, PURR_PX(-10), 0);
     if (!droid()) {
         purr_theme_apply(s_next, PURR_TH_ACCENT_BG);             /* the Froyo skin keeps the plain grey bevel; its Next is told apart by being on the right */
     }
@@ -1186,30 +1187,30 @@ void purr_oobe_start(int part, const purr_oobe_ops_t *ops, int start_page)
 
     /* The install that carries on in the background: a line of text in the header and a thin bar under it. */
     s_bg_label = lv_label_create(s_head);
-    lv_obj_set_style_text_font(s_bg_label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_bg_label, PURR_FONT(12), 0);
     purr_theme_apply(s_bg_label, PURR_TH_DIM);
     s_bg_bar = lv_bar_create(s_sheet);
-    lv_obj_set_size(s_bg_bar, w, 3);
+    lv_obj_set_size(s_bg_bar, w, PURR_PX(3));
     lv_bar_set_range(s_bg_bar, 0, 1000);
     style_bar(s_bg_bar);
-    lv_obj_align(s_bg_bar, LV_ALIGN_TOP_LEFT, 0, head_px() - 2);
+    lv_obj_align(s_bg_bar, LV_ALIGN_TOP_LEFT, 0, head_px() - PURR_PX(2));
     lv_obj_add_flag(s_bg_label, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_bg_bar, LV_OBJ_FLAG_HIDDEN);
 
     s_strip_lbl = s_strip_bar = NULL;
     if (part != PURR_OOBE_PART_FIRSTBOOT) {                     /* part 2 has its own header line above; the others borrow the same look */
         s_strip_lbl = lv_label_create(s_sheet);
-        lv_obj_set_style_text_font(s_strip_lbl, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(s_strip_lbl, PURR_FONT(12), 0);
         purr_theme_apply(s_strip_lbl, PURR_TH_DIM);
         lv_label_set_long_mode(s_strip_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
-        lv_obj_set_width(s_strip_lbl, w - 20);
+        lv_obj_set_width(s_strip_lbl, w - PURR_PX(20));
         lv_obj_set_style_text_align(s_strip_lbl, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(s_strip_lbl, LV_ALIGN_TOP_LEFT, 10, 5);
+        lv_obj_align(s_strip_lbl, LV_ALIGN_TOP_LEFT, PURR_PX(10), PURR_PX(5));
         s_strip_bar = lv_bar_create(s_sheet);
-        lv_obj_set_size(s_strip_bar, w, 3);
+        lv_obj_set_size(s_strip_bar, w, PURR_PX(3));
         lv_bar_set_range(s_strip_bar, 0, 1000);
         style_bar(s_strip_bar);
-        lv_obj_align(s_strip_bar, LV_ALIGN_TOP_LEFT, 0, head_px() - 2);
+        lv_obj_align(s_strip_bar, LV_ALIGN_TOP_LEFT, 0, head_px() - PURR_PX(2));
         lv_obj_add_flag(s_strip_lbl, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_strip_bar, LV_OBJ_FLAG_HIDDEN);
     }
@@ -1219,9 +1220,9 @@ void purr_oobe_start(int part, const purr_oobe_ops_t *ops, int start_page)
     lv_obj_set_size(s_body, w, h - head_h - bar_px());
     lv_obj_align(s_body, LV_ALIGN_TOP_LEFT, 0, head_h);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_body, droid() ? 3 : 4, 0);
-    lv_obj_set_style_pad_hor(s_body, droid() ? 8 : 12, 0);
-    lv_obj_set_style_pad_top(s_body, droid() ? 6 : 10, 0);
+    lv_obj_set_style_pad_row(s_body, droid() ? PURR_PX(3) : PURR_PX(4), 0);
+    lv_obj_set_style_pad_hor(s_body, droid() ? PURR_PX(8) : PURR_PX(12), 0);
+    lv_obj_set_style_pad_top(s_body, droid() ? PURR_PX(6) : PURR_PX(10), 0);
     lv_obj_set_scrollbar_mode(s_body, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
 

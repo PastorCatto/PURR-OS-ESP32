@@ -13,6 +13,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "purr_ui_metrics.h"
 
 #include "purr_display.h"
 #include "purr_driver.h"
@@ -513,7 +514,7 @@ esp_err_t purr_lvgl_init(void)
     }
 
     size_t pixels = (size_t)info.width * info.height;
-    if (pixels > 320 * 240 * 4) {                    /* a big screen (the Studio's virtual 720x1280): three screen-sized buffers would take 5.5 MB of the 8 MB of PSRAM */
+    if (pixels > 320 * 240 * 4) {                    /* a big screen (the Studio's virtual 540x960): three screen-sized buffers would take 3 MB of the 8 MB of PSRAM */
         pixels = (size_t)info.width * (info.height / 8);
     }
     size_t bytes = pixels * sizeof(uint16_t);        /* RGB565 */
@@ -535,6 +536,11 @@ esp_err_t purr_lvgl_init(void)
     s_lv_display = lv_display_create(info.width, info.height);
     lv_display_set_color_format(s_lv_display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_flush_cb(s_lv_display, flush_cb);
+#if CONFIG_PURR_UI_DENSITY16 > 12
+    /* a dense screen (PURR Studio's): LVGL's own widgets scale with it, and text without a font of its own gets the larger face */
+    lv_display_set_dpi(s_lv_display, LV_DPI_DEF * CONFIG_PURR_UI_DENSITY16 / 12);
+    lv_theme_default_init(s_lv_display, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED), LV_THEME_DEFAULT_DARK, PURR_FONT(14));
+#endif
     /* Screen-sized buffers, partial render mode. One, as before; the full OS adds a second and the task that sends while the next one is drawn. */
     uint8_t *buf2 = NULL;
 #if CONFIG_PURR_PROFILE_FULL

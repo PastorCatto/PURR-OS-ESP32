@@ -1,11 +1,11 @@
-# PURR Studio virtual machine (plan5.md): the T-Deck Plus's layout for now; the Studio app's size will set the kernel partition.
+# PURR Studio virtual machine (plan5.md): the T-Deck Plus's layout with a 4 MB kernel slot (larger faces and pictures, and the Studio app).
 nvs,      data, nvs,     0xB000,  0x4000
 purrcfg,  data, 0x40,    0xF000,  0x2000
 phy_init, data, phy,     0x11000, 0x1000
 bootpkg,  data, 0x40,    0x12000, 0xE000
 kittenos, app,  factory, 0x20000, 0x1C0000
-kernel,   app,  ota_0,   0x1E0000, 0x220000
-loader,   app,  test,    0x400000, 0x1C0000
-netrec,    data, 0x41,    0x5C0000, 0x1000
-root,      data, 0x83,    0x5C1000, 0xA2B000
+kernel,   app,  ota_0,   0x1E0000, 0x420000
+loader,   app,  test,    0x600000, 0x1C0000
+netrec,    data, 0x41,    0x7C0000, 0x1000
+root,      data, 0x83,    0x7C1000, 0x82B000
 drivers,   data, 0x42,    0xFEC000, 0x14000

@@ -89,7 +89,7 @@ static lv_obj_t *make_row(lv_obj_t *parent, const char *title, const char *text,
     lv_obj_set_style_bg_color(r, lv_color_hex(0x161616), 0);
     lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(r, 1, 0);
+    lv_obj_set_style_border_width(r, PURR_PX(1), 0);
     lv_obj_set_style_border_color(r, lv_color_hex(0x303030), 0);
     lv_obj_set_style_bg_color(r, purr_theme_accent_color(), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(r, LV_OPA_40, LV_STATE_PRESSED);
@@ -118,6 +118,15 @@ static lv_obj_t *make_row(lv_obj_t *parent, const char *title, const char *text,
     lv_label_set_long_mode(b, LV_LABEL_LONG_DOT);
     lv_obj_set_width(b, tw);
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, tx, purr_ui_dp(10) + purr_ui_font(16)->line_height + purr_ui_dp(2));
+#if CONFIG_PURR_UI_DENSITY16 > 12
+    /* a narrow dense screen (PURR Studio's) wraps more: the row grows with its text, up to three lines, instead of cutting it */
+    lv_obj_set_style_max_height(b, 3 * purr_ui_font(14)->line_height, 0);
+    lv_obj_update_layout(b);
+    int need = purr_ui_dp(10) + purr_ui_font(16)->line_height + purr_ui_dp(2) + lv_obj_get_height(b) + purr_ui_dp(8);
+    if (need > purr_ui_dp(64)) {
+        lv_obj_set_height(r, need);
+    }
+#endif
     if (sub_out != NULL) {
         *sub_out = b;
     }

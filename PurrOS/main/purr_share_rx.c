@@ -29,6 +29,7 @@
 #include "purr_ui_core.h"
 #include "purr_ui_service.h"
 #include "purr_ui_theme.h"
+#include "purr_ui_metrics.h"
 
 static const char *TAG = "share";
 
@@ -142,7 +143,7 @@ static void row(lv_obj_t *parent, const char *text, int primary, int y, int w, i
         lv_obj_set_style_bg_grad_dir(r, LV_GRAD_DIR_VER, 0);
     } else {
         lv_obj_set_style_bg_color(r, lv_color_white(), 0);
-        lv_obj_set_style_border_width(r, 1, 0);
+        lv_obj_set_style_border_width(r, PURR_PX(1), 0);
         lv_obj_set_style_border_color(r, lv_color_hex(0xE3E6EA), 0);
         lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM, 0);
     }
@@ -151,7 +152,7 @@ static void row(lv_obj_t *parent, const char *text, int primary, int y, int w, i
     lv_obj_add_event_cb(r, answer_cb, LV_EVENT_CLICKED, (void *)(intptr_t)answer);
     lv_obj_t *l = lv_label_create(r);
     lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(l, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(l, primary ? lv_color_white() : lv_color_hex(0x15171C), 0);
     lv_obj_center(l);
 }
@@ -189,17 +190,17 @@ static void *show_cb(void *arg)
     char t[64];
     const char *kind = s_rx.offer.kind == PURR_SHARE_KIND_THEME ? "the theme " : s_rx.offer.kind == PURR_SHARE_KIND_DRIVER ? "the driver " : "";
     snprintf(t, sizeof(t), "Install %s%s?", kind, s_info.name);
-    line(t, &lv_font_montserrat_16, 0x15171C, 22, sw - 16);
+    line(t, PURR_FONT(16), 0x15171C, 22, sw - 16);
     snprintf(t, sizeof(t), "Version %s, %u KB", s_info.version, (unsigned)((s_info.size + 1023) / 1024));
-    line(t, &lv_font_montserrat_14, 0x15171C, 58, sw - 16);
+    line(t, PURR_FONT(14), 0x15171C, 58, sw - 16);
     snprintf(t, sizeof(t), "From %s", s_from);
-    line(t, &lv_font_montserrat_12, 0x4A515D, 92, sw - 16);
-    line(signer_text(s_info.signer_role), &lv_font_montserrat_12, 0x4A515D, 112, sw - 16);
+    line(t, PURR_FONT(12), 0x4A515D, 92, sw - 16);
+    line(signer_text(s_info.signer_role), PURR_FONT(12), 0x4A515D, 112, sw - 16);
     if (s_rx.offer.kind == PURR_SHARE_KIND_DRIVER) {
-        line("A driver runs inside the system.", &lv_font_montserrat_12, 0xB05021, 132, sw - 16);
+        line("A driver runs inside the system.", PURR_FONT(12), 0xB05021, 132, sw - 16);
     }
 
-    int rh = 27, hh = sh - top;
+    int rh = PURR_PX(27), hh = sh - top;
     row(s_dlg, "Install", 1, hh - 2 * rh, sw, rh, 1);
     row(s_dlg, "Cancel", 0, hh - rh, sw, rh, 0);
     s_dlg_since = lv_tick_get();

@@ -1,5 +1,5 @@
 /*
- * Board profile: PURR Studio, a virtual machine only (plan5.md, "PURR Studio on an emulated device"). ESP32-S3, 16 MB flash, 8 MB PSRAM, a 720x1280 screen, touch,
+ * Board profile: PURR Studio, a virtual machine only (plan5.md, "PURR Studio on an emulated device"). ESP32-S3, 16 MB flash, 8 MB PSRAM, a 540x960 screen, touch,
  * keyboard, SD card and wired Ethernet. No such hardware exists: the emulator provides it, and its board file (boards/purr-studio.toml there) must say the same.
  *
  * The buses keep the T-Deck Plus's pins, so the emulator's models of its touch panel, keyboard and card are reused. The screen has no bus at all (Modules/drivers/
@@ -17,17 +17,17 @@ static purr_board_t s_board = {
     .idle_high_pins = {39, PURR_PIN_NONE, PURR_PIN_NONE, PURR_PIN_NONE},
     .spi = {.host = 1 /* SPI2_HOST */, .mosi = 41, .miso = 38, .sclk = 40},
     .display = {
-        .name = "virtual 720x1280",
+        .name = "virtual 540x960",
         .compatible = "rgbfb",
         .cs = PURR_PIN_NONE, .dc = PURR_PIN_NONE, .rst = PURR_PIN_NONE, .backlight = PURR_PIN_NONE,
-        .width = 720, .height = 1280,
+        .width = 540, .height = 960,
     },
     .keyboard = {.port = 0, .sda = 18, .scl = 8, .addr = 0x55, .hz = 100 * 1000},
     /* The touch model answers like the T-Deck's panel, mounted the same way (gt911_module.c turns raw points by that rule): its raw x runs along the screen's height,
      * its raw y along the width, one raw step a pixel. */
     .touch = {.port = 0, .sda = 18, .scl = 8, .int_pin = PURR_PIN_NONE, .rst_pin = 17,
-             .hz = 400 * 1000, .width = 720, .height = 1280,
-             .native_x_max = 1280, .native_y_max = 720},
+             .hz = 400 * 1000, .width = 540, .height = 960,
+             .native_x_max = 960, .native_y_max = 540},
     .btn_boot_pin = PURR_PIN_NONE,
     .btn_pwr_pin = PURR_PIN_NONE,
     .btn_hold_ms = 0,

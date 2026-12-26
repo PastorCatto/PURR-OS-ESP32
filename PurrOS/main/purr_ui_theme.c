@@ -20,6 +20,7 @@
 #include "purr_fs.h"
 #include "purr_settings.h"
 #include "purr_ui_service.h"
+#include "purr_ui_metrics.h"
 
 static const char *TAG = "w10m-theme";
 
@@ -95,11 +96,11 @@ void purr_theme_row_divider(lv_obj_t *obj)
 {
     if (s_wheel) {                                      /* the iPod's hairline between rows */
         lv_obj_set_style_border_side(obj, LV_BORDER_SIDE_BOTTOM, 0);
-        lv_obj_set_style_border_width(obj, 1, 0);
+        lv_obj_set_style_border_width(obj, PURR_PX(1), 0);
         lv_obj_set_style_border_color(obj, lv_color_hex(s_dark ? 0x3C4048 : 0xDADDE2), 0);
     } else if (s_type) {
         lv_obj_set_style_border_side(obj, LV_BORDER_SIDE_BOTTOM, 0);
-        lv_obj_set_style_border_width(obj, 1, 0);
+        lv_obj_set_style_border_width(obj, PURR_PX(1), 0);
         lv_obj_set_style_border_color(obj, c_dim(), 0);
         lv_obj_set_style_border_opa(obj, LV_OPA_50, 0);
     }
@@ -595,13 +596,13 @@ void purr_theme_title_bar(lv_obj_t *head, lv_obj_t *arrow, lv_obj_t *title)
         lv_obj_set_style_text_color(title, lv_color_hex(0x15171C), 0);      /* the bar is silver: dark text, no spacing */
         lv_obj_set_style_text_color(arrow, lv_color_hex(0x15171C), 0);
     } else if (s_type) {
-        lv_obj_set_style_text_letter_space(title, 2, 0);                    /* the titles are set in capitals, spaced */
+        lv_obj_set_style_text_letter_space(title, PURR_PX(2), 0);                    /* the titles are set in capitals, spaced */
         lv_obj_set_style_text_color(title, lv_color_hex(0xF4F1EA), 0);      /* the bar is ink in both bases */
         lv_obj_set_style_text_color(arrow, lv_color_hex(0xF4F1EA), 0);
     }
     if (SKIN_ANDROID) {
         lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);     /* Back is a key; tapping the bar still goes back */
-        lv_obj_align(title, LV_ALIGN_LEFT_MID, 8, 0);
+        lv_obj_align(title, LV_ALIGN_LEFT_MID, PURR_PX(8), 0);
         lv_obj_set_style_text_color(title, s_holo ? c_text() : lv_color_white(), 0);    /* the bar is dark grey in both the dark and the light base (Holo: black or light, with the text to match) */
     }
 }
@@ -909,7 +910,7 @@ lv_obj_t *purr_theme_bubble_at(lv_obj_t *parent, const char *text, const char *w
     lv_text_get_size(&sz, text, font, 0, 0, max_w > 40 ? max_w - 20 : 20, LV_TEXT_FLAG_NONE);
     int tm = purr_theme_holo() && when != NULL && when[0] != '\0';
     if (tm) {
-        lv_text_get_size(&tsz, when, &lv_font_montserrat_12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_text_get_size(&tsz, when, PURR_FONT(12), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     }
     int bw = (tsz.x > sz.x ? tsz.x : sz.x) + 20, bh = sz.y + 12 + (tm ? 14 : 0);
     lv_color_t c = lv_color_hex(rgb);
@@ -925,49 +926,49 @@ lv_obj_t *purr_theme_bubble_at(lv_obj_t *parent, const char *text, const char *w
     if (ipod) {                                          /* the tail: a small square turned 45 degrees at the bottom corner, drawn first so the bubble covers its inner half */
         lv_obj_t *tail = lv_obj_create(box);
         lv_obj_remove_style_all(tail);
-        lv_obj_set_size(tail, 9, 9);
+        lv_obj_set_size(tail, PURR_PX(9), PURR_PX(9));
         lv_obj_set_style_bg_color(tail, bot, 0);
         lv_obj_set_style_bg_opa(tail, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(tail, 2, 0);
-        lv_obj_set_style_transform_pivot_x(tail, 4, 0);
-        lv_obj_set_style_transform_pivot_y(tail, 4, 0);
+        lv_obj_set_style_radius(tail, PURR_PX(2), 0);
+        lv_obj_set_style_transform_pivot_x(tail, PURR_PX(4), 0);
+        lv_obj_set_style_transform_pivot_y(tail, PURR_PX(4), 0);
         lv_obj_set_style_transform_rotation(tail, mine ? 450 : -450, 0);
-        lv_obj_set_pos(tail, mine ? bw - 7 : -2, bh - 12);
+        lv_obj_set_pos(tail, mine ? bw - PURR_PX(7) : PURR_PX(-2), bh - PURR_PX(12));
     }
     lv_obj_t *body = lv_obj_create(box);
     lv_obj_remove_style_all(body);
     lv_obj_set_size(body, bw, bh);
     lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_radius(body, ipod ? 13 : (holo ? 3 : 8), 0);
+    lv_obj_set_style_radius(body, ipod ? PURR_PX(13) : (holo ? PURR_PX(3) : PURR_PX(8)), 0);
     lv_obj_set_style_bg_color(body, ipod ? top : bot, 0);
     if (ipod) {
         lv_obj_set_style_bg_grad_color(body, bot, 0);
         lv_obj_set_style_bg_grad_dir(body, LV_GRAD_DIR_VER, 0);
     }
     lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(body, holo ? 0 : 1, 0);
+    lv_obj_set_style_border_width(body, holo ? 0 : PURR_PX(1), 0);
     lv_obj_set_style_border_color(body, mine ? lv_color_darken(c, 60) : lv_color_hex(0xAEB3BC), 0);
     lv_obj_t *l = lv_label_create(body);
     lv_label_set_text(l, text);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(l, sz.x + 2);
+    lv_obj_set_width(l, sz.x + PURR_PX(2));
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, (mine || holo) ? lv_color_white() : lv_color_hex(0x1A1A1A), 0);
-    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 9, 5);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, PURR_PX(9), PURR_PX(5));
     if (tm) {
         lv_obj_t *tl = lv_label_create(body);
         lv_label_set_text(tl, when);
-        lv_obj_set_style_text_font(tl, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(tl, PURR_FONT(12), 0);
         lv_obj_set_style_text_color(tl, lv_color_white(), 0);
         lv_obj_set_style_text_opa(tl, LV_OPA_70, 0);
-        lv_obj_align(tl, LV_ALIGN_BOTTOM_RIGHT, -9, -3);
+        lv_obj_align(tl, LV_ALIGN_BOTTOM_RIGHT, PURR_PX(-9), PURR_PX(-3));
     }
     if (ipod) {                                          /* the gloss: a lighter band over the top half */
         lv_obj_t *g = lv_obj_create(body);
         lv_obj_remove_style_all(g);
-        lv_obj_set_size(g, bw - 8, bh / 2 - 1);
-        lv_obj_set_pos(g, 3, 1);
-        lv_obj_set_style_radius(g, 11, 0);
+        lv_obj_set_size(g, bw - PURR_PX(8), bh / 2 - PURR_PX(1));
+        lv_obj_set_pos(g, PURR_PX(3), PURR_PX(1));
+        lv_obj_set_style_radius(g, PURR_PX(11), 0);
         lv_obj_set_style_bg_color(g, lv_color_white(), 0);
         lv_obj_set_style_bg_opa(g, mine ? LV_OPA_20 : LV_OPA_30, 0);
         lv_obj_clear_flag(g, LV_OBJ_FLAG_CLICKABLE);

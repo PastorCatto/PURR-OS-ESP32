@@ -40,13 +40,16 @@ int purr_ui_scale_set(int q)
 
 int purr_ui_dp(int dp)
 {
-    int px = (dp * 3 * s_q + 8) / 16;
+    int px = (dp * CONFIG_PURR_UI_DENSITY16 * s_q + 32) / 64;       /* on the T-Deck: (dp * 3 * s_q + 8) / 16 */
     return px < 1 && dp > 0 ? 1 : px;
 }
 
 const lv_font_t *purr_ui_font(int sp)
 {
     int px = purr_ui_dp(sp);
+#if CONFIG_PURR_UI_DENSITY16 > 12
+    return px <= 19 ? &holo_font_18 : px <= 22 ? &holo_font_21 : px <= 25 ? &holo_font_24 : px <= 30 ? &holo_font_28 : &holo_font_36;
+#endif
     if (px <= 10) {
         return F10;
     } else if (px == 11) {
@@ -61,4 +64,9 @@ const lv_font_t *purr_ui_font(int sp)
     return &lv_font_montserrat_20;                  /* the largest Montserrat in the image: 28 and 40 cost 100 KB between them, and a big face is only the lock clock's (purr_ui_font_clock) */
 }
 
+#if CONFIG_PURR_UI_DENSITY16 > 12
+extern const lv_font_t holo_font_clock_hd;
+const lv_font_t *purr_ui_font_clock(void) { return &holo_font_clock_hd; }
+#else
 const lv_font_t *purr_ui_font_clock(void) { return FCLOCK; }
+#endif

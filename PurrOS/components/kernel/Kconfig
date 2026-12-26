@@ -26,7 +26,7 @@ menu "PURR OS"
             bool "Playtime (ESP32-S3, 320x240 ST7789V, gamepad module, no touch)"
 
         config PURR_BOARD_STUDIO
-            bool "PURR Studio (virtual machine only: 720x1280 screen, touch, keyboard, Ethernet)"
+            bool "PURR Studio (virtual machine only: 540x960 screen, touch, keyboard, Ethernet)"
     endchoice
 
     # A server-class device (no screen, remote administration): it signs itself in with no password asked, as the account "setup" while it has none of its own, and as the
@@ -40,6 +40,12 @@ menu "PURR OS"
     config PURR_BOARD_COLOR_LCD
         bool
         default y if PURR_BOARD_TDECK || PURR_BOARD_TDECK_PLUS || PURR_BOARD_PLAYTIME || PURR_BOARD_STUDIO
+
+    # The screen's density for the 4.4-style shell, in sixteenths of a pixel per dp: 12 is 0.75 (the T-Deck's 320x240), 24 is 1.5 (PURR Studio's 540x960).
+    config PURR_UI_DENSITY16
+        int
+        default 24 if PURR_BOARD_STUDIO
+        default 12
 
     # The Waveshare e-paper board's fast driver (plan3.md, Release 1.2): esp32-ws154 by kuslota (MIT), vendored in components/third_party/esp32-ws154. Without it the board
     # keeps the stock driver (epd1in54.c, one 0.3 s refresh per draw).

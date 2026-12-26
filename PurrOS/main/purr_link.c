@@ -35,6 +35,7 @@
 #include "purr_ui_service.h"
 #include "purr_ui_core.h"
 #include "purr_ui_theme.h"
+#include "purr_ui_metrics.h"
 #else
 #include "driver/gpio.h"
 #include "esp_wifi.h"
@@ -239,7 +240,7 @@ static lv_obj_t *dlg_row(lv_obj_t *parent, const char *text, int primary, int y,
         lv_obj_set_style_bg_grad_dir(r, LV_GRAD_DIR_VER, 0);
     } else {
         lv_obj_set_style_bg_color(r, lv_color_white(), 0);
-        lv_obj_set_style_border_width(r, 1, 0);
+        lv_obj_set_style_border_width(r, PURR_PX(1), 0);
         lv_obj_set_style_border_color(r, lv_color_hex(0xE3E6EA), 0);
         lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM, 0);
     }
@@ -248,7 +249,7 @@ static lv_obj_t *dlg_row(lv_obj_t *parent, const char *text, int primary, int y,
     lv_obj_add_event_cb(r, answer_cb, LV_EVENT_CLICKED, (void *)(intptr_t)answer);
     lv_obj_t *l = lv_label_create(r);
     lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(l, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(l, primary ? lv_color_white() : lv_color_hex(0x15171C), 0);
     lv_obj_center(l);
     return r;
@@ -274,9 +275,9 @@ static void *show_cb(void *arg)
     snprintf(line, sizeof(line), "Pair with %s?", p->name);
     lv_obj_t *t = lv_label_create(s_dlg);
     lv_label_set_text(t, line);
-    lv_obj_set_style_text_font(t, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(t, PURR_FONT(16), 0);
     lv_obj_set_style_text_color(t, lv_color_hex(0x15171C), 0);
-    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 22);
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, PURR_PX(22));
 
     char code[16];
     if (p->code >= 0) {
@@ -286,18 +287,18 @@ static void *show_cb(void *arg)
     }
     lv_obj_t *c = lv_label_create(s_dlg);
     lv_label_set_text(c, code);
-    lv_obj_set_style_text_font(c, &lv_font_montserrat_40, 0);
+    lv_obj_set_style_text_font(c, PURR_FONT(40), 0);
     lv_obj_set_style_text_color(c, lv_color_hex(0x15171C), 0);
-    lv_obj_set_style_text_letter_space(c, 3, 0);                     /* the digits are what the person compares */
-    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, 62);
+    lv_obj_set_style_text_letter_space(c, PURR_PX(3), 0);                     /* the digits are what the person compares */
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, PURR_PX(62));
 
     lv_obj_t *n = lv_label_create(s_dlg);
     lv_label_set_text(n, p->code >= 0 ? "The same six digits must show on the other device." : "Waiting for the other device...");
-    lv_obj_set_style_text_font(n, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(n, PURR_FONT(12), 0);
     lv_obj_set_style_text_color(n, lv_color_hex(0x4A515D), 0);
-    lv_obj_align(n, LV_ALIGN_TOP_MID, 0, 122);
+    lv_obj_align(n, LV_ALIGN_TOP_MID, 0, PURR_PX(122));
 
-    int rh = 27, hh = sh - top;
+    int rh = PURR_PX(27), hh = sh - top;
     if (p->code >= 0) {                                              /* before the digits are known there is only Cancel */
         dlg_row(s_dlg, "Pair", 1, hh - 2 * rh, sw, rh, 1);
         dlg_row(s_dlg, "Cancel", 0, hh - rh, sw, rh, 0);

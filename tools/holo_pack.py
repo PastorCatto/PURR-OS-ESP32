@@ -7,6 +7,7 @@ and so on. The scales above 1x draw these pictures larger (LVGL image zoom). The
 nav_*, st_*, qs_*, shade_*, home_*.
 
     python3 tools/holo_pack.py          # writes UI/holo-pack/*.png
+    python3 tools/holo_pack.py --hd     # writes UI/holo-pack-hd/*.png: the same at 1.5 px per dp (PURR Studio's screen)
     python3 tools/holo_pack.py --check  # 0 when the files match what the script makes
 
 This is a build-time step for the maintainers; it needs Pillow. Nothing here is signed or secret.
@@ -54,19 +55,21 @@ def make(src, w, h, crop):
     return im
 
 
-def all_images():
+def all_images(f=1.0):
     for g, s in ICONS.items():
-        yield "ic_" + g, make(s, APP, APP, False)
+        yield "ic_" + g, make(s, round(APP * f), round(APP * f), False)
     for n, (s, w, h, c) in OTHERS.items():
-        yield n, make(s, w, h, c)
+        yield n, make(s, round(w * f), round(h * f), c)
 
 
 def main():
     check = "--check" in sys.argv
-    os.makedirs(OUT, exist_ok=True)
+    hd = "--hd" in sys.argv
+    out = OUT + "-hd" if hd else OUT
+    os.makedirs(out, exist_ok=True)
     bad = total = 0
-    for name, im in all_images():
-        path = os.path.join(OUT, name + ".png")
+    for name, im in all_images(1.5 / 0.75 if hd else 1.0):
+        path = os.path.join(out, name + ".png")
         total += im.width * im.height * 3
         if check:
             if not os.path.exists(path) or Image.open(path).convert("RGBA").tobytes() != im.tobytes():

@@ -47,8 +47,8 @@
 
 static const char *TAG = "holo-lock";
 
-#define CARD_TITLE_H 20
-#define ROW_H        34
+#define CARD_TITLE_H PURR_PX(20)
+#define ROW_H        PURR_PX(34)
 #define ORANGE       0x33B5E5                        /* the Holo blue (the name is from the Froyo file this was started from) */
 
 static void backdrop(lv_obj_t *o)
@@ -225,11 +225,11 @@ static void lk_build(void)
     lv_obj_remove_style_all(s_lk_track);
     lv_obj_set_style_radius(s_lk_track, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_opa(s_lk_track, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(s_lk_track, 2, 0);
+    lv_obj_set_style_border_width(s_lk_track, PURR_PX(2), 0);
     lv_obj_set_style_border_color(s_lk_track, lv_color_white(), 0);
     lv_obj_set_style_border_opa(s_lk_track, LV_OPA_30, 0);
     lv_obj_set_style_shadow_color(s_lk_track, purr_theme_accent_color(), 0);
-    lv_obj_set_style_shadow_spread(s_lk_track, 2, 0);
+    lv_obj_set_style_shadow_spread(s_lk_track, PURR_PX(2), 0);
     lv_obj_remove_flag(s_lk_track, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
     s_lk_knob = lv_obj_create(s_lk_track);               /* the glow: a blue disc with the lock glyph, brighter while it is held */
@@ -250,25 +250,25 @@ static lv_obj_t *lock_glyph(lv_obj_t *parent, uint32_t color)
 {
     lv_obj_t *g = lv_obj_create(parent);
     lv_obj_remove_style_all(g);
-    lv_obj_set_size(g, 20, 20);
+    lv_obj_set_size(g, PURR_PX(20), PURR_PX(20));
     lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *body = lv_obj_create(g);
     lv_obj_remove_style_all(body);
-    lv_obj_set_size(body, 13, 9);
-    lv_obj_set_style_radius(body, 2, 0);
+    lv_obj_set_size(body, PURR_PX(13), PURR_PX(9));
+    lv_obj_set_style_radius(body, PURR_PX(2), 0);
     lv_obj_set_style_bg_color(body, lv_color_hex(color), 0);
     lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
     lv_obj_remove_flag(body, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, -2);
+    lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, PURR_PX(-2));
     lv_obj_t *sh = lv_arc_create(g);
     lv_obj_remove_style(sh, NULL, LV_PART_KNOB);
     lv_obj_remove_flag(sh, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(sh, 9, 9);
+    lv_obj_set_size(sh, PURR_PX(9), PURR_PX(9));
     lv_arc_set_bg_angles(sh, 180, 360);
-    lv_obj_set_style_arc_width(sh, 2, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(sh, PURR_PX(2), LV_PART_MAIN);
     lv_obj_set_style_arc_color(sh, lv_color_hex(color), LV_PART_MAIN);
     lv_obj_set_style_arc_opa(sh, LV_OPA_TRANSP, LV_PART_INDICATOR);
-    lv_obj_align(sh, LV_ALIGN_TOP_MID, 0, 3);
+    lv_obj_align(sh, LV_ALIGN_TOP_MID, 0, PURR_PX(3));
     return g;
 }
 
@@ -387,7 +387,7 @@ void hl_lock_build(void)
     lv_obj_set_size(s_lock_notes, LV_PCT(60), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_lock_notes, LV_FLEX_FLOW_ROW);                /* icons side by side (hl_lock_notes_refresh) */
     lv_obj_set_flex_align(s_lock_notes, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(s_lock_notes, 8, 0);
+    lv_obj_set_style_pad_column(s_lock_notes, PURR_PX(8), 0);
     lv_obj_clear_flag(s_lock_notes, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_lock_notes, LV_OBJ_FLAG_HIDDEN);
 
@@ -403,27 +403,27 @@ void hl_lock_layout(void)
         return;
     }
     int w = w10m_disp_w(), h = w10m_disp_h();
-    int top = HL_STATUS_H + 6, bottom = 0;             /* no key strip beneath the lock screen (hl_keys_visible) */
+    int top = HL_STATUS_H + PURR_PX(6), bottom = 0;             /* no key strip beneath the lock screen (hl_keys_visible) */
     lv_obj_set_size(s_lock, w, h);
     lv_obj_set_pos(s_lock, 0, 0);
     if (w >= h) {                                        /* landscape: the clock at the left, the slider up the right edge */
-        lv_obj_align(s_lock_time, LV_ALIGN_TOP_LEFT, 14, top + 4);
-        lv_obj_align_to(s_lock_date, s_lock_time, LV_ALIGN_OUT_BOTTOM_LEFT, 2, 0);
-        lv_obj_align_to(s_lock_s1, s_lock_date, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 8);
-        lv_obj_align_to(s_lock_s2, s_lock_s1, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 2);
+        lv_obj_align(s_lock_time, LV_ALIGN_TOP_LEFT, PURR_PX(14), top + PURR_PX(4));
+        lv_obj_align_to(s_lock_date, s_lock_time, LV_ALIGN_OUT_BOTTOM_LEFT, PURR_PX(2), 0);
+        lv_obj_align_to(s_lock_s1, s_lock_date, LV_ALIGN_OUT_BOTTOM_LEFT, 0, PURR_PX(8));
+        lv_obj_align_to(s_lock_s2, s_lock_s1, LV_ALIGN_OUT_BOTTOM_LEFT, 0, PURR_PX(2));
         lv_obj_set_width(s_lock_notes, w * 64 / 100);
-        lv_obj_align_to(s_lock_notes, s_lock_s2, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 8);
+        lv_obj_align_to(s_lock_notes, s_lock_s2, LV_ALIGN_OUT_BOTTOM_LEFT, 0, PURR_PX(8));
         lk_layout(w, h, top, 1);
-        lv_obj_align(s_lock_hint, LV_ALIGN_BOTTOM_LEFT, 14, -(bottom + 8));
+        lv_obj_align(s_lock_hint, LV_ALIGN_BOTTOM_LEFT, PURR_PX(14), -(bottom + PURR_PX(8)));
     } else {                                             /* portrait: centred, with the slider along the bottom */
         lv_obj_align(s_lock_time, LV_ALIGN_TOP_MID, 0, h / 7);
         lv_obj_align_to(s_lock_date, s_lock_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 0);
-        lv_obj_align_to(s_lock_s1, s_lock_date, LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
-        lv_obj_align_to(s_lock_s2, s_lock_s1, LV_ALIGN_OUT_BOTTOM_MID, 0, 2);
-        lv_obj_set_width(s_lock_notes, w - 24);
-        lv_obj_align_to(s_lock_notes, s_lock_s2, LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
+        lv_obj_align_to(s_lock_s1, s_lock_date, LV_ALIGN_OUT_BOTTOM_MID, 0, PURR_PX(10));
+        lv_obj_align_to(s_lock_s2, s_lock_s1, LV_ALIGN_OUT_BOTTOM_MID, 0, PURR_PX(2));
+        lv_obj_set_width(s_lock_notes, w - PURR_PX(24));
+        lv_obj_align_to(s_lock_notes, s_lock_s2, LV_ALIGN_OUT_BOTTOM_MID, 0, PURR_PX(8));
         lk_layout(w, h, top, 0);
-        lv_obj_align(s_lock_hint, LV_ALIGN_BOTTOM_MID, 0, -(bottom + 8));
+        lv_obj_align(s_lock_hint, LV_ALIGN_BOTTOM_MID, 0, -(bottom + PURR_PX(8)));
     }
     if (!s_lock_on) {
         lv_obj_add_flag(s_lock, LV_OBJ_FLAG_HIDDEN);
@@ -603,15 +603,15 @@ static lv_obj_t *avatar_make(lv_obj_t *parent, char initial)
     lv_obj_set_style_bg_grad_color(av, lv_color_hex(0x0099CC), 0);
     lv_obj_set_style_bg_grad_dir(av, LV_GRAD_DIR_VER, 0);
     lv_obj_set_style_bg_opa(av, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(av, 1, 0);
+    lv_obj_set_style_border_width(av, PURR_PX(1), 0);
     lv_obj_set_style_border_color(av, lv_color_hex(0x0C2A33), 0);
-    lv_obj_set_style_radius(av, 4, 0);
-    lv_obj_set_size(av, 24, 24);
+    lv_obj_set_style_radius(av, PURR_PX(4), 0);
+    lv_obj_set_size(av, PURR_PX(24), PURR_PX(24));
     lv_obj_clear_flag(av, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *l = lv_label_create(av);
     char s[2] = {initial >= 'a' && initial <= 'z' ? (char)(initial - 32) : initial, 0};
     lv_label_set_text(l, s);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(l, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(l, lv_color_white(), 0);
     lv_obj_center(l);
     return av;
@@ -651,24 +651,24 @@ static void si_build_rows(void)
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_bg_color(row, lv_color_black(), 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_style_border_width(row, PURR_PX(1), 0);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_color(row, lv_color_hex(0x3A3A3A), 0);
-        lv_obj_set_style_pad_hor(row, 8, 0);
+        lv_obj_set_style_pad_hor(row, PURR_PX(8), 0);
         lv_obj_set_style_bg_color(row, lv_color_hex(ORANGE), LV_STATE_FOCUSED);        /* the trackball's choice, and the finger's */
         lv_obj_set_style_bg_color(row, lv_color_hex(ORANGE), LV_STATE_PRESSED);
         lv_obj_t *av = avatar_make(row, ul->users[i].name[0] ? ul->users[i].name[0] : '?');
         lv_obj_align(av, LV_ALIGN_LEFT_MID, 0, 0);
         lv_obj_t *nm = lv_label_create(row);
         lv_label_set_text(nm, ul->users[i].name);
-        lv_obj_set_style_text_font(nm, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_font(nm, PURR_FONT(14), 0);
         lv_obj_set_style_text_color(nm, lv_color_white(), 0);
-        lv_obj_align(nm, LV_ALIGN_LEFT_MID, 32, -7);
+        lv_obj_align(nm, LV_ALIGN_LEFT_MID, PURR_PX(32), PURR_PX(-7));
         lv_obj_t *rl = lv_label_create(row);
         lv_label_set_text(rl, role_text(ul->users[i].role));
-        lv_obj_set_style_text_font(rl, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(rl, PURR_FONT(12), 0);
         lv_obj_set_style_text_color(rl, lv_color_hex(0xAAAAAA), 0);
-        lv_obj_align(rl, LV_ALIGN_LEFT_MID, 32, 8);
+        lv_obj_align(rl, LV_ALIGN_LEFT_MID, PURR_PX(32), PURR_PX(8));
         lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         s_si_rows[s_si_nrows++] = row;
     }
@@ -724,15 +724,15 @@ void hl_signin_build(void)
     snprintf(vt, sizeof(vt), "%s %s%s%s", PURR_BRAND_PRODUCT, kv, purr_build_id()[0] != '\0' ? ", " : "", purr_build_id());
     lv_obj_t *ver = lv_label_create(s_si);
     lv_label_set_text(ver, vt);
-    lv_obj_set_style_text_font(ver, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(ver, PURR_FONT(12), 0);
     lv_obj_set_style_text_color(ver, lv_color_hex(0x8FA6AA), 0);
-    lv_obj_align(ver, LV_ALIGN_BOTTOM_RIGHT, -4, -2);
+    lv_obj_align(ver, LV_ALIGN_BOTTOM_RIGHT, PURR_PX(-4), PURR_PX(-2));
 
     s_si_time = lv_label_create(s_si);
     lv_obj_set_style_text_font(s_si_time, purr_ui_font(24), 0);
     lv_obj_set_style_text_color(s_si_time, lv_color_white(), 0);
     s_si_date = lv_label_create(s_si);
-    lv_obj_set_style_text_font(s_si_date, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_si_date, PURR_FONT(12), 0);
     lv_obj_set_style_text_color(s_si_date, lv_color_hex(0xCFE3E6), 0);
 
     /* the card: a grey title bar, then either the accounts or the chosen account with its password */
@@ -741,9 +741,9 @@ void hl_signin_build(void)
     lv_obj_clear_flag(s_si_card, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(s_si_card, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_si_card, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_si_card, 1, 0);
+    lv_obj_set_style_border_width(s_si_card, PURR_PX(1), 0);
     lv_obj_set_style_border_color(s_si_card, lv_color_hex(0x555555), 0);
-    lv_obj_set_style_radius(s_si_card, 5, 0);
+    lv_obj_set_style_radius(s_si_card, PURR_PX(5), 0);
     lv_obj_set_style_clip_corner(s_si_card, true, 0);
 
     lv_obj_t *tb = lv_obj_create(s_si_card);
@@ -753,9 +753,9 @@ void hl_signin_build(void)
     lv_obj_align(tb, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_clear_flag(tb, LV_OBJ_FLAG_SCROLLABLE);
     s_si_title = lv_label_create(tb);
-    lv_obj_set_style_text_font(s_si_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(s_si_title, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(s_si_title, lv_color_white(), 0);
-    lv_obj_align(s_si_title, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_align(s_si_title, LV_ALIGN_LEFT_MID, PURR_PX(8), 0);
 
     s_si_list = lv_obj_create(s_si_card);
     lv_obj_remove_style_all(s_si_list);
@@ -767,20 +767,20 @@ void hl_signin_build(void)
     lv_obj_remove_style_all(s_si_who);
     lv_obj_set_size(s_si_who, LV_PCT(100), ROW_H);
     lv_obj_clear_flag(s_si_who, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_pad_hor(s_si_who, 8, 0);
-    lv_obj_set_style_border_width(s_si_who, 1, 0);
+    lv_obj_set_style_pad_hor(s_si_who, PURR_PX(8), 0);
+    lv_obj_set_style_border_width(s_si_who, PURR_PX(1), 0);
     lv_obj_set_style_border_side(s_si_who, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(s_si_who, lv_color_hex(0x3A3A3A), 0);
     s_si_who_av = avatar_make(s_si_who, '?');
     lv_obj_align(s_si_who_av, LV_ALIGN_LEFT_MID, 0, 0);
     s_si_who_name = lv_label_create(s_si_who);
-    lv_obj_set_style_text_font(s_si_who_name, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(s_si_who_name, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(s_si_who_name, lv_color_white(), 0);
-    lv_obj_align(s_si_who_name, LV_ALIGN_LEFT_MID, 32, -7);
+    lv_obj_align(s_si_who_name, LV_ALIGN_LEFT_MID, PURR_PX(32), PURR_PX(-7));
     s_si_who_role = lv_label_create(s_si_who);
-    lv_obj_set_style_text_font(s_si_who_role, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_si_who_role, PURR_FONT(12), 0);
     lv_obj_set_style_text_color(s_si_who_role, lv_color_hex(0xAAAAAA), 0);
-    lv_obj_align(s_si_who_role, LV_ALIGN_LEFT_MID, 32, 8);
+    lv_obj_align(s_si_who_role, LV_ALIGN_LEFT_MID, PURR_PX(32), PURR_PX(8));
 
     s_si_pw = lv_obj_create(s_si_card);                   /* the password, the message under it, and Back / Sign in */
     lv_obj_remove_style_all(s_si_pw);
@@ -791,7 +791,7 @@ void hl_signin_build(void)
     lv_obj_add_event_cb(s_si_pass, si_pass_ready, LV_EVENT_READY, NULL);
     s_si_msg = lv_label_create(s_si_pw);
     lv_label_set_text(s_si_msg, "");
-    lv_obj_set_style_text_font(s_si_msg, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_si_msg, PURR_FONT(12), 0);
     lv_label_set_long_mode(s_si_msg, LV_LABEL_LONG_WRAP);
     s_si_back = purr_ui_button(s_si_pw, "Back", si_back_clicked, NULL);
     s_si_go = purr_ui_button(s_si_pw, "Sign in", si_go_clicked, NULL);
@@ -809,13 +809,13 @@ void hl_signin_layout(void)
         return;
     }
     int w = w10m_disp_w(), h = w10m_disp_h();
-    int cw = w > 260 ? w - 28 : w - 16;
-    int top = h > w ? 60 : 8;
+    int cw = w > PURR_PX(260) ? w - PURR_PX(28) : w - PURR_PX(16);
+    int top = h > w ? PURR_PX(60) : PURR_PX(8);
     lv_obj_set_size(s_si, w, h);
     lv_obj_set_pos(s_si, 0, 0);
     lv_obj_align(s_si_time, LV_ALIGN_TOP_MID, 0, top);
     lv_obj_align_to(s_si_date, s_si_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 0);
-    int ctop = top + 52;
+    int ctop = top + PURR_PX(52);
     int body_h;
     if (s_si_state == SI_LIST) {
         int rows = s_si_nrows > 4 ? 4 : s_si_nrows;
@@ -823,23 +823,23 @@ void hl_signin_layout(void)
         lv_obj_set_size(s_si_list, LV_PCT(100), body_h);
         lv_obj_align(s_si_list, LV_ALIGN_TOP_LEFT, 0, CARD_TITLE_H);
     } else {
-        int pw_h = 4 + 28 + 2 + 15 + 26 + 6;               /* the field, the message line, the two buttons */
-        int fw = cw - 18;
+        int pw_h = PURR_PX(4 + 28 + 2 + 15 + 26 + 6);               /* the field, the message line, the two buttons */
+        int fw = cw - PURR_PX(18);
         lv_obj_align(s_si_who, LV_ALIGN_TOP_LEFT, 0, CARD_TITLE_H);
         lv_obj_set_size(s_si_pw, LV_PCT(100), pw_h);
         lv_obj_align(s_si_pw, LV_ALIGN_TOP_LEFT, 0, CARD_TITLE_H + ROW_H);
-        lv_obj_set_size(s_si_pass, fw, 28);
-        lv_obj_align(s_si_pass, LV_ALIGN_TOP_MID, 0, 4);
+        lv_obj_set_size(s_si_pass, fw, PURR_PX(28));
+        lv_obj_align(s_si_pass, LV_ALIGN_TOP_MID, 0, PURR_PX(4));
         lv_obj_set_width(s_si_msg, fw);
-        lv_obj_align(s_si_msg, LV_ALIGN_TOP_MID, 0, 4 + 28 + 2);
-        int bw = (cw - 18) / 2;
-        lv_obj_set_size(s_si_back, bw, 26);
-        lv_obj_align(s_si_back, LV_ALIGN_BOTTOM_LEFT, 6, -4);
-        lv_obj_set_size(s_si_go, bw, 26);
-        lv_obj_align(s_si_go, LV_ALIGN_BOTTOM_RIGHT, -6, -4);
+        lv_obj_align(s_si_msg, LV_ALIGN_TOP_MID, 0, PURR_PX(4 + 28 + 2));
+        int bw = (cw - PURR_PX(18)) / 2;
+        lv_obj_set_size(s_si_back, bw, PURR_PX(26));
+        lv_obj_align(s_si_back, LV_ALIGN_BOTTOM_LEFT, PURR_PX(6), PURR_PX(-4));
+        lv_obj_set_size(s_si_go, bw, PURR_PX(26));
+        lv_obj_align(s_si_go, LV_ALIGN_BOTTOM_RIGHT, PURR_PX(-6), PURR_PX(-4));
         body_h = ROW_H + pw_h;
     }
-    lv_obj_set_size(s_si_card, cw, CARD_TITLE_H + body_h + 2);
+    lv_obj_set_size(s_si_card, cw, CARD_TITLE_H + body_h + PURR_PX(2));
     lv_obj_align(s_si_card, LV_ALIGN_TOP_MID, 0, ctop);
     si_clock_refresh();
 }

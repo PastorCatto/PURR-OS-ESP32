@@ -39,6 +39,7 @@
 #include "purr_ui_service.h"
 #include "purr_ui_theme.h"
 #include "purr_ui_widgets.h"
+#include "purr_ui_metrics.h"
 
 #define TAG          "admin"
 #define PASS_MAX     72
@@ -232,7 +233,7 @@ static void show_warning(void)
     lv_obj_t *t = wrapped(purr_ui_text(b, ""));
     lv_label_set_text_fmt(t, "An administrator is signing in over %s. Save your work.", on_wifi() ? "Wi-Fi" : "the network");
     s_a.bar = lv_bar_create(b);
-    lv_obj_set_size(s_a.bar, LV_PCT(100), 5);
+    lv_obj_set_size(s_a.bar, LV_PCT(100), PURR_PX(5));
     lv_obj_set_style_radius(s_a.bar, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_a.bar, 0, LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s_a.bar, purr_theme_accent_color(), LV_PART_MAIN);
@@ -370,7 +371,7 @@ static void show_password(void)
 {
     int active = s_take.state == PURR_TAKE_ACTIVE;
     lv_obj_t *b = open_view(VIEW_PASSWORD, active ? "End the session" : "Cancel the sign-in", active ? NULL : "");
-    lv_obj_set_style_pad_row(b, 8, 0);
+    lv_obj_set_style_pad_row(b, PURR_PX(8), 0);
     purr_ui_text(b, "Administrator");
     find_admins();
     if (s_a.n_admins > 1) {
@@ -385,7 +386,7 @@ static void show_password(void)
         s_a.pick = purr_ui_dropdown(b, opts, 0, 200, NULL);
     } else {
         lv_obj_t *who = purr_ui_dim(b, s_a.n_admins == 1 ? s_a.admins[0] : "none on this device");
-        lv_obj_set_style_margin_top(who, -8, 0);                /* the name sits under "Administrator" */
+        lv_obj_set_style_margin_top(who, PURR_PX(-8), 0);                /* the name sits under "Administrator" */
     }
     s_a.pass = purr_ui_input(b, s_a.group, "Password", 1);
     lv_obj_add_event_cb(s_a.pass, stop_clicked, LV_EVENT_READY, NULL);
@@ -724,7 +725,7 @@ static void open_terminal(lv_event_t *e)
     lv_obj_add_flag(s_d.log_box, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(s_d.log_box, LV_DIR_VER);
     s_d.log = wrapped(lv_label_create(s_d.log_box));
-    lv_obj_set_style_text_font(s_d.log, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_d.log, PURR_FONT(12), 0);
     purr_theme_apply(s_d.log, PURR_TH_TEXT);
     lv_label_set_text(s_d.log, "");
     s_d.line = purr_ui_input(b, s_d.keys, "Command", 0);
@@ -875,7 +876,7 @@ static void file_page(const char *path, const entry_t *f)
     } else {
         buf[got] = '\0';
         lv_obj_t *l = wrapped(lv_label_create(b));
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(l, PURR_FONT(12), 0);
         purr_theme_apply(l, PURR_TH_TEXT);
         lv_label_set_text(l, buf);
         if (total > got) {

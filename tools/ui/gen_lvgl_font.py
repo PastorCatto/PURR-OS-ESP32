@@ -58,6 +58,7 @@ def main():
     ap.add_argument("--range", default="")
     ap.add_argument("--name", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--fallback", default="", help="a font to take missing characters from, such as lv_font_montserrat_28 (LVGL's symbols)")
     ap.add_argument("--tracking", type=int, default=0, help="extra advance per glyph, in 1/16 px (negative to tighten)")
     a = ap.parse_args()
 
@@ -132,6 +133,8 @@ def main():
     lines.append("    .subpx = LV_FONT_SUBPX_NONE,")
     lines.append("    .underline_position = -1,")
     lines.append("    .underline_thickness = 2,")
+    if a.fallback:
+        lines.append("    .fallback = &%s," % a.fallback)
     lines.append("    .dsc = &font_dsc,")
     lines.append("};")
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

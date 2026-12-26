@@ -1,4 +1,4 @@
-# PURR Studio's virtual machine (plan5.md): the T-Deck Plus's memory and flash layout for now, a 720x1280 screen, and wired Ethernet
+# PURR Studio's virtual machine (plan5.md): the T-Deck Plus's memory and flash layout for now, a 540x960 screen, and wired Ethernet
 # instead of a radio (the only network an emulated ESP32-S3 has).
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y

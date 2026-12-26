@@ -31,8 +31,9 @@
 #include "purr_ui_service.h"
 #include "purr_ui_core.h"
 #include "purr_ui_theme.h"
+#include "purr_ui_metrics.h"
 
-#define HEAD_H 30
+#define HEAD_H PURR_PX(30)
 #define MAX_FOUND 4
 
 typedef enum { PORTAL_MAIN, PORTAL_SERVERS } portal_page_t;
@@ -71,15 +72,15 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font
     return l;
 }
 
-static lv_obj_t *text(lv_obj_t *p, const char *t) { return label(p, t, &lv_font_montserrat_14, PURR_TH_TEXT); }
-static lv_obj_t *dim(lv_obj_t *p, const char *t) { return label(p, t, &lv_font_montserrat_12, PURR_TH_DIM); }
-static lv_obj_t *title(lv_obj_t *p, const char *t) { return label(p, t, &lv_font_montserrat_16, PURR_TH_ACCENT_TEXT); }
+static lv_obj_t *text(lv_obj_t *p, const char *t) { return label(p, t, PURR_FONT(14), PURR_TH_TEXT); }
+static lv_obj_t *dim(lv_obj_t *p, const char *t) { return label(p, t, PURR_FONT(12), PURR_TH_DIM); }
+static lv_obj_t *title(lv_obj_t *p, const char *t) { return label(p, t, PURR_FONT(16), PURR_TH_ACCENT_TEXT); }
 
 static void space(lv_obj_t *p, int h)
 {
     lv_obj_t *s = lv_obj_create(p);
     lv_obj_remove_style_all(s);
-    lv_obj_set_size(s, 1, h);
+    lv_obj_set_size(s, PURR_PX(1), h);
 }
 
 static lv_obj_t *button(lv_obj_t *parent, const char *t, lv_event_cb_t cb, void *ud)
@@ -87,7 +88,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *t, lv_event_cb_t cb, void 
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, t);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(l, PURR_FONT(14), 0);
     lv_obj_center(l);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     return b;
@@ -101,7 +102,7 @@ static lv_obj_t *input(lv_obj_t *parent, const char *placeholder)
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_placeholder_text(ta, placeholder);
     lv_obj_set_width(ta, LV_PCT(100));
-    lv_obj_set_style_text_font(ta, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(ta, PURR_FONT(14), 0);
     lv_group_add_obj(s_group, ta);
     return ta;
 }
@@ -110,7 +111,7 @@ static lv_obj_t *row(lv_obj_t *parent, const char *t, const char *sub, lv_event_
 {
     lv_obj_t *r = lv_obj_create(parent);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), 44);
+    lv_obj_set_size(r, LV_PCT(100), PURR_PX(44));
     lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(r, LV_OBJ_FLAG_EVENT_BUBBLE);
     if (cb != NULL) {
@@ -122,17 +123,17 @@ static lv_obj_t *row(lv_obj_t *parent, const char *t, const char *sub, lv_event_
     lv_label_set_text(a, t);
     lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
     lv_obj_set_width(a, LV_PCT(55));
-    lv_obj_set_style_text_font(a, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(a, PURR_FONT(14), 0);
     purr_theme_apply(a, PURR_TH_TEXT);
-    lv_obj_align(a, LV_ALIGN_LEFT_MID, 2, sub ? -9 : 0);
+    lv_obj_align(a, LV_ALIGN_LEFT_MID, PURR_PX(2), sub ? PURR_PX(-9) : 0);
     if (sub != NULL) {
         lv_obj_t *d = lv_label_create(r);
         lv_label_set_text(d, sub);
         lv_label_set_long_mode(d, LV_LABEL_LONG_DOT);
         lv_obj_set_width(d, LV_PCT(58));
-        lv_obj_set_style_text_font(d, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(d, PURR_FONT(12), 0);
         purr_theme_apply(d, PURR_TH_DIM);
-        lv_obj_align(d, LV_ALIGN_LEFT_MID, 2, 10);
+        lv_obj_align(d, LV_ALIGN_LEFT_MID, PURR_PX(2), PURR_PX(10));
     }
     return r;
 }
@@ -152,7 +153,7 @@ static void make_status(void)
     lv_label_set_text(s_status, "");
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_status, LV_PCT(100));
-    lv_obj_set_style_text_font(s_status, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_status, PURR_FONT(12), 0);
 }
 
 static int confirm_tap(lv_obj_t *btn, const char *again)
@@ -288,14 +289,14 @@ static void fill_lists(void)
         lv_obj_t *r = row(s_avail, a->title, sub, NULL, NULL);
         if (cmp > 0) {
             lv_obj_t *b = button(r, have ? "Update" : "Install", install_cb, (void *)(intptr_t)i);
-            lv_obj_set_height(b, 28);
+            lv_obj_set_height(b, PURR_PX(28));
             lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
         } else {
             lv_obj_t *t = lv_label_create(r);
             lv_label_set_text(t, LV_SYMBOL_OK " installed");
-            lv_obj_set_style_text_font(t, &lv_font_montserrat_12, 0);
+            lv_obj_set_style_text_font(t, PURR_FONT(12), 0);
             purr_theme_apply(t, PURR_TH_DIM);
-            lv_obj_align(t, LV_ALIGN_RIGHT_MID, -2, 0);
+            lv_obj_align(t, LV_ALIGN_RIGHT_MID, PURR_PX(-2), 0);
         }
     }
 
@@ -309,12 +310,12 @@ static void fill_lists(void)
                  is_running(a->name) ? "  running" : "");
         lv_obj_t *r = row(s_have, a->name, sub, NULL, NULL);
         lv_obj_t *rm = button(r, "Remove", act_cb, (void *)(intptr_t)(i * 4 + 2));
-        lv_obj_set_height(rm, 28);
+        lv_obj_set_height(rm, PURR_PX(28));
         lv_obj_align(rm, LV_ALIGN_RIGHT_MID, 0, 0);
         lv_obj_t *go = button(r, is_running(a->name) ? "Stop" : "Open", act_cb,
                               (void *)(intptr_t)(i * 4 + (is_running(a->name) ? 1 : 0)));
-        lv_obj_set_height(go, 28);
-        lv_obj_align_to(go, rm, LV_ALIGN_OUT_LEFT_MID, -4, 0);
+        lv_obj_set_height(go, PURR_PX(28));
+        lv_obj_align_to(go, rm, LV_ALIGN_OUT_LEFT_MID, PURR_PX(-4), 0);
     }
 }
 
@@ -475,7 +476,7 @@ static void page_main(void)
     lv_obj_set_width(s_avail, LV_PCT(100));
     lv_obj_set_height(s_avail, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_avail, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_avail, 2, 0);
+    lv_obj_set_style_pad_row(s_avail, PURR_PX(2), 0);
 
     space(s_body, 2);
     title(s_body, "On this device");
@@ -484,7 +485,7 @@ static void page_main(void)
     lv_obj_set_width(s_have, LV_PCT(100));
     lv_obj_set_height(s_have, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_have, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_have, 2, 0);
+    lv_obj_set_style_pad_row(s_have, PURR_PX(2), 0);
 
     make_status();
     fill_lists();
@@ -638,8 +639,8 @@ static void page_servers(void)
     lv_obj_set_width(s_trust_panel, LV_PCT(100));
     lv_obj_set_height(s_trust_panel, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_trust_panel, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(s_trust_panel, 6, 0);
-    lv_obj_set_style_pad_row(s_trust_panel, 4, 0);
+    lv_obj_set_style_pad_all(s_trust_panel, PURR_PX(6), 0);
+    lv_obj_set_style_pad_row(s_trust_panel, PURR_PX(4), 0);
     purr_theme_apply(s_trust_panel, PURR_TH_SURFACE);
     purr_theme_apply(s_trust_panel, PURR_TH_ACCENT_BORDER);
     s_trust_text = text(s_trust_panel, "");
@@ -647,7 +648,7 @@ static void page_servers(void)
     lv_obj_remove_style_all(btns);
     lv_obj_set_size(btns, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(btns, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(btns, 6, 0);
+    lv_obj_set_style_pad_column(btns, PURR_PX(6), 0);
     button(btns, "Trust", trust_yes_cb, NULL);
     button(btns, "Cancel", trust_no_cb, NULL);
     lv_obj_add_flag(s_trust_panel, LV_OBJ_FLAG_HIDDEN);
@@ -780,19 +781,19 @@ void w10m_devportal_build(void)
     lv_obj_t *arrow = lv_label_create(s_head);
     lv_label_set_text(arrow, LV_SYMBOL_LEFT);
     purr_theme_apply(arrow, PURR_TH_TEXT);
-    lv_obj_align(arrow, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_align(arrow, LV_ALIGN_LEFT_MID, PURR_PX(8), 0);
     s_head_title = lv_label_create(s_head);
     lv_label_set_text(s_head_title, "Developer Portal");
-    lv_obj_set_style_text_font(s_head_title, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(s_head_title, PURR_FONT(16), 0);
     purr_theme_apply(s_head_title, PURR_TH_TEXT);
-    lv_obj_align(s_head_title, LV_ALIGN_LEFT_MID, 34, 0);
+    lv_obj_align(s_head_title, LV_ALIGN_LEFT_MID, PURR_PX(34), 0);
     purr_theme_title_bar(s_head, arrow, s_head_title);
 
     s_body = lv_obj_create(s_sheet);
     lv_obj_remove_style_all(s_body);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_body, 4, 0);
-    lv_obj_set_style_pad_hor(s_body, 10, 0);
+    lv_obj_set_style_pad_row(s_body, PURR_PX(4), 0);
+    lv_obj_set_style_pad_hor(s_body, PURR_PX(10), 0);
     lv_obj_set_scrollbar_mode(s_body, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
     w10m_devportal_layout();

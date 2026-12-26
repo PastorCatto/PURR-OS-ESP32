@@ -14,6 +14,7 @@
 #include "purr_lvgl.h"
 #include "purr_net.h"
 #include "purr_ui_assets.h"
+#include "purr_ui_metrics.h"
 
 static const char *TAG = "ui_service";
 
@@ -72,10 +73,10 @@ static void apply_animation(lv_obj_t *obj, const purr_ui_widget_t *w)
 static const lv_font_t *font_for_scale(int scale)
 {
 #if LV_FONT_MONTSERRAT_28
-    if (scale >= 3) return &lv_font_montserrat_28;
+    if (scale >= 3) return PURR_FONT(28);
 #endif
 #if LV_FONT_MONTSERRAT_20
-    if (scale == 2) return &lv_font_montserrat_20;
+    if (scale == 2) return PURR_FONT(20);
 #endif
     return NULL;        /* NULL leaves LVGL's own default (14) in place */
 }

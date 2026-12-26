@@ -80,10 +80,11 @@
 #include "purr_ui_core.h"
 #include "purr_ui_theme.h"
 #include "purr_ui_widgets.h"
+#include "purr_ui_metrics.h"
 
 static const char *TAG = "settings";
 
-#define HEAD_H 30
+#define HEAD_H PURR_PX(30)
 
 typedef enum {
     PAGE_MAIN,
@@ -259,7 +260,7 @@ static void make_status(void)
     lv_label_set_text(s_status, "");
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_status, LV_PCT(100));
-    lv_obj_set_style_text_font(s_status, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_status, PURR_FONT(12), 0);
 }
 
 /* A destructive button needs two taps: the first changes its text, the second does it. Returns 1 on
@@ -421,16 +422,16 @@ static void page_main(void)
         if (sec->hdr) {                                 /* AOSP's category header: small blue capitals over a blue line */
             lv_obj_t *h = lv_obj_create(s_body);
             lv_obj_remove_style_all(h);
-            lv_obj_set_size(h, LV_PCT(100), 26);
+            lv_obj_set_size(h, LV_PCT(100), PURR_PX(26));
             lv_obj_clear_flag(h, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_t *hl = lv_label_create(h);
             lv_label_set_text(hl, sec->title);
-            lv_obj_set_style_text_font(hl, &lv_font_montserrat_12, 0);
+            lv_obj_set_style_text_font(hl, PURR_FONT(12), 0);
             lv_obj_set_style_text_color(hl, purr_theme_accent_color(), 0);
-            lv_obj_align(hl, LV_ALIGN_BOTTOM_LEFT, 2, -3);
+            lv_obj_align(hl, LV_ALIGN_BOTTOM_LEFT, PURR_PX(2), PURR_PX(-3));
             lv_obj_t *hu = lv_obj_create(h);
             lv_obj_remove_style_all(hu);
-            lv_obj_set_size(hu, LV_PCT(100), 1);
+            lv_obj_set_size(hu, LV_PCT(100), PURR_PX(1));
             lv_obj_align(hu, LV_ALIGN_BOTTOM_MID, 0, 0);
             lv_obj_set_style_bg_color(hu, purr_theme_accent_color(), 0);
             lv_obj_set_style_bg_opa(hu, LV_OPA_COVER, 0);
@@ -439,7 +440,7 @@ static void page_main(void)
         }
         lv_obj_t *row = lv_obj_create(s_body);
         lv_obj_remove_style_all(row);
-        lv_obj_set_size(row, LV_PCT(100), 40);
+        lv_obj_set_size(row, LV_PCT(100), PURR_PX(40));
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -449,15 +450,15 @@ static void page_main(void)
         s_rows[i] = row;
 
         if (purr_theme_type_look()) {                   /* the Type layout: a letter in an ink square for an icon (no pictures), the name, what is in it, a chevron */
-            lv_obj_set_height(row, 46);
+            lv_obj_set_height(row, PURR_PX(46));
             purr_theme_row_divider(row);
             lv_obj_t *badge = lv_obj_create(row);
             lv_obj_remove_style_all(badge);
             lv_obj_clear_flag(badge, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_size(badge, 30, 30);
-            lv_obj_align(badge, LV_ALIGN_LEFT_MID, 6, 0);
+            lv_obj_set_size(badge, PURR_PX(30), PURR_PX(30));
+            lv_obj_align(badge, LV_ALIGN_LEFT_MID, PURR_PX(6), 0);
             if (purr_theme_wheel_look()) {              /* the Click Wheel: a disc in the accent, lifted and lowered, with a white letter */
-                lv_obj_set_style_radius(badge, 15, 0);
+                lv_obj_set_style_radius(badge, PURR_PX(15), 0);
                 lv_obj_set_style_bg_color(badge, lv_color_mix(lv_color_white(), purr_theme_accent_color(), 89), 0);
                 lv_obj_set_style_bg_grad_color(badge, lv_color_mix(lv_color_black(), purr_theme_accent_color(), 56), 0);
                 lv_obj_set_style_bg_grad_dir(badge, LV_GRAD_DIR_VER, 0);
@@ -468,21 +469,21 @@ static void page_main(void)
             lv_obj_t *bl = lv_label_create(badge);
             char letter[2] = {sec->title[0], '\0'};
             lv_label_set_text(bl, letter);
-            lv_obj_set_style_text_font(bl, &lv_font_montserrat_16, 0);
+            lv_obj_set_style_text_font(bl, PURR_FONT(16), 0);
             lv_obj_set_style_text_color(bl, purr_theme_wheel_look() ? lv_color_white() : lv_color_hex(0xF4F1EA), 0);
             lv_obj_center(bl);
             lv_obj_t *tt = cm_text(row, sec->title);
-            lv_obj_set_style_text_font(tt, &lv_font_montserrat_16, 0);
-            lv_obj_align(tt, LV_ALIGN_LEFT_MID, 46, -9);
+            lv_obj_set_style_text_font(tt, PURR_FONT(16), 0);
+            lv_obj_align(tt, LV_ALIGN_LEFT_MID, PURR_PX(46), PURR_PX(-9));
             lv_obj_t *dd = lv_label_create(row);
             lv_label_set_text(dd, sec->desc);
-            lv_obj_set_style_text_font(dd, &lv_font_montserrat_12, 0);
+            lv_obj_set_style_text_font(dd, PURR_FONT(12), 0);
             purr_theme_apply(dd, PURR_TH_DIM);
-            lv_obj_align(dd, LV_ALIGN_LEFT_MID, 46, 10);
+            lv_obj_align(dd, LV_ALIGN_LEFT_MID, PURR_PX(46), PURR_PX(10));
             lv_obj_t *ch = lv_label_create(row);
             lv_label_set_text(ch, LV_SYMBOL_RIGHT);
-            lv_obj_set_style_text_font(ch, &lv_font_montserrat_14, 0);
-            lv_obj_align(ch, LV_ALIGN_RIGHT_MID, -6, 0);
+            lv_obj_set_style_text_font(ch, PURR_FONT(14), 0);
+            lv_obj_align(ch, LV_ALIGN_RIGHT_MID, PURR_PX(-6), 0);
             continue;
         }
 
@@ -492,17 +493,17 @@ static void page_main(void)
             lv_image_set_src(im, ic);
             lv_image_set_scale(im, 160);
             purr_theme_apply(im, PURR_TH_ICON);
-            lv_obj_align(im, LV_ALIGN_LEFT_MID, 2, 0);
+            lv_obj_align(im, LV_ALIGN_LEFT_MID, PURR_PX(2), 0);
             lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
         }
-        int tx = ic != NULL ? 44 : 8;                   /* the Android layout has no row icons */
+        int tx = ic != NULL ? PURR_PX(44) : PURR_PX(8);                   /* the Android layout has no row icons */
         lv_obj_t *t = cm_text(row, sec->title);
-        lv_obj_align(t, LV_ALIGN_LEFT_MID, tx, -8);
+        lv_obj_align(t, LV_ALIGN_LEFT_MID, tx, PURR_PX(-8));
         lv_obj_t *d = lv_label_create(row);
         lv_label_set_text(d, sec->desc);
-        lv_obj_set_style_text_font(d, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(d, PURR_FONT(12), 0);
         purr_theme_apply(d, PURR_TH_DIM);
-        lv_obj_align(d, LV_ALIGN_LEFT_MID, tx, 9);
+        lv_obj_align(d, LV_ALIGN_LEFT_MID, tx, PURR_PX(9));
     }
 }
 
@@ -795,11 +796,11 @@ static void section_caption(const char *text)
     up[i] = '\0';
     lv_obj_t *l = lv_label_create(s_body);
     lv_label_set_text(l, up);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(l, PURR_FONT(12), 0);
     lv_obj_set_style_text_color(l, purr_theme_accent_color(), 0);
     lv_obj_t *line = lv_obj_create(s_body);
     lv_obj_remove_style_all(line);
-    lv_obj_set_size(line, LV_PCT(100), 2);
+    lv_obj_set_size(line, LV_PCT(100), PURR_PX(2));
     lv_obj_set_style_bg_color(line, purr_theme_accent_color(), 0);
     lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
 }
@@ -1147,7 +1148,7 @@ static void act_remove_cb(lv_event_t *e)
 static void act_blocked_page(void)
 {
     lv_obj_t *h = cm_text(s_body, "Blocked by the security database");
-    lv_obj_set_width(h, w10m_disp_w() - 14);
+    lv_obj_set_width(h, w10m_disp_w() - PURR_PX(14));
     lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
     char body[176];
     size_t n = strlen(s_act_block.reason);
@@ -1209,7 +1210,7 @@ static void page_activity_app(void)
         break;
     }
     lv_obj_t *h = cm_text(s_body, head);
-    lv_obj_set_width(h, w10m_disp_w() - 14);        /* into the right margin: the longest usual line keeps to one */
+    lv_obj_set_width(h, w10m_disp_w() - PURR_PX(14));        /* into the right margin: the longest usual line keeps to one */
     lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
     if (body[0] != '\0') {
         act_note(body);
@@ -1777,7 +1778,7 @@ static void link_section(void)
         lv_obj_t *row = cm_row(s_body, line, NULL, 0, NULL, NULL);
         lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
         lv_obj_t *b = cm_button(row, "Pair", link_pair_cb, &s_lk_near[i]);
-        lv_obj_set_height(b, 26);
+        lv_obj_set_height(b, PURR_PX(26));
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
     }
     if (shown == 0) {
@@ -1795,7 +1796,7 @@ static void link_section(void)
         lv_obj_t *row = cm_row(s_body, line, NULL, 0, NULL, NULL);
         lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
         lv_obj_t *b = cm_button(row, "Forget", link_forget_cb, &s_lk_pair[i]);
-        lv_obj_set_height(b, 26);
+        lv_obj_set_height(b, PURR_PX(26));
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
     }
     int nn = purr_link_nets(s_lk_nets, LINK_ROWS);
@@ -1805,7 +1806,7 @@ static void link_section(void)
             lv_obj_t *row = cm_row(s_body, s_lk_nets[i], NULL, 0, NULL, NULL);
             lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
             lv_obj_t *b = cm_button(row, "Forget", link_net_forget_cb, s_lk_nets[i]);
-            lv_obj_set_height(b, 26);
+            lv_obj_set_height(b, PURR_PX(26));
             lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
         }
     }
@@ -1837,9 +1838,9 @@ static void row_check(lv_obj_t *row)
 {
     lv_obj_t *m = lv_label_create(row);
     lv_label_set_text(m, LV_SYMBOL_OK);
-    lv_obj_set_style_text_font(m, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(m, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(m, purr_theme_accent_color(), 0);
-    lv_obj_align(m, LV_ALIGN_RIGHT_MID, -6, 0);
+    lv_obj_align(m, LV_ALIGN_RIGHT_MID, PURR_PX(-6), 0);
 }
 
 static void page_screens(void)
@@ -1898,7 +1899,7 @@ static void page_network(void)
     lv_obj_set_width(s_net_list, LV_PCT(100));
     lv_obj_set_height(s_net_list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_net_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_net_list, 2, 0);
+    lv_obj_set_style_pad_row(s_net_list, PURR_PX(2), 0);
     net_fill_list();
 
     s_net_form = lv_obj_create(s_body);                  /* the password form, shown on demand */
@@ -1906,7 +1907,7 @@ static void page_network(void)
     lv_obj_set_width(s_net_form, LV_PCT(100));
     lv_obj_set_height(s_net_form, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_net_form, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_net_form, 4, 0);
+    lv_obj_set_style_pad_row(s_net_form, PURR_PX(4), 0);
     lv_obj_add_flag(s_net_form, LV_OBJ_FLAG_HIDDEN);
     s_net_ssid = cm_text(s_net_form, "");
     s_net_pass = cm_input(s_net_form, "Password", 1);
@@ -1923,7 +1924,7 @@ static void page_network(void)
         lv_obj_t *row = cm_row(s_body, saved[i].ssid, NULL, 0, NULL, NULL);
         lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
         lv_obj_t *b = cm_button(row, "Forget", net_forget_cb, saved[i].ssid);
-        lv_obj_set_height(b, 26);
+        lv_obj_set_height(b, PURR_PX(26));
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
     }
     if (!purr_theme_holo()) {
@@ -2065,18 +2066,18 @@ static void page_personal(void)
     lv_obj_set_width(grid, LV_PCT(100));
     lv_obj_set_height(grid, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_row(grid, 4, 0);
-    lv_obj_set_style_pad_column(grid, 4, 0);
+    lv_obj_set_style_pad_row(grid, PURR_PX(4), 0);
+    lv_obj_set_style_pad_column(grid, PURR_PX(4), 0);
     memset(s_tick, 0, sizeof(s_tick));
     for (int i = 0; i < purr_theme_accent_count() && i < N_SWATCH_MAX; i++) {
         const purr_accent_t *a = purr_theme_accent_at(i);
         lv_obj_t *sw = lv_obj_create(grid);
         lv_obj_remove_style_all(sw);
-        lv_obj_set_size(sw, 32, 32);
+        lv_obj_set_size(sw, PURR_PX(32), PURR_PX(32));
         lv_obj_set_style_bg_color(sw, lv_color_hex(a->color), 0);
         lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
         lv_obj_set_style_outline_color(sw, lv_color_white(), LV_STATE_PRESSED);
-        lv_obj_set_style_outline_width(sw, 3, LV_STATE_PRESSED);
+        lv_obj_set_style_outline_width(sw, PURR_PX(3), LV_STATE_PRESSED);
         lv_obj_clear_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(sw, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -2176,16 +2177,16 @@ static void app_load_done(job_t *j)
         snprintf(sub, sizeof(sub), "v%s  %u KB  %s", a->version, (unsigned)((a->size + 1023) / 1024),
                  a->verified ? "signed" : unsigned_ok ? "UNSIGNED" : "NOT VERIFIED");
         lv_obj_t *row = cm_row(s_app_list, a->name, sub, 0, NULL, NULL);
-        lv_obj_set_height(row, 44);
+        lv_obj_set_height(row, PURR_PX(44));
         lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
         lv_obj_t *rm = cm_button(row, "Remove", app_act_cb, (void *)(intptr_t)(i * 4 + 2));
-        lv_obj_set_height(rm, 26);
+        lv_obj_set_height(rm, PURR_PX(26));
         lv_obj_align(rm, LV_ALIGN_RIGHT_MID, 0, 0);
         if ((a->verified || unsigned_ok) && a->chip_ok) {
             lv_obj_t *go = cm_button(row, is_running(a->name) ? "Stop" : "Open", app_act_cb,
                                      (void *)(intptr_t)(i * 4 + (is_running(a->name) ? 1 : 0)));
-            lv_obj_set_height(go, 26);
-            lv_obj_align_to(go, rm, LV_ALIGN_OUT_LEFT_MID, -4, 0);
+            lv_obj_set_height(go, PURR_PX(26));
+            lv_obj_align_to(go, rm, LV_ALIGN_OUT_LEFT_MID, PURR_PX(-4), 0);
         }
         lv_obj_update_layout(row);                  /* the two lines stop before the buttons, not under them */
         lv_obj_t *first = lv_obj_get_child(row, -1);
@@ -2349,7 +2350,7 @@ static void page_apps(void)
     lv_obj_set_width(s_app_list, LV_PCT(100));
     lv_obj_set_height(s_app_list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_app_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_app_list, 2, 0);
+    lv_obj_set_style_pad_row(s_app_list, PURR_PX(2), 0);
 
     cm_space(s_body, 4);
     cm_title(s_body, "Install an app");
@@ -2473,10 +2474,10 @@ static void send_list_done(job_t *j)
         char sub[48];
         snprintf(sub, sizeof(sub), "v%s  %u KB", a->version, (unsigned)((a->size + 1023) / 1024));
         lv_obj_t *row = cm_row(s_send_list, a->name, sub, 0, NULL, NULL);
-        lv_obj_set_height(row, 44);
+        lv_obj_set_height(row, PURR_PX(44));
         lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
         lv_obj_t *b = cm_button(row, "Send", send_app_cb, (void *)(intptr_t)i);
-        lv_obj_set_height(b, 26);
+        lv_obj_set_height(b, PURR_PX(26));
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
         shown++;
     }
@@ -2514,7 +2515,7 @@ static void page_send(void)
     lv_obj_set_width(s_send_list, LV_PCT(100));
     lv_obj_set_height(s_send_list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_send_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_send_list, 2, 0);
+    lv_obj_set_style_pad_row(s_send_list, PURR_PX(2), 0);
     cm_dim(s_send_list, "Checking signatures...");
     job_start(job_new(send_list_run, send_list_done));
     if (s_send_timer == NULL) {
@@ -3092,7 +3093,7 @@ static void remote_admin_block(void)
                            purr_settings_kv_int("remote.admin.setup", 0) ? "Chosen at setup: on" : "Chosen at setup: off",
                            1, NULL, NULL);
     lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_set_size(sw, 44, 22);
+    lv_obj_set_size(sw, PURR_PX(44), PURR_PX(22));
     lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
     if (purr_admin_allowed()) {
         lv_obj_add_state(sw, LV_STATE_CHECKED);
@@ -3519,6 +3520,8 @@ static void page_about(void)
         lv_obj_t *l = cm_text(s_body, st.have_handoff ? "System: NOT verified (the signature did not check out)"
                                                       : "System: NOT verified (no boot record: not started by the PURR bootloader)");
         lv_obj_set_style_text_color(l, purr_theme_warn_color(), 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);        /* a long reason goes on a second line instead of off the screen */
+        lv_obj_set_width(l, LV_PCT(100));
     }
     snprintf(buf, sizeof(buf), "Boot policy: %s", !st.have_handoff ? "unknown"
              : st.mode_at_boot == PURR_SECURE_ENFORCE ? "enforce (unsigned images are refused)" : "warn (unsigned images boot with a warning)");
@@ -4045,19 +4048,19 @@ void w10m_settings_build(void)
     lv_obj_t *arrow = lv_label_create(s_head);
     lv_label_set_text(arrow, LV_SYMBOL_LEFT);
     purr_theme_apply(arrow, PURR_TH_TEXT);
-    lv_obj_align(arrow, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_align(arrow, LV_ALIGN_LEFT_MID, PURR_PX(8), 0);
     s_head_title = lv_label_create(s_head);
     lv_label_set_text(s_head_title, purr_theme_type_look() && !purr_theme_wheel_look() ? "SETTINGS" : "Settings");
-    lv_obj_set_style_text_font(s_head_title, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(s_head_title, PURR_FONT(16), 0);
     purr_theme_apply(s_head_title, PURR_TH_TEXT);
-    lv_obj_align(s_head_title, LV_ALIGN_LEFT_MID, 34, 0);
+    lv_obj_align(s_head_title, LV_ALIGN_LEFT_MID, PURR_PX(34), 0);
     purr_theme_title_bar(s_head, arrow, s_head_title);
 
     s_body = lv_obj_create(s_set);
     lv_obj_remove_style_all(s_body);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_body, 4, 0);
-    lv_obj_set_style_pad_hor(s_body, 10, 0);
+    lv_obj_set_style_pad_row(s_body, PURR_PX(4), 0);
+    lv_obj_set_style_pad_hor(s_body, PURR_PX(10), 0);
     lv_obj_set_scrollbar_mode(s_body, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
     w10m_settings_layout();

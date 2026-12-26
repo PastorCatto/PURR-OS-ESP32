@@ -459,7 +459,7 @@ static lv_obj_t *make_icon(lv_obj_t *parent, int app, int x, int y, int w, int h
         snprintf(text, sizeof(text), "%s%s", a->dev ? "* " : "", a->name);
         lv_label_set_text(n, text);
         lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(n, w - 2);
+        lv_obj_set_width(n, w - PURR_PX(2));
         lv_obj_set_height(n, lv_font_get_line_height(purr_ui_font(13)));   /* one line: a long name ends in dots instead of wrapping up over the icon */
         lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_font(n, purr_ui_font(13), 0);
@@ -689,7 +689,7 @@ static void build_menu(lv_obj_t *screen)
     lv_obj_set_style_bg_color(s_menu, lv_color_hex(0x1A1A1A), 0);
     lv_obj_set_style_bg_opa(s_menu, LV_OPA_COVER, 0);
     lv_obj_set_style_border_side(s_menu, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_border_width(s_menu, 2, 0);
+    lv_obj_set_style_border_width(s_menu, PURR_PX(2), 0);
     lv_obj_set_style_border_color(s_menu, purr_theme_accent_color(), 0);
     lv_obj_clear_flag(s_menu, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_menu, LV_OBJ_FLAG_HIDDEN);
@@ -700,7 +700,7 @@ static void build_menu(lv_obj_t *screen)
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, purr_theme_accent_color(), LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(b, LV_OPA_50, LV_STATE_PRESSED);
-        lv_obj_set_style_border_width(b, 1, 0);
+        lv_obj_set_style_border_width(b, PURR_PX(1), 0);
         lv_obj_set_style_border_color(b, lv_color_hex(0x333333), 0);
         lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
@@ -718,12 +718,12 @@ static void menu_layout(void)
 {
     int w = disp_w(), h = w10m_disp_h(), MENU_ROW_H = purr_ui_dp(MENU_ROW_H_DP);
     int cw = w / 3;
-    lv_obj_set_size(s_menu, w, 2 * MENU_ROW_H + 2);
-    lv_obj_set_pos(s_menu, 0, h - HL_KEYS_H - (2 * MENU_ROW_H + 2));
+    lv_obj_set_size(s_menu, w, 2 * MENU_ROW_H + PURR_PX(2));
+    lv_obj_set_pos(s_menu, 0, h - HL_KEYS_H - (2 * MENU_ROW_H + PURR_PX(2)));
     for (int i = 0; i < 6; i++) {
         lv_obj_t *b = lv_obj_get_child(s_menu, i);
         lv_obj_set_size(b, i % 3 == 2 ? w - 2 * cw : cw, MENU_ROW_H);
-        lv_obj_set_pos(b, (i % 3) * cw, 2 + (i / 3) * MENU_ROW_H);
+        lv_obj_set_pos(b, (i % 3) * cw, PURR_PX(2) + (i / 3) * MENU_ROW_H);
     }
 }
 

@@ -160,7 +160,7 @@ static void set_icon(lv_obj_t *obj, const char *asset)
 }
 
 /* half a dp, for the battery meter (10.5 x 16 dp): px for `x2` half-dps */
-static int dp2(int x2) { return (x2 * 3 * purr_ui_scale_q() + 16) / 32; }
+static int dp2(int x2) { return (x2 * CONFIG_PURR_UI_DENSITY16 * purr_ui_scale_q() + 64) / 128; }     /* halves of a dp */
 
 typedef struct {
     lv_obj_t *box, *nub, *body, *fill, *bolt;
@@ -193,7 +193,7 @@ static void meter_make(meter_t *m, lv_obj_t *parent)
     lv_obj_set_style_bg_color(m->fill, lv_color_white(), 0);
     m->bolt = lv_label_create(m->box);
     lv_label_set_text(m->bolt, LV_SYMBOL_CHARGE);
-    lv_obj_set_style_text_font(m->bolt, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(m->bolt, PURR_FONT(12), 0);
     lv_obj_set_style_text_color(m->bolt, lv_color_hex(0x262626), 0);   /* batterymeter_bolt_color #B2000000 on white */
     lv_obj_add_flag(m->bolt, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(m->box, LV_OBJ_FLAG_HIDDEN);

@@ -22,8 +22,8 @@
 #include "purr_ui_theme.h"
 #include "purr_ui_move.h"
 
-#define ROW_H 40
-#define ROW_GAP 5
+#define ROW_H PURR_PX(40)
+#define ROW_GAP PURR_PX(5)
 #define MAX_TASKS 12
 #define MAX_SYS 14
 
@@ -190,7 +190,7 @@ static void make_card(const purr_catrt_task_t *t, lv_obj_t *strip, int cw, int c
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(c, purr_theme_accent_color(), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(c, LV_OPA_40, LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(c, 1, 0);
+    lv_obj_set_style_border_width(c, PURR_PX(1), 0);
     lv_obj_set_style_border_color(c, lv_color_hex(0x555555), 0);
     lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     if (has_screen(t)) {
@@ -200,7 +200,7 @@ static void make_card(const purr_catrt_task_t *t, lv_obj_t *strip, int cw, int c
     }
     lv_obj_t *bar = lv_obj_create(c);
     lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, cw - 2, purr_ui_dp(12));
+    lv_obj_set_size(bar, cw - PURR_PX(2), purr_ui_dp(12));
     lv_obj_set_style_bg_color(bar, t->foreground ? purr_theme_accent_color() : lv_color_hex(0x555555), 0);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
     lv_obj_align(bar, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -236,7 +236,7 @@ static void make_row(const purr_catrt_task_t *t, int w)
         lv_obj_add_event_cb(row, row_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)t->slot);
     }
     if (t->foreground) {
-        lv_obj_set_style_outline_width(row, 2, 0);
+        lv_obj_set_style_outline_width(row, PURR_PX(2), 0);
         lv_obj_set_style_outline_color(row, purr_theme_accent_color(), 0);
     }
 
@@ -248,10 +248,10 @@ static void make_row(const purr_catrt_task_t *t, int w)
     lv_obj_t *label = lv_label_create(row);
     lv_label_set_text(label, name);
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(label, w - 84);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0);
+    lv_obj_set_width(label, w - PURR_PX(84));
+    lv_obj_set_style_text_font(label, PURR_FONT(14), 0);
     purr_theme_apply(label, PURR_TH_TEXT);
-    lv_obj_align(label, LV_ALIGN_TOP_LEFT, 8, 3);
+    lv_obj_align(label, LV_ALIGN_TOP_LEFT, PURR_PX(8), PURR_PX(3));
 
     char mem[16], detail[64];
     fmt_bytes(mem, sizeof(mem), t->memory);
@@ -260,22 +260,22 @@ static void make_row(const purr_catrt_task_t *t, int w)
     lv_obj_t *sub = lv_label_create(row);
     lv_label_set_text(sub, detail);
     lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(sub, w - 84);
-    lv_obj_set_style_text_font(sub, &lv_font_montserrat_12, 0);
+    lv_obj_set_width(sub, w - PURR_PX(84));
+    lv_obj_set_style_text_font(sub, PURR_FONT(12), 0);
     purr_theme_apply(sub, PURR_TH_DIM);
-    lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 8, -4);
+    lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, PURR_PX(8), PURR_PX(-4));
 
     lv_obj_t *end = lv_obj_create(row);                             /* End: a wide tap area, the whole right edge of the row */
     lv_obj_remove_style_all(end);
-    lv_obj_set_size(end, 64, ROW_H - 10);
+    lv_obj_set_size(end, PURR_PX(64), ROW_H - PURR_PX(10));
     purr_theme_apply(end, PURR_TH_BUTTON);
     lv_obj_clear_flag(end, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(end, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_align(end, LV_ALIGN_RIGHT_MID, -5, 0);
+    lv_obj_align(end, LV_ALIGN_RIGHT_MID, PURR_PX(-5), 0);
     lv_obj_add_event_cb(end, end_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)t->slot);
     lv_obj_t *end_label = lv_label_create(end);
     lv_label_set_text(end_label, "End");
-    lv_obj_set_style_text_font(end_label, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(end_label, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(end_label, purr_theme_button_text_color(), 0);
     lv_obj_center(end_label);
 }
@@ -286,7 +286,7 @@ static void make_header(const char *text, int w)
     lv_label_set_text(l, text);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_set_width(l, w);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(l, PURR_FONT(12), 0);
     purr_theme_apply(l, PURR_TH_ACCENT_TEXT);
 }
 
@@ -302,10 +302,10 @@ static void make_sys_row(const purr_systask_t *t, int w)
     lv_obj_t *label = lv_label_create(row);
     lv_label_set_text(label, t->name);
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(label, w - 16);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0);
+    lv_obj_set_width(label, w - PURR_PX(16));
+    lv_obj_set_style_text_font(label, PURR_FONT(14), 0);
     purr_theme_apply(label, PURR_TH_TEXT);
-    lv_obj_align(label, LV_ALIGN_TOP_LEFT, 8, 3);
+    lv_obj_align(label, LV_ALIGN_TOP_LEFT, PURR_PX(8), PURR_PX(3));
 
     char stack[16], spare[16], detail[72];
     fmt_bytes(stack, sizeof(stack), t->stack);
@@ -315,10 +315,10 @@ static void make_sys_row(const purr_systask_t *t, int w)
     lv_obj_t *sub = lv_label_create(row);
     lv_label_set_text(sub, detail);
     lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(sub, w - 16);
-    lv_obj_set_style_text_font(sub, &lv_font_montserrat_12, 0);
+    lv_obj_set_width(sub, w - PURR_PX(16));
+    lv_obj_set_style_text_font(sub, PURR_FONT(12), 0);
     purr_theme_apply(sub, PURR_TH_DIM);
-    lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 8, -4);
+    lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, PURR_PX(8), PURR_PX(-4));
 }
 
 /* The 4.4-style shell has one page, Recents: the cards of the apps on top, then what the device holds in memory and the system services (the task manager, merged in, owner
@@ -331,30 +331,30 @@ static void layout(void)
     int vh = h - W10M_STATUS_H - W10M_NAV_H;
     lv_obj_set_size(s_view, w, vh);
     lv_obj_set_pos(s_view, 0, W10M_STATUS_H);
-    lv_obj_align(s_title, LV_ALIGN_TOP_LEFT, 10, 6);
-    lv_obj_align(s_home, LV_ALIGN_TOP_RIGHT, -10, 4);
-    lv_obj_set_width(s_summary, w - 20);
-    lv_obj_set_height(s_summary, 44);
-    lv_obj_align(s_summary, LV_ALIGN_TOP_LEFT, 10, 34);
+    lv_obj_align(s_title, LV_ALIGN_TOP_LEFT, PURR_PX(10), PURR_PX(6));
+    lv_obj_align(s_home, LV_ALIGN_TOP_RIGHT, PURR_PX(-10), PURR_PX(4));
+    lv_obj_set_width(s_summary, w - PURR_PX(20));
+    lv_obj_set_height(s_summary, PURR_PX(44));
+    lv_obj_align(s_summary, LV_ALIGN_TOP_LEFT, PURR_PX(10), PURR_PX(34));
     if (switcher()) {
         lv_label_set_text(s_title, "Recents");
         lv_obj_add_flag(s_home, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_summary, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(s_info, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_align(s_info, LV_ALIGN_TOP_RIGHT, -10, 4);
+        lv_obj_align(s_info, LV_ALIGN_TOP_RIGHT, PURR_PX(-10), PURR_PX(4));
         lv_label_set_text(s_info_label, s_details ? "Hide details" : "Details");
-        lv_obj_set_size(s_list, w - 20, vh - 34 - 6);
-        lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 10, 34);
+        lv_obj_set_size(s_list, w - PURR_PX(20), vh - PURR_PX(34) - PURR_PX(6));
+        lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, PURR_PX(10), PURR_PX(34));
     } else {
         lv_obj_add_flag(s_info, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(s_title, "Task Manager");
         lv_label_set_text(s_empty, "No apps running");
         lv_obj_remove_flag(s_home, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(s_summary, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_size(s_list, w - 20, vh - 84 - 6);
-        lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 10, 84);
+        lv_obj_set_size(s_list, w - PURR_PX(20), vh - PURR_PX(84) - PURR_PX(6));
+        lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, PURR_PX(10), PURR_PX(84));
     }
-    lv_obj_align(s_empty, LV_ALIGN_CENTER, 0, 10);
+    lv_obj_align(s_empty, LV_ALIGN_CENTER, 0, PURR_PX(10));
 }
 
 static void update_summary(int apps, lv_obj_t *dst)
@@ -428,7 +428,7 @@ static void rebuild(void)
     int32_t keep_y = lv_obj_get_scroll_y(s_list);                   /* the list is drawn again from scratch: put it back where the person had scrolled it */
     s_hsum = NULL;
     lv_obj_clean(s_list);
-    int w = w10m_disp_w() - W10M_NAV_W - 20;
+    int w = w10m_disp_w() - W10M_NAV_W - PURR_PX(20);
     if (switcher()) {
         int ch = purr_ui_dp(86);
         lv_obj_t *strip = lv_obj_create(s_list);                    /* the cards side by side, scrolling sideways */
@@ -493,38 +493,38 @@ static void build(void)
 
     s_title = lv_label_create(s_view);
     lv_label_set_text(s_title, "Task Manager");
-    lv_obj_set_style_text_font(s_title, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(s_title, PURR_FONT(16), 0);
     purr_theme_apply(s_title, PURR_TH_ACCENT_TEXT);
 
     s_home = lv_obj_create(s_view);                                 /* leave the app in front running and go to the start screen */
     lv_obj_remove_style_all(s_home);
-    lv_obj_set_size(s_home, 78, 26);
+    lv_obj_set_size(s_home, PURR_PX(78), PURR_PX(26));
     purr_theme_apply(s_home, PURR_TH_BUTTON);
     lv_obj_clear_flag(s_home, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_home, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_home, home_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_t *home_label = lv_label_create(s_home);
     lv_label_set_text(home_label, LV_SYMBOL_HOME "  Home");
-    lv_obj_set_style_text_font(home_label, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(home_label, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(home_label, purr_theme_button_text_color(), 0);
     lv_obj_center(home_label);
 
     s_info = lv_obj_create(s_view);                                 /* Recents: Details shows the memory numbers and the system services */
     lv_obj_remove_style_all(s_info);
-    lv_obj_set_size(s_info, LV_SIZE_CONTENT, 26);
-    lv_obj_set_style_pad_hor(s_info, 10, 0);
+    lv_obj_set_size(s_info, LV_SIZE_CONTENT, PURR_PX(26));
+    lv_obj_set_style_pad_hor(s_info, PURR_PX(10), 0);
     purr_theme_apply(s_info, PURR_TH_BUTTON);
     lv_obj_clear_flag(s_info, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_info, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_info, info_clicked, LV_EVENT_CLICKED, NULL);
     s_info_label = lv_label_create(s_info);
-    lv_obj_set_style_text_font(s_info_label, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(s_info_label, PURR_FONT(14), 0);
     lv_obj_set_style_text_color(s_info_label, purr_theme_button_text_color(), 0);
     lv_obj_center(s_info_label);
 
     s_summary = lv_label_create(s_view);
     lv_label_set_long_mode(s_summary, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(s_summary, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(s_summary, PURR_FONT(12), 0);
     purr_theme_apply(s_summary, PURR_TH_DIM);
 
     s_list = lv_obj_create(s_view);
@@ -537,7 +537,7 @@ static void build(void)
 
     s_empty = lv_label_create(s_view);
     lv_label_set_text(s_empty, "No apps running");
-    lv_obj_set_style_text_font(s_empty, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(s_empty, PURR_FONT(16), 0);
     purr_theme_apply(s_empty, PURR_TH_DIM);
 
     s_tick = lv_timer_create(refresh_cb, 2000, NULL);               /* the free-memory numbers move; the list only redraws when it changes */
