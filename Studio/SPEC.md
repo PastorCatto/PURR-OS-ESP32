@@ -87,7 +87,7 @@ A job's REPLY is `{"job": j, "title": "..."}`; one job runs at a time ("busy" ot
 | `bootmenu` | `bootpkg build`, on the boards that have a boot menu; it keeps its own version | boot key | the boot package |
 | `bootloader` | the ESP-IDF bootloader, in bootloader/build_<board> | not signed here | never: over-the-air bootloader update is off, flash it over USB |
 
-Only `kernel` and `drivers` take a `key` at build time, and it must be a developer key; `kernel`, `loader`, `kittenos` and `bootmenu` take the boot key when they are
+The Heltec has no `loader`, `kittenos` or `bootmenu`: its image carries none of them. Only `kernel` and `drivers` take a `key` at build time, and it must be a developer key; `kernel`, `loader`, `kittenos` and `bootmenu` take the boot key when they are
 published. A `system.build` without `part` builds the firmware image of `profile` alone.
 
 A built file is known by its number (`artifact`), with its name, board, size, SHA-256 and the commit it was built from. **The Studio never sends or receives a path:**

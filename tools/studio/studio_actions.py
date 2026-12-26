@@ -19,6 +19,7 @@ PART = {"full": "--kernel-bin", "minimal": "--loader-bin", "recovery": "--kitten
 FIRMWARE = {"kernel": "full", "loader": "minimal", "kittenos": "recovery"}
 PARTS = tuple(FIRMWARE) + ("drivers", "bootmenu", "bootloader")
 BOOTMENU_BOARDS = ("tdeck", "tdeck_plus", "waveshare154", "playtime")        # `purrstrap bootpkg build`'s boards
+NO_RECOVERY_BOARDS = ("heltec_v3",)         # its image has no Broken Kitty and no KittenOS (tools/hw/make_heltec_image.sh)
 
 # What a board's kernel carries inside it (out/link/, PurrOS/main/CMakeLists.txt), built as tools/hw/build_board_image.sh builds it: a driver as
 # (file, module name, sources, entry, flags), an app by its name.
@@ -367,6 +368,8 @@ class Studio:
             raise Refused("no such board, profile or flavor")
         if board == "studio" and flavor != "vm":
             raise Refused("the studio board exists only in the virtual machine (flavor vm)")
+        if profile != "full" and board in NO_RECOVERY_BOARDS:
+            raise Refused("this board has no Broken Kitty and no KittenOS")
         if not VERSION_RE.fullmatch(version):
             raise Refused("a version is like 1.3.0")
         if part == "drivers":

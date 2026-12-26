@@ -375,5 +375,6 @@ for a test machine) and runs it with its helper; a rebuild keeps the account and
 (with what its board's kernel carries, built and signed first), Broken Kitty, KittenOS, the drivers with the system modules, the boot menu and the bootloader
 (built only). Studio/SPEC.md, "The parts of a system". The Meshtastic app had no build script and the Apps page could not build it: tools/meshtastic/build.sh.
 The SDK's list gives the Waveshare no driver (sdk/purrsdk/drivers.py) while its image script packs the audio one; the Studio follows the image script.
-Host-tested; the drivers, carried files, boot menu and every app were built with throwaway keys. **Not done:** a firmware image or the bootloader built through the
-Studio, and the new screens on the emulated device.
+Host-tested; with throwaway keys every part a board has was built through the helper (T-Deck Plus, Heltec V3, Waveshare 1.54), and the firmware images published.
+The builds found the Waveshare's KittenOS broken since the card slot (main.c called code only the full build has; fixed) and that the Heltec has no Broken Kitty or
+KittenOS to build (the Studio greys them). **Not done:** the new screens on the emulated device, and nothing here was flashed.

@@ -52,7 +52,9 @@ static int s_job_done_look = -1;
 static purr_link_peer_t s_near[6];
 
 static const char *const k_boards[] = {"tdeck_plus", "heltec_v3", "waveshare154"};
-static const unsigned char k_boot_menu[] = {1, 0, 1};       /* which of them has a boot menu (`purrstrap bootpkg build`) */
+/* The parts each of them has. The Heltec's image has no boot menu, Broken Kitty or KittenOS (tools/hw/make_heltec_image.sh). */
+#define ALL_PARTS ((1u << PURR_ST_PARTS) - 1)
+static const unsigned k_board_parts[] = {ALL_PARTS, 1u << PURR_ST_KERNEL | 1u << PURR_ST_DRIVERS | 1u << PURR_ST_BOOTLOADER, ALL_PARTS};
 static const char *const k_part_key[PURR_ST_PARTS] = {"boot and developer keys", "boot key", "boot key", "developer key", "boot key, keeps its own version",
                                                       "built only, flash it over USB"};
 
@@ -61,7 +63,7 @@ static void show_page(int page);
 /* The parts a build takes: the chosen ones the board has. */
 static unsigned chosen_parts(void)
 {
-    return k_boot_menu[s_board] ? s_parts : s_parts & ~(1u << PURR_ST_BOOTMENU);
+    return s_parts & k_board_parts[s_board];
 }
 
 static int D(int v) { return purr_ui_dp(v); }
@@ -599,7 +601,7 @@ static void system_page(void)
     }
     section(s_body, "PARTS");
     for (int i = 0; i < PURR_ST_PARTS; i++) {
-        int none = i == PURR_ST_BOOTMENU && !k_boot_menu[s_board];
+        int none = !((k_board_parts[s_board] >> i) & 1);
         pick(s_body, purr_st_part_name(i), none ? "this board has none" : k_part_key[i], none ? -1 : (int)((s_parts >> i) & 1), 0, none ? NULL : part_cb,
              (void *)(intptr_t)i);
     }
