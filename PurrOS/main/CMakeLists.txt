@@ -3,7 +3,7 @@ set(main_srcs "main.c" "purr_mem_plat.c" "purr_audit_plat.c" "purr_secdb_plat.c"
               "oobe_job.c" "oobe_ui.c" "recovery_app.c" "recovery_tui.c" "purr_hwscan_plat.c" "purr_hwsetup.c" "purr_netsettle.c" "purr_sysupdate.c" "oobe_firstboot.c" "purr_lan_discover.c" "purr_recovery_src.c" "purr_drvcmds.c" "purr_catrt_devices.c" "purr_store.c" "purr_builtin_apps.c" "purr_sd.c")
 set(main_reqs kernel coreos littlefs esp_partition esp_system esp_timer esp_wifi
              mbedtls esp_http_client app_update heap esp_mm
-             esp_driver_usb_serial_jtag vfs fatfs esp_driver_sdmmc sdmmc)
+             esp_driver_usb_serial_jtag vfs fatfs esp_driver_sdmmc sdmmc json)
 
 # LVGL (purr_lvgl.c, proof-of-life chunk): color-LCD T-Deck boards only for now -- their
 # 16 MB flash has room for it (purros.bin: ~1.09 -> ~1.28 MB), waveshare154's 8 MB layout
@@ -90,6 +90,10 @@ if(CONFIG_PURR_BOARD_COLOR_LCD)
     list(APPEND main_reqs lvgl)
 endif()
 
+if(CONFIG_PURR_BOARD_STUDIO AND CONFIG_PURR_SHELL_HOLO AND CONFIG_PURR_PROFILE_FULL)
+    # PURR Studio's own app (Studio/SPEC.md): its screens, the connection to the computer's helper and the messages (tools/studio/test_studio_client.py)
+    list(APPEND main_srcs "studio/purr_studio_wire.c" "studio/purr_studio_app.c" "studio/purr_studio.c" "studio/purr_ui_studio.c")
+endif()
 idf_component_register(SRCS ${main_srcs} REQUIRES ${main_reqs})
 # The built-in security database (purr_secdb_plat.c): inside the signed kernel, so it is trusted as much as the code.
 target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_LIST_DIR}/secdb/default.secdb" TEXT)

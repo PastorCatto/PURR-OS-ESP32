@@ -32,7 +32,9 @@ static const char *TAG = "power";
 
 #define TICK_MS 250
 #include "sdkconfig.h"
-#if CONFIG_PURR_BOARD_COLOR_LCD
+#if CONFIG_PURR_BOARD_STUDIO
+#define DEFAULT_TIMEOUT_S 0                    /* PURR Studio's screen is a window on a computer: builds run for minutes and are watched, so it stays on */
+#elif CONFIG_PURR_BOARD_COLOR_LCD
 #define DEFAULT_TIMEOUT_S 60
 #else
 #define DEFAULT_TIMEOUT_S 0                    /* a board with a small screen and no touch or keys (the Heltec node): nothing could wake the panel again, so it stays on */

@@ -41,6 +41,9 @@
 #include "login.h"
 #include "purr_shell.h"
 #include "purr_holo_priv.h"
+#if CONFIG_PURR_BOARD_STUDIO
+#include "studio/purr_ui_studio.h"
+#endif
 #include "purr_appmgr.h"
 #include "purr_battery.h"
 #include "purr_radio_bars.h"
@@ -703,7 +706,11 @@ static void build_keys(void)
 static int home_is_showing(void)
 {
     return !w10m_settings_is_open() && !w10m_devportal_is_open() && !w10m_tasks_is_open() && !hl_shade_is_open() &&
-           !hl_drawer_is_open() && !purr_catrt_ui_is_open() && !purr_appscreen_is_open();
+           !hl_drawer_is_open() && !purr_catrt_ui_is_open() && !purr_appscreen_is_open()
+#if CONFIG_PURR_BOARD_STUDIO
+           && !w10m_studio_is_open()
+#endif
+           ;
 }
 
 void hl_go_home(void)
@@ -719,6 +726,9 @@ void hl_go_home(void)
     for (int i = 0; i < 4 && w10m_devportal_is_open(); i++) {
         w10m_devportal_back();
     }
+#if CONFIG_PURR_BOARD_STUDIO
+    w10m_studio_close();
+#endif
     purr_appscreen_close();                             /* the screens of a view-serving app (Messages) */
     purr_catrt_home();                                  /* the app in front steps back; it is not closed */
     hl_home_reset();
@@ -783,6 +793,10 @@ void hl_back(void)
         w10m_settings_back();
     } else if (w10m_devportal_is_open()) {
         w10m_devportal_back();
+#if CONFIG_PURR_BOARD_STUDIO
+    } else if (w10m_studio_is_open()) {
+        w10m_studio_back();
+#endif
     } else if (purr_appscreen_is_open()) {
         purr_appscreen_back();
     } else {
@@ -878,6 +892,9 @@ static void relayout(void)
     hl_shade_layout();
     w10m_settings_layout();
     w10m_devportal_layout();
+#if CONFIG_PURR_BOARD_STUDIO
+    w10m_studio_layout();
+#endif
     purr_catrt_ui_layout();
     purr_appscreen_layout();
     hl_lock_layout();
@@ -1194,6 +1211,9 @@ static void *build_cb(void *arg)
     s_signed_in = purr_login_current()->name[0] != '\0';   /* a session already exists (first-time setup) */
 
     hl_home_build(scr);
+#if CONFIG_PURR_BOARD_STUDIO
+    w10m_studio_build();                                /* under the other sheets: they open over it */
+#endif
     w10m_settings_build();
     w10m_devportal_build();
     hl_lock_build();                                   /* beneath the strips, which stay visible over it */

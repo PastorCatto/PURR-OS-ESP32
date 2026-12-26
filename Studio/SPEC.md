@@ -1,6 +1,6 @@
 # PURR Studio: the host helper and its protocol (version 1)
 
-The plan and the reasons are in plan5.md ("PURR Studio on an emulated device"). The host side is built (tools/studio/); the Studio app and the OS's helper service are not.
+The plan and the reasons are in plan5.md ("PURR Studio on an emulated device"). Built: the host side (tools/studio/) and the Studio app in the OS (PurrOS/main/studio/).
 
 ## Who connects to whom
 
@@ -13,8 +13,8 @@ port **47810**: UDP for pairing (the PURR link), TCP for the session. Nothing ne
 
 `serve` takes `--dir` (the dev server folder publishing goes to, default rel/devrepo) and `--keys` (default signing_keys/new, else signing_keys).
 
-**For the OS side:** the emulator's network does not carry broadcasts both ways, so the Studio's link must send its beacons to `10.0.2.2:47810` itself (as `pxs_add_address`
-does on a computer). That is part of building the OS's helper.
+The emulator's network does not carry broadcasts both ways, so the Studio board's system also sends the link's beacons to the gateway's port 47810
+(PurrOS/components/kernel/src/purr_link_bus.c).
 
 ## The session
 
@@ -25,7 +25,7 @@ bytes of it per record). At most 16 KB from the Studio and 256 KB from the helpe
 | type | from | object |
 | --- | --- | --- |
 | 1 HELLO | Studio | `{"proto": 1}`, the first message |
-| 2 WELCOME | helper | `{"proto": 1, "host": "linux"}` |
+| 2 WELCOME | helper | `{"proto": 1, "host": "linux", "name": "the computer's name"}` |
 | 3 REQUEST | Studio | `{"id": n, "action": "...", "args": {...}}` |
 | 4 REPLY | helper | `{"id": n, "ok": true, "data": {...}}` or `{"id": n, "ok": false, "error": "why"}` |
 | 5 OUTPUT | helper | `{"job": j, "lines": [...], "skipped": k}`: the running job's output; `skipped` lines were lost (only the newest 2000 are kept) |
@@ -38,7 +38,7 @@ One Studio at a time: a new session replaces the old one. A job goes on if the s
 
 | action | arguments (`[]` optional) | what runs |
 | --- | --- | --- |
-| `status` | | branch and commit, boards, apps, key names with ids and roles, built files, the current job |
+| `status` | | branch and commit, boards, apps, key names with ids and roles, the keys folder's name, built files, the current job |
 | `source.pull` | | `git pull --ff-only` |
 | `system.build` | `board`, [`profile`], [`flavor`] | `purrstrap coreos build`; gives a `system` file |
 | `app.build` | `app`, [`board`] | the app's `tools/<app>/build.sh`, else `uidesc build` (if it has a ui folder) and `modules build`; gives an `app` file |
@@ -49,7 +49,18 @@ One Studio at a time: a new session replaces the old one. A job goes on if the s
 
 A job's REPLY is `{"job": j, "title": "..."}`; one job runs at a time ("busy" otherwise). Jobs run at low priority and leave one processor core free.
 
-A built file is known by its number (`artifact`), with its name, board, size, SHA-256 and the commit it was built from. **The Studio never sends or receives a path.**
+A built file is known by its number (`artifact`), with its name, board, size, SHA-256 and the commit it was built from. **The Studio never sends or receives a path:**
+output lines too have this computer's folder names cut out (the repository, dev server, keys and output folders, the home folder).
+
+## The app (PurrOS/main/studio/, in the Studio board's system only)
+
+`purr_studio_wire` frames the messages, `purr_studio_app` is the logic (tested on a PC against the real helper), `purr_studio` keeps the connection and pairs,
+`purr_ui_studio` draws the screens of the approved mock-up (2026-12-25): home, System image, Apps, the passphrase question, Building and Done. It is in the app
+drawer for an administrator and opens by itself after sign-in. The passphrase is asked before every build, naming the key file, and wiped from the field and from
+memory once the last signing request is sent or the job ends.
+
+**The Studio runs only its own apps.** Nothing is installed on it from anywhere (every install goes through `purr_appmgr_add`, which refuses), unsigned apps are
+never allowed, and it has no Store.
 
 ## Security
 
@@ -63,8 +74,8 @@ A built file is known by its number (`artifact`), with its name, board, size, SH
 
 ## Not here yet
 
-Publishing to the public channels (that is a commit and a push, which stay yours), installing on a device over its developer session (step 4), and macOS and Windows
-(step 5). Publishing an app lists it in the Store; the system apps a fresh install gets are still added with `purrstrap dev recovery`.
+Publishing to the public channels (that is a commit and a push, which stay yours), updating the Studio itself (there is no studio channel yet), building drivers and
+system modules, installing on a device over its developer session (step 4), and macOS and Windows (step 5). Publishing an app lists it in the Store; the system apps a fresh install gets are still added with `purrstrap dev recovery`.
 
 ## Tests
 

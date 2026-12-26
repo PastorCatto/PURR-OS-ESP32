@@ -361,3 +361,9 @@ this computer only, answers only a Studio paired with six digits, and does a fix
 the computer with a stand-in Studio and throwaway keys (tools/studio/test_studio.py). Nothing on the OS side talks to it yet: step 3's helper service must send its
 link beacons to 10.0.2.2:47810 itself. Installing on a real device waits for step 4.
 
+**Step 3, portrait Holo and the app (2026-12-25):** done, in a test image with throwaway keys in the emulator. The screen is 540x960 (the same 9:16 at 1.5 pixels
+a dp: at 720x1280, 1.8 times the pixels, the owner saw it was sluggish to use); a full redraw of the home screen takes 23 ms of the emulator's clock. The widgets'
+fixed pixel sizes are dp now, with larger Roboto and the 4.4.4 art at this size. The app is PurrOS/main/studio/ (Studio/SPEC.md). Seen working in the
+emulator: pairing with six digits, the connection, building surfdemo, signing it with the developer key and publishing to a test folder, a build's progress
+and Cancel. Not yet: a system build from the app, on a device, the studio update channel, and a repository command that builds and runs the Studio machine (only
+a test script does that now).

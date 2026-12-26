@@ -119,7 +119,8 @@ def main():
         status = studio.handle("status", {})
         text = json.dumps(status)
         check({(k["name"], k["id"], k["role"]) for k in status["keys"]} == {("boot", 8, "boot"), ("developer", 7, "developer")}, "status: key names and ids")
-        check(keys not in text and "PRIVATE" not in text and "surfdemo" in status["apps"] and "studio" in status["boards"], "status: no paths, no key contents")
+        check(keys not in text and "PRIVATE" not in text and "surfdemo" in status["apps"] and "studio" in status["boards"] and status["keys_dir"] == "keys",
+              "status: no paths, no key contents, the keys folder by name")
         check(refused(studio, "rm", {}) and refused(studio, "status", {"x": "y"}) and refused(studio, "app.build", {}), "unknown actions and arguments are refused")
         check(refused(studio, "app.build", {"app": "../purrstrap"}) and refused(studio, "app.build", {"app": "surfdemo", "board": "--help"}), "an app or board not on the list is refused")
         check(refused(studio, "system.build", {"board": "studio", "flavor": "standard"}) and refused(studio, "system.build", {"board": "x; reboot"}), "a board that cannot be built is refused")
@@ -155,6 +156,7 @@ def main():
         if glob.glob(os.path.expanduser("~/.espressif/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc")):
             done, lines, _ = app.run("app.build", {"app": "surfdemo", "board": "tdeck_plus"})
             check(done["state"] == "done" and done.get("artifact", {}).get("kind") == "app" and lines, "an app is built and its output arrives")
+            check(not any(d in line or os.path.expanduser("~") in line or ROOT + os.sep in line for line in lines), "the output carries none of this computer's folder names")
             number = done["artifact"]["artifact"]
             check(not app.ask("app.publish", {"artifact": number})["ok"], "an unsigned app is not published")
             check(not app.ask("app.sign", {"artifact": number, "key": "boot", "password": password})["ok"], "the boot key does not sign apps")

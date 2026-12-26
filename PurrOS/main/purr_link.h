@@ -47,6 +47,8 @@ int purr_link_share_wifi(const uint8_t id[8], const char *ssid);
 /* Secure streams (a TCP connection that carries sealed records; purr_driver_class.h, purr_link_ops_t version 2). -1 with no driver. */
 int purr_link_has_peers(void);
 int purr_link_stream_accept(const uint8_t *hello1, size_t n, uint8_t *hello2, size_t cap, uint8_t peer_id[8]);
+int purr_link_stream_start(const uint8_t server_id[8], uint8_t *hello1, size_t cap);        /* the client's end: a handle, or < 0 */
+int purr_link_stream_finish(int stream, const uint8_t *hello2, size_t n);                  /* 0 once the server is the one meant */
 int purr_link_stream_seal(int stream, uint8_t channel, const uint8_t *pt, size_t n, uint8_t *out, size_t cap);
 int purr_link_stream_open(int stream, const uint8_t *rec, size_t n, uint8_t *channel, uint8_t *pt, size_t cap);
 void purr_link_stream_close(int stream);

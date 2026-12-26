@@ -39,6 +39,9 @@
 #include "commands.h"
 #include "login.h"
 #include "purr_holo_priv.h"
+#if CONFIG_PURR_BOARD_STUDIO
+#include "studio/purr_ui_studio.h"
+#endif
 #include "purr_store.h"
 #include "purr_appmgr.h"
 #include "purr_catrt.h"
@@ -128,6 +131,14 @@ static void load_apps(void)
         snprintf(d->name, sizeof(d->name), "Security");
         d->system = 3;
     }
+#if CONFIG_PURR_BOARD_STUDIO
+    if (w10m_studio_allowed()) {
+        d = &s_apps[s_napps++];
+        memset(d, 0, sizeof(*d));
+        snprintf(d->name, sizeof(d->name), "Studio");
+        d->system = 4;
+    }
+#endif
 
     memset(&reg, 0, sizeof(reg));
     if (purr_login_current()->name[0] != '\0') {
@@ -144,7 +155,7 @@ static void load_apps(void)
     for (int i = 0; i < reg.count && s_napps < MAX_APPS; i++) {
         const purr_app_entry_t *a = &reg.apps[i];
         if (!a->chip_ok || !(a->verified || purr_security_unsigned_apps_allowed()) || strcmp(a->name, "Settings") == 0 ||
-            strcmp(a->name, "Security") == 0 || strcmp(a->name, "storesvc") == 0) {
+            strcmp(a->name, "Security") == 0 || strcmp(a->name, "Studio") == 0 || strcmp(a->name, "storesvc") == 0) {
             continue;                                   /* storesvc is the Store's background companion, not something to open */
         }
         d = &s_apps[s_napps++];
@@ -381,6 +392,12 @@ void hl_open_app(const char *name, int system)
         w10m_settings_open_page("activity");
         return;
     }
+#if CONFIG_PURR_BOARD_STUDIO
+    if (system == 4) {
+        w10m_studio_open();
+        return;
+    }
+#endif
     open_job_t *j = malloc(sizeof(*j));
     if (j == NULL) {
         w10m_banner("Not enough memory to open the app", 0);
@@ -442,7 +459,7 @@ static lv_obj_t *make_icon(lv_obj_t *parent, int app, int x, int y, int w, int h
     lv_obj_add_event_cb(o, icon_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)app);
     lv_obj_add_event_cb(o, icon_long, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)app);
 
-    const lv_image_dsc_t *d = purr_ui_app_icon(a->system == 1 ? "settings" : (a->system == 2 ? "tools" : a->name));
+    const lv_image_dsc_t *d = purr_ui_app_icon(a->system == 1 ? "settings" : (a->system == 2 ? "tools" : (a->system == 4 ? "devices" : a->name)));
     if (d != NULL) {
         lv_obj_t *im = lv_image_create(o);
         lv_image_set_src(im, d);

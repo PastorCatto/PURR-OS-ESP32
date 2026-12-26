@@ -1973,7 +1973,11 @@ int purr_security_dev_active(void)
 
 int purr_security_unsigned_apps_allowed(void)
 {
+#if CONFIG_PURR_BOARD_STUDIO
+    return 0;                   /* PURR Studio runs first-party code only (Studio/SPEC.md): every app is signed, whatever the developer settings say */
+#else
     return purr_security_dev_active() && purr_settings_kv_int("dev.unsigned_apps", 0) == 1;
+#endif
 }
 
 int purr_security_set_enforce(int on, char *msg, size_t cap)

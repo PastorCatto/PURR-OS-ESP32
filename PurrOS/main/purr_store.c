@@ -2118,6 +2118,9 @@ static void seed_task(void *arg)
 
 void purr_store_session_started(void)
 {
+#ifdef CONFIG_PURR_BOARD_STUDIO
+    return;                                             /* PURR Studio installs nothing: no Store, no background updates (Studio/SPEC.md) */
+#endif
     if (purr_builtin_apps_count > 0 && purr_task_create_ext(seed_task, "store-seed", 12288, NULL, 3, NULL) != pdPASS) {
         ESP_LOGW(TAG, "could not start the Store seeding task");
     }

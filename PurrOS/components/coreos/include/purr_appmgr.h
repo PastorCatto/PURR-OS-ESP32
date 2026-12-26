@@ -65,6 +65,7 @@ typedef enum {
     PURR_APP_REGISTRY_FULL,
     PURR_APP_IO_ERROR,
     PURR_APP_BLOCKED,              /* the security database names it (purr_secdb.h) */
+    PURR_APP_CLOSED,               /* this device installs no apps at all (PURR Studio) */
 } purr_app_result_t;
 
 const char *purr_app_result_name(purr_app_result_t r);

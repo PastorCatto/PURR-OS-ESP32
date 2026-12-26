@@ -48,8 +48,9 @@ def raw_public_key(path):
 class Job:
     """One or more programs run in order; their output is kept (the newest lines) and numbered so a session can follow it."""
 
-    def __init__(self, ident, title, steps, done=None):
+    def __init__(self, ident, title, steps, done=None, shorten=None):
         self.id, self.title, self.steps, self.done = ident, title, steps, done
+        self.shorten = shorten or (lambda text: text)
         self.state, self.rc, self.artifact = "running", None, None
         self.lines = collections.deque(maxlen=KEEP_LINES)
         self.count = 0
@@ -59,7 +60,7 @@ class Job:
 
     def add(self, line):
         with self.lock:
-            self.lines.append(line[:400])
+            self.lines.append(self.shorten(line)[:400])
             self.count += 1
 
     def since(self, number, limit=40):
@@ -80,6 +81,9 @@ class Job:
 
     def cancel(self):
         self.cancelled = True
+        self._kill()
+
+    def _kill(self):
         process = self.process
         if process is None or process.poll() is not None:
             return
@@ -119,6 +123,8 @@ class Job:
         self.process = subprocess.Popen(step["argv"], cwd=step["cwd"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
         env.pop(SECRET, None)
+        if self.cancelled:                              # cancelled while it was starting: there was nothing to stop yet
+            self._kill()
         lower_priority(self.process.pid)
         for line in self.process.stdout:
             line = line.rstrip("\n")
@@ -216,9 +222,23 @@ class Studio:
             out.append({"name": name[:-4], "id": known[0] if known else None, "role": known[1] if known else None})
         return out
 
+    def folder_name(self, folder):
+        """A folder as the Studio shows it: from the repository when it is inside, else just its name."""
+        rel = os.path.relpath(folder, self.root)
+        return os.path.basename(os.path.abspath(folder)) if rel.startswith("..") else rel.replace(os.sep, "/")
+
+    def shorten(self, text):
+        """Text for the Studio without this computer's folder names: a small screen has no room for them, and they need not leave it."""
+        pairs = [(os.path.abspath(f), self.folder_name(f)) for f in (self.out_dir, self.dev_dir, self.keys_dir)]
+        pairs += [(os.path.abspath(self.root) + os.sep, ""), (os.path.expanduser("~"), "~")]
+        for long, short in sorted(pairs, key=lambda pair: -len(pair[0])):
+            if len(long) > 1:
+                text = text.replace(long, short)
+        return text
+
     def status(self):
         return {"repo": self.repo(), "boards": sorted(self.coreos.BOARDS), "profiles": list(PROFILES), "flavors": list(FLAVORS),
-                "apps": self.apps(), "keys": self.keys(), "artifacts": [public(a) for a in self.artifacts.values()],
+                "apps": self.apps(), "keys": self.keys(), "keys_dir": self.folder_name(self.keys_dir), "artifacts": [public(a) for a in self.artifacts.values()],
                 "job": self.job.brief() if self.job else None}
 
     # ---- jobs
@@ -228,7 +248,7 @@ class Studio:
             if self.job and self.job.state == "running":
                 raise Refused("busy: %s is still running" % self.job.title)
             self.jobs += 1
-            self.job = job = Job(self.jobs, title, steps, done)
+            self.job = job = Job(self.jobs, title, steps, done, self.shorten)
         threading.Thread(target=job.run, daemon=True).start()
         return {"job": job.id, "title": title}
 

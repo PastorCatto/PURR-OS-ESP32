@@ -181,6 +181,8 @@ int purr_link_share_wifi(const uint8_t id[8], const char *ssid) { CALL(s_ops->sh
 
 int purr_link_has_peers(void) { CALL(s_ops->version >= 2 ? s_ops->has_peers(s_h) : 0); }
 int purr_link_stream_accept(const uint8_t *hello1, size_t n, uint8_t *hello2, size_t cap, uint8_t peer_id[8]) { CALL(s_ops->version >= 2 ? s_ops->stream_accept(s_h, hello1, n, hello2, cap, peer_id) : -1); }
+int purr_link_stream_start(const uint8_t server_id[8], uint8_t *hello1, size_t cap) { CALL(s_ops->version >= 2 ? s_ops->stream_start(s_h, server_id, hello1, cap) : -1); }
+int purr_link_stream_finish(int stream, const uint8_t *hello2, size_t n) { CALL(s_ops->version >= 2 ? s_ops->stream_finish(s_h, stream, hello2, n) : -1); }
 int purr_link_stream_seal(int stream, uint8_t channel, const uint8_t *pt, size_t n, uint8_t *out, size_t cap) { CALL(s_ops->version >= 2 ? s_ops->stream_seal(s_h, stream, channel, pt, n, out, cap) : -1); }
 int purr_link_stream_open(int stream, const uint8_t *rec, size_t n, uint8_t *channel, uint8_t *pt, size_t cap) { CALL(s_ops->version >= 2 ? s_ops->stream_open(s_h, stream, rec, n, channel, pt, cap) : -1); }
 

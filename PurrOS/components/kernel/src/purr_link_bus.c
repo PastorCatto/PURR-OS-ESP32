@@ -4,8 +4,12 @@
 
 #include <string.h>
 
+#include "sdkconfig.h"
 #include "esp_wifi.h"
 #include "lwip/inet.h"
+#if CONFIG_PURR_BOARD_STUDIO
+#include "esp_netif.h"
+#endif
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -16,7 +20,20 @@ int purr_link_bus_rand(uint8_t *buf, size_t len) { return purr_pxe_rand(buf, len
 int purr_link_bus_radio_send(const uint8_t *mac, const uint8_t *data, size_t len) { return purr_pxe_radio_send(mac, data, len); }
 int purr_link_bus_radio_recv(uint8_t mac[6], int8_t *rssi_dbm, uint8_t *buf, size_t cap) { return purr_pxe_radio_recv(mac, rssi_dbm, buf, cap); }
 int purr_link_bus_udp_open(uint16_t port) { return purr_pxe_udp_open(port); }
-int purr_link_bus_udp_send(int handle, uint32_t ip, uint16_t port, const uint8_t *data, size_t len) { return purr_pxe_udp_send(handle, ip, port, data, len); }
+int purr_link_bus_udp_send(int handle, uint32_t ip, uint16_t port, const uint8_t *data, size_t len)
+{
+    int r = purr_pxe_udp_send(handle, ip, port, data, len);
+#if CONFIG_PURR_BOARD_STUDIO
+    /* PURR Studio runs in the emulator, whose network does not carry broadcasts to the computer: the link also tells the computer itself (the gateway, on the Studio
+     * helper's port; Studio/SPEC.md), which answers from there. */
+    esp_netif_ip_info_t info;
+    esp_netif_t *nif = esp_netif_get_default_netif();
+    if (ip == 0xFFFFFFFFu && nif != NULL && esp_netif_get_ip_info(nif, &info) == ESP_OK && info.gw.addr != 0) {
+        purr_pxe_udp_send(handle, info.gw.addr, 47810, data, len);
+    }
+#endif
+    return r;
+}
 int purr_link_bus_udp_recv(int handle, uint32_t *ip, uint16_t *port, uint8_t *buf, size_t cap) { return purr_pxe_udp_recv(handle, ip, port, buf, cap); }
 void purr_link_bus_udp_close(int handle) { purr_pxe_udp_close(handle); }
 

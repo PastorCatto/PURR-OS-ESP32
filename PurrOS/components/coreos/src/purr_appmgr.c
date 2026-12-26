@@ -1,4 +1,7 @@
 #include "purr_appmgr.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +31,7 @@ const char *purr_app_result_name(purr_app_result_t r)
     case PURR_APP_REGISTRY_FULL:   return "too many apps installed";
     case PURR_APP_IO_ERROR:        return "filesystem error";
     case PURR_APP_BLOCKED:         return "blocked by the security database";
+    case PURR_APP_CLOSED:          return "PURR Studio installs no apps";
     }
     return "unknown";
 }
@@ -367,6 +371,9 @@ purr_app_result_t purr_appmgr_add_ex(const purr_appmgr_fs_t *fs, const char *roo
                                      const uint8_t *data, uint32_t len,
                                      const char *extra_name, const uint8_t *extra, uint32_t extra_len)
 {
+#ifdef CONFIG_PURR_BOARD_STUDIO
+    return PURR_APP_CLOSED;     /* nothing is installed on PURR Studio, from anywhere: it runs only its own, and the signing passphrase is typed into it (plan5.md) */
+#endif
     if (extra_name != NULL && (extra == NULL || extra_len == 0 || strlen(extra_name) >= 16 || strchr(extra_name, '/') != NULL || strcmp(extra_name, PACKAGE_FILE) == 0)) {
         return PURR_APP_IO_ERROR;
     }

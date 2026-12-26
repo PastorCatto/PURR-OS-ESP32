@@ -22,6 +22,11 @@ def default_state_dir():
     return os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "purr-studio")
 
 
+def computer_name():
+    """This computer's name, short enough for the link's 16 characters with its suffix."""
+    return (socket.gethostname().split(".")[0] or "PC")[:11]
+
+
 class Helper:
     def __init__(self, studio, state_dir=None, port=proto.PORT, library=None, log=print):
         self.studio, self.port, self.log = studio, port, log
@@ -37,7 +42,7 @@ class Helper:
             self.listener.close()
             raise purrlink.Fail("port %d is taken (is another Studio helper running?)" % port) from None
         try:
-            self.link = purrlink.Link(state_dir or default_state_dir(), port, (), library, name="Studio host", broadcast=False, local_only=True)
+            self.link = purrlink.Link(state_dir or default_state_dir(), port, (), library, name=computer_name(), broadcast=False, local_only=True)
             if not self.link.call("pxs_has_udp"):
                 raise purrlink.Fail("UDP port %d is taken: the Studio could not pair" % port)
         except Exception:
@@ -95,7 +100,7 @@ class Helper:
                 if typ != proto.HELLO or hello.get("proto") != proto.VERSION:
                     self.log("studio: a Studio speaking another version")
                     return
-                channel.send(proto.WELCOME, {"proto": proto.VERSION, "host": sys.platform})
+                channel.send(proto.WELCOME, {"proto": proto.VERSION, "host": sys.platform, "name": computer_name()})
             finally:
                 self.handshakes.release()
             session = Session(self, channel, conn)
