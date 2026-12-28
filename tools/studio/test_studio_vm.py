@@ -163,10 +163,32 @@ def stopping():
     check(machine.poll() is not None and gone, "stopping the machine stops what it started (the emulator's QEMU)")
 
 
+def persistence(d):
+    table = vm.partitions(os.path.join(ROOT, "PurrOS", "partitions", "studio.csv"))
+    flash = os.path.join(d, "persist.bin")
+    vm.assemble(flash, [table["kernel"] + (b"k",)], True)
+    check(vm.nvs_blank(flash, ROOT), "a freshly assembled flash has blank NVS (unpaired)")
+    runtime = os.path.join(d, "run", "flash.bin")
+    os.makedirs(os.path.dirname(runtime), exist_ok=True)
+    shutil.copyfile(flash, runtime)
+    st0 = os.stat(runtime)
+    check(not vm.save_runtime_flash(runtime, flash, (st0.st_mtime_ns, st0.st_ino)), "an untouched run/flash.bin is not copied back")
+    buf = bytearray(read(runtime))
+    nvs_off = table["nvs"][0]
+    buf[nvs_off:nvs_off + 8] = b"NVS-DATA"
+    write(runtime, bytes(buf))
+    os.utime(runtime, ns=(st0.st_atime_ns, st0.st_mtime_ns + 1_000_000))
+    check(vm.save_runtime_flash(runtime, flash, (st0.st_mtime_ns, st0.st_ino)), "a modified run/flash.bin is saved back to the machine")
+    check(not vm.nvs_blank(flash, ROOT) and read(flash)[nvs_off:nvs_off + 8] == b"NVS-DATA", "saved NVS bytes survive and are no longer blank")
+    write(runtime, b"truncated")
+    check(not vm.save_runtime_flash(runtime, flash, None) and len(read(flash)) == vm.FLASH_SIZE, "a truncated runtime flash never overwrites the machine")
+
+
 def main():
     d = tempfile.mkdtemp(prefix="purr-studio-vm-test-")
     try:
         image(d)
+        persistence(d)
         keys(d)
         steps(d)
         copy(d)

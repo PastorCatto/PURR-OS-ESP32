@@ -330,9 +330,38 @@ def _interrupted(number, frame):
     raise KeyboardInterrupt
 
 
+def nvs_blank(path, root):
+    """True when the machine's NVS partition is erased (0xFF): it holds no saved pairing."""
+    if not os.path.isfile(path):
+        return True
+    off, size = partitions(os.path.join(root, "PurrOS", "partitions", BOARD + ".csv"))["nvs"]
+    if os.path.getsize(path) < off + size:
+        return True
+    with open(path, "rb") as fh:
+        fh.seek(off)
+        return all(b == 0xFF for b in fh.read(size))
+
+
+def save_runtime_flash(runtime_flash, dest, before):
+    """The emulator copies flash.bin into its run/ folder and runs QEMU on the copy; write it back once stopped so account and pairing persist."""
+    try:
+        st = os.stat(runtime_flash)
+    except OSError:
+        return False
+    if st.st_size != FLASH_SIZE or (st.st_mtime_ns, st.st_ino) == before:
+        return False
+    tmp = dest + ".save"
+    shutil.copyfile(runtime_flash, tmp)
+    os.replace(tmp, dest)
+    return True
+
+
 def offer_pairing(places, helper, machine, asked_for, say):
     """Lets the machine's Studio pair while its window is open, if it has not yet (or --pair). A problem here never closes the window."""
-    if not (asked_for or not (places.state() or {}).get("paired") or not helper.link.paired()):
+    blank = nvs_blank(places.flash, places.root)
+    if blank and (places.state() or {}).get("paired"):
+        places.keep(paired=False)
+    if not (asked_for or blank or not (places.state() or {}).get("paired") or not helper.link.paired()):
         return
     if not sys.stdin.isatty():
         say("Pairing needs a terminal to compare the six digits in: run `purrstrap studio vm` in one, or `purrstrap studio pair`.")
@@ -363,8 +392,15 @@ def run_machine(places, program, board_file, helper, pair, say, lock):
             fh.write(bytes(336))
     env = machine_env(places, say)
     how = {"start_new_session": True, "pass_fds": (lock.fileno(),)} if os.name == "posix" else {}     # the machine holds the lock while it lives
+    emu_dir = os.path.dirname(os.path.dirname(os.path.dirname(program)))
+    runtime_flash = os.path.join(emu_dir, "run", "flash.bin")
+    try:
+        st0 = os.stat(runtime_flash)
+        before_flash = (st0.st_mtime_ns, st0.st_ino)
+    except OSError:
+        before_flash = None
     with open(places.window_log, "w") as log:
-        machine = subprocess.Popen([program, places.flash, board_file, "--run", "--meow"], cwd=os.path.dirname(os.path.dirname(os.path.dirname(program))),
+        machine = subprocess.Popen([program, places.flash, board_file, "--run", "--meow"], cwd=emu_dir,
                                    env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **how)
     before = {}
     try:
@@ -385,6 +421,7 @@ def run_machine(places, program, board_file, helper, pair, say, lock):
         say("Stopping the Studio.")
     finally:
         stop(machine)
+        save_runtime_flash(runtime_flash, places.flash, before_flash)
         for name, old in before.items():
             signal.signal(getattr(signal, name), old)
 
