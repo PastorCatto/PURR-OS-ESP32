@@ -246,6 +246,25 @@ class ActionTests(unittest.TestCase):
             coreos.build(self.ctx, "tdeck_plus", "recovery", True)
         self.assertFalse(os.path.exists(stale))
 
+    def test_foreign_cmake_cache_is_cleaned_automatically(self):
+        full_project(self.root)
+        stale = touch(self.root, "PurrOS/build/tdeck_plus-minimal/CMakeCache.txt",
+                      "CMAKE_HOME_DIRECTORY:INTERNAL=D:/Projects/PURR-OS-ESP32/PurrOS\n")
+        with mock.patch.object(coreos, "find_idf", return_value=self.idf), \
+                mock.patch.object(self.ctx, "run", return_value=0):
+            coreos.build(self.ctx, "tdeck_plus", "minimal", False)
+        self.assertFalse(os.path.exists(stale))
+        # matching cache stays untouched
+        bdir = os.path.join(self.root, "PurrOS/build/tdeck_plus-minimal")
+        proj = os.path.join(self.root, "PurrOS")
+        good = touch(self.root, "PurrOS/build/tdeck_plus-minimal/CMakeCache.txt",
+                     f"CMAKE_HOME_DIRECTORY:INTERNAL={os.path.realpath(proj)}\n"
+                     f"CMAKE_CACHEFILE_DIR:INTERNAL={os.path.realpath(bdir)}\n")
+        with mock.patch.object(coreos, "find_idf", return_value=self.idf), \
+                mock.patch.object(self.ctx, "run", return_value=0):
+            coreos.build(self.ctx, "tdeck_plus", "minimal", False)
+        self.assertTrue(os.path.exists(good))
+
     def test_clean_action(self):
         touch(self.root, "PurrOS/build/tdeck_plus-recovery/x")
         self.assertEqual(coreos.clean(self.ctx, "tdeck_plus", "recovery"), 0)

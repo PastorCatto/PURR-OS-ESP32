@@ -4,6 +4,7 @@ import collections
 import hashlib
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -445,6 +446,8 @@ class Studio:
         venv = os.environ.get("IDF_PYTHON_ENV_PATH")
         python = os.path.join(venv, "Scripts" if os.name == "nt" else "bin", "python") if venv else self.python
         source, out = os.path.join(self.root, "bootloader"), os.path.join(self.root, "bootloader", "build_" + board)
+        if os.path.isdir(out) and self.coreos.cmake_cache_mismatch(out, source):
+            shutil.rmtree(out)
         step = {"argv": [python, os.path.join(os.environ["IDF_PATH"], "tools", "idf.py"), "-B", out, "-D", "IDF_TARGET=" + self.coreos.BOARDS[board],
                          "-D", "SDKCONFIG=" + os.path.join(out, "sdkconfig"), "-D", "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.board." + board,
                          "build"], "cwd": source}

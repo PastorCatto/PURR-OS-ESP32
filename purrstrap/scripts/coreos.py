@@ -279,6 +279,27 @@ def next_build_number(project):
     return n
 
 
+def cmake_cache_mismatch(bdir, project):
+    """True when `bdir` holds CMake state created for another source or build path (for example, copied from another machine)."""
+    cache = os.path.join(bdir, "CMakeCache.txt")
+    if not os.path.isfile(cache):
+        return os.path.isfile(os.path.join(bdir, "build.ninja"))
+    want_src = os.path.normcase(os.path.realpath(project))
+    want_dir = os.path.normcase(os.path.realpath(bdir))
+    try:
+        with open(cache, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                for key, want in (("CMAKE_HOME_DIRECTORY:INTERNAL=", want_src),
+                                  ("CMAKE_CACHEFILE_DIR:INTERNAL=", want_dir)):
+                    if line.startswith(key):
+                        got = os.path.normcase(os.path.realpath(line[len(key):].strip()))
+                        if got != want:
+                            return True
+    except OSError:
+        return False
+    return False
+
+
 def build(ctx, board, profile, clean, flavor="standard", shell="w10m"):
     project = _project(ctx)
     problems = project_problems(project, board, profile, flavor, shell)
@@ -291,8 +312,9 @@ def build(ctx, board, profile, clean, flavor="standard", shell="w10m"):
     if idf is None:
         return 1
     bdir = os.path.join(project, build_dir_name(board, profile, flavor, shell))
-    if clean and os.path.isdir(bdir):
-        ctx.info(f"removing {bdir}")
+    stale = not clean and os.path.isdir(bdir) and cmake_cache_mismatch(bdir, project)
+    if (clean or stale) and os.path.isdir(bdir):
+        ctx.info(f"removing {bdir}" + (" (stale CMake cache from another path)" if stale else ""))
         shutil.rmtree(bdir)
     build_number = next_build_number(project)
     project_ver = f"internaldirty{DEV_VERSION_BASE}-{build_number}"
