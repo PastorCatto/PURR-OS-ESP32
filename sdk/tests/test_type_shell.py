@@ -144,7 +144,7 @@ class TheTheme(unittest.TestCase):
         self.assertRegex(theme, r"void purr_theme_row_divider\(lv_obj_t \*obj\)\s*\{\s*if \(s_wheel\)")   # the iPod hairline first (it was the first branch since the iPod look landed)
         self.assertRegex(theme, r"else if \(s_type\) \{\s*lv_obj_set_style_border_side")                      # the Type rule is its own branch: no effect in any other look
         nav = read("PurrOS", "main", "purr_tp_nav.c")
-        self.assertEqual(int(re.search(r"#define HEAD_H\s+(\d+)", nav).group(1)), int(re.search(r"#define HEAD_H (\d+)", settings).group(1)))   # a control whose centre is in the title bar is skipped, so the first row (centre 23 px under it) is the start
+        self.assertEqual(int(re.search(r"#define HEAD_H\s+(\d+)", nav).group(1)), int(re.search(r"#define HEAD_H PURR_PX\((\d+)\)", settings).group(1)))   # a control whose centre is in the title bar is skipped, so the first row (centre 23 px under it) is the start
 
     def test_the_images_without_a_shell_have_the_d_pad_too(self):
         """The owner could not enable developer mode on Playtime: KittenOS's recovery app, the internet loader, the setup wizard and the boot menu had no way to take
@@ -222,7 +222,11 @@ class Audit(unittest.TestCase):
         self.assertIn("static uint8_t *s_scan_scratch;", cmd)
         self.assertNotIn("purr_appmgr_scan(&s_appmgr_fs, root, &env, app_scratch()", cmd)
         self.assertNotIn("purr_appmgr_scan(&s_appmgr_fs, root, &env, scratch", cmd)
-        self.assertEqual(cmd.count("SCRATCH_GUARD(s_install_lock);"), cmd.count("uint8_t *scratch = app_scratch();"))      # every install holds the install lock
+        lines = cmd.split("\n")
+        users = [n for n, line in enumerate(lines) if "uint8_t *scratch = app_scratch();" in line]
+        self.assertTrue(users)
+        for n in users:                                                              # every install holds the install lock (others may hold it too)
+            self.assertIn("SCRATCH_GUARD(s_install_lock);", "\n".join(lines[max(0, n - 4):n]), "line %d" % (n + 1))
 
     def test_a_receipt_is_staged_with_the_package_and_a_lost_one_is_found_again(self):
         cmd = read("PurrOS", "main", "commands.c")
