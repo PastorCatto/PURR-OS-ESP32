@@ -15,10 +15,10 @@ import drvpart  # noqa: E402
 
 class Lists(unittest.TestCase):
     def test_defaults_and_the_board_files_agree(self):
-        for board in ("tdeck_plus", "playtime"):
+        for board in ("tdeck_plus", "playtime", "waveshare154"):
             toml = minitoml.load(os.path.join(helpers.ROOT, "sdk", "boards", board + ".toml"))
             self.assertEqual(drivers.board_files(board, toml), list(drivers.DEFAULTS[board]), board)
-        self.assertEqual(drivers.board_files("waveshare154"), [])                         # the 8 MB e-ink board carries none
+        self.assertEqual(drivers.board_files("waveshare154"), ["es8311.cat"])             # the 8 MB e-ink board: its audio codec
 
     def test_a_board_file_decides_and_a_bad_list_is_refused(self):
         self.assertEqual(drivers.board_files("x", {"board": {"drivers": ["st7789.cat"]}}), ["st7789.cat"])
@@ -139,8 +139,8 @@ class ImageMaker(unittest.TestCase):
         row = [r for r in image.plan("playtime", folder)["parts"] if r["part"] == "drivers"][0]
         self.assertEqual((row["offset"], row["room"], row["found"]), (0xFEC000, 0x14000, True))
 
-    def test_a_board_that_carries_no_driver_is_not_asked_for_an_image(self):
-        """The 8 MB e-paper board has the drivers partition (flash map v3, 1.2) but no driver of its own: no image is demanded and the slots stay blank."""
+    def test_a_board_that_starts_without_its_drivers_is_not_asked_for_an_image(self):
+        """The 8 MB e-paper board's one driver is its audio codec: an image may be made without it, and the slots then stay blank."""
         p = image.plan("waveshare154", helpers.tmpdir())
         self.assertFalse([x for x in p["problems"] if "drivers image" in x])
         row = [r for r in p["parts"] if r["part"] == "drivers"][0]

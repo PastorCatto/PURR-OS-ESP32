@@ -153,8 +153,8 @@ def parts_checks(d, keys, dev, trust, password):
     check(len(drivers) == 2 and len(signing(drivers)) == 2 and "make_drivers_partition.py" in words(drivers[0]) and "system_modules.py" in words(drivers[1])
           and "--no-inc" in words(drivers[1]) and "--key-id 7" in words(drivers[1]), "drivers: the partition and the system modules, signed as built")
     sound = steps_of(dict(dev_key, board="waveshare154", part="drivers", version="9.9.9"))
-    check([w for w in map(words, sound) if "es8311" in w and "modules build" in w] and any("drvpart pack" in words(s) for s in sound)
-          and len(signing(sound)) == 2 and "system_modules.py" in words(sound[-1]), "a Waveshare's one driver is built as its image script builds it")
+    check(len(sound) == 2 and len(signing(sound)) == 2 and "make_drivers_partition.py" in words(sound[0]) and "--board waveshare154" in words(sound[0])
+          and "system_modules.py" in words(sound[1]), "a Waveshare's drivers are built the same way as any board's")
     menu = steps_of({"board": "tdeck_plus", "part": "bootmenu"})
     check(refused(studio, "system.build", {"board": "heltec_v3", "part": "bootmenu"}) and "bootpkg build --board tdeck_plus" in words(menu[0]) and not signing(menu),
           "the boot menu, on the boards that have one")

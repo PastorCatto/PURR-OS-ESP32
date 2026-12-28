@@ -33,8 +33,6 @@ CARRIED = {"tdeck_plus": _TDECK, "tdeck": _TDECK,
            "heltec_v3": (("proximity-node", "proximity", _PX, "proximity_entry", _PX_SMALL + _PX_AS % ("HELTEC", "SHELL")),),
            "waveshare154": (("proximity-epd", "proximity", _PX, "proximity_entry", _PX_AS % ("S3", "SHARE")),)}
 CARRIED_FILES = ("proximity", "proximity-node", "proximity-epd", "lora-sx126x", "meshtastic")
-# A board whose image carries drivers that the SDK's list does not have (purrsdk/drivers.py), as tools/hw/build_board_image.sh packs them.
-HW_DRIVERS = {"waveshare154": (("es8311", "Modules/drivers/es8311_module.c", "es8311_entry"),)}
 _REMOVE = "import os, sys\nfor p in sys.argv[1:]:\n    if os.path.exists(p):\n        os.remove(p)"
 _EMBEDDED = ("import sys\ntext = open(sys.argv[1], errors='replace').read()\nmissing = [d for d in sys.argv[2:] if d + '=1' not in text]\n"
              "if missing:\n    sys.exit('studio: the kernel was built without ' + ', '.join(missing))")
@@ -425,18 +423,8 @@ class Studio:
         folder = os.path.join(os.path.dirname(image), "modules")
         tools = os.path.join(self.root, "tools", "release")
         signing = ["--board", board, "--key", keyfile, "--key-id", key_id]
-        if board in HW_DRIVERS:
-            steps, packed = [], []
-            for name, source, entry in HW_DRIVERS[board]:
-                cat = os.path.join(os.path.dirname(image), name + ".cat")
-                steps.append(self._purrstrap("modules", "build", "--board", board, "--source", source, "--entry", entry, "--kind", "driver",
-                                             "--name", name, "--version", version, "--out", cat))
-                steps.append(self._purrstrap("keys", "sign", "--key", keyfile, "--image", cat, "--key-id", key_id, secret=password))
-                packed.append(cat)
-            steps.append(self._purrstrap("drvpart", "pack", "--out", image, "--files", ",".join(packed)))
-        else:
-            steps = [{"argv": [self.python, os.path.join(tools, "make_drivers_partition.py")] + signing + ["--version", version, "--out", image],
-                      "cwd": self.root, "secret": password}]
+        steps = [{"argv": [self.python, os.path.join(tools, "make_drivers_partition.py")] + signing + ["--version", version, "--out", image],
+                  "cwd": self.root, "secret": password}]
         steps.append({"argv": [self.python, os.path.join(tools, "system_modules.py")] + signing + ["--out", folder, "--no-inc"],
                       "cwd": self.root, "secret": password})
         return self._start("Build the drivers and system modules for %s" % board, steps,

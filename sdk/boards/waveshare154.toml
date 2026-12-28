@@ -5,6 +5,7 @@ id = "waveshare154"
 name = "Waveshare ESP32-S3-ePaper-1.54"
 chip = "esp32s3"
 device_data = "kernel"          # the pins, buses and parts are still in PurrOS/components/kernel/boards/waveshare154.c; remove this line when they move here
+drivers = ["es8311.cat"]     # the audio codec; the screen's and card slot's drivers are in the kernel (purrsdk/drivers.py)
 flash_mb = 8
 psram_mb = 8
 

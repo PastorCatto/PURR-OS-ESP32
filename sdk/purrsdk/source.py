@@ -447,7 +447,8 @@ def compile_and_package(ws, board, shell="android", key=None, key_id=4, password
             return {"ok": False, "problem": r["problem"], "out": out, "version": version}
         made.append(dp)
     elif wanted:
-        on_line("No developer key given: the drivers partition image (%s) is not made, and the image of this board cannot be built without it." % ", ".join(wanted))
+        then = ("an image made now has no %s" % drivers.OPTIONAL[board]) if board in drivers.OPTIONAL else "the image of this board cannot be built without it"
+        on_line("No developer key given: the drivers partition image (%s) is not made, and %s." % (", ".join(wanted), then))
     return {"ok": True, "out": out, "version": version, "parts": [os.path.basename(p) for p in made]}
 
 
